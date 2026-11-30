@@ -4,6 +4,10 @@ A standalone editor for Asheron's Call server content: the weenie `.sql` files a
 [ACEmulator](https://github.com/ACEmulator/ACE) server imports, and the client's `.dat`
 files. Written in Python with PySide6 (Qt for Python); PySide6 is its only dependency.
 
+It is meant to be used together with the
+[AC Toolkit Decal plugin](https://github.com/dumdumdums/ACTool-Kit-Decal-Plugin), which
+runs inside the game client and works with the toolkit's projects.
+
 ## What it does
 
 Each panel is one tab of the window.

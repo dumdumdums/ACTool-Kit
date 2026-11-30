@@ -1,5 +1,7 @@
 First public release of AC Toolkit, a standalone Windows editor for Asheron's Call (ACEmulator) server content.
 
+It is meant to be used together with the [AC Toolkit Decal plugin](https://github.com/dumdumdums/ACTool-Kit-Decal-Plugin), which runs inside the game client and works with the toolkit's projects.
+
 What is in it:
 
 - **Weenies**: open, edit and save weenie `.sql` files, with a 3D look at each one.
