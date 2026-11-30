@@ -1,0 +1,12 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / Cloak: Quartered Cloak (44858)",
+    "Kind": "wearable",
+    "ClothingBase": "0x100007F4",
+    "Setup": "0x02001B2A",
+    "PaletteBase": "0x100007F2",
+    "Icon": "0x060070A4",
+    "PaletteTemplate": 2,
+    "Weenie": 44858
+  }
+}

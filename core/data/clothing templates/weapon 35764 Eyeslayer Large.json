@@ -1,0 +1,21 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / MissileWeapons / Thrown (atlatl): Eyeslayer (Large) (35764)",
+    "Kind": "item",
+    "Setup": "0x02001705",
+    "Icon": "0x060026E8",
+    "Weenie": 35764,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

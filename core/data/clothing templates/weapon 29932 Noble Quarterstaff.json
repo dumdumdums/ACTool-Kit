@@ -1,0 +1,26 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / LightWeapons / Staff: Noble Quarterstaff (29932)",
+    "Kind": "item",
+    "Setup": "0x0200120D",
+    "Icon": "0x06003577",
+    "Weenie": 29932,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ],
+      [
+        "float",
+        39,
+        0.67
+      ]
+    ]
+  }
+}

@@ -1,0 +1,30 @@
+base ace library.db - where its content comes from
+
+Every entry in "base ace library.db" is a file, unchanged, from one of these
+repositories, at the commit named. The first two are a stock server's world; the
+third is a supplement, kept apart (see below):
+
+  ACE-World-16PY-Patches
+    https://github.com/ACEmulator/ACE-World-16PY-Patches
+    commit f5edf9b95b98fd63ebed901f6691effcf486ecba (2026-10-08)
+
+  ACE-World-16PY
+    https://github.com/ACEmulator/ACE-World-16PY
+    commit 8bcf8f5f3f71dde51c9ebdbacdaf553dd8308aa5 (2025-10-04)
+
+  ace-world  (the PCAP supplement)
+    https://github.com/ACEmulator/ace-world
+    commit 1e29585ecda1c0b1ce9cffdeda6764560af9a34f (2021-10-09)
+    ACEmulator's older world, exported from packet captures of the retail game. Only
+    its 815 weenies whose WCID the two repositories above do not have are kept, as a
+    kind of their own ("pcap weenies"), never among the stock weenies: they are in no
+    stock server's database.
+
+All three are licensed under the GNU Affero General Public License, version 3
+(AGPL-3.0); each repository's LICENSE file holds the full text. The library itself
+records each repository's URL, commit, commit date and licence (its "source" table),
+and every entry records which repository and path it came from.
+
+Rebuild it from fresh clones, the patches first:
+
+  python3 "tools/build base library.py" <ACE-World-16PY-Patches> <ACE-World-16PY> --pcap <ace-world>

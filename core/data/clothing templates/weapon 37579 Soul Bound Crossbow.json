@@ -1,0 +1,28 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / MissileWeapons / Crossbow: Soul Bound Crossbow (37579)",
+    "Kind": "item",
+    "ClothingBase": "0x100003CC",
+    "Setup": "0x02001804",
+    "Icon": "0x060026B2",
+    "PaletteTemplate": 20,
+    "Weenie": 37579,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ],
+      [
+        "float",
+        39,
+        1.25
+      ]
+    ]
+  }
+}

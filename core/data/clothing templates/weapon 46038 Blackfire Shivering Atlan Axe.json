@@ -1,0 +1,24 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / FinesseWeapons / no WeaponType: Blackfire Shivering Atlan Axe (46038)",
+    "Kind": "item",
+    "ClothingBase": "0x100001F6",
+    "Setup": "0x0200079B",
+    "PaletteBase": "0x04000BEF",
+    "Icon": "0x06001C2C",
+    "PaletteTemplate": 2,
+    "Weenie": 46038,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

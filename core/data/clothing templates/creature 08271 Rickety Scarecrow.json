@@ -1,0 +1,35 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Scarecrow: Rickety Scarecrow (8271)",
+    "Kind": "creature",
+    "ClothingBase": "0x10000274",
+    "Setup": "0x02000984",
+    "PaletteBase": "0x04001007",
+    "Icon": "0x06001EA5",
+    "PaletteTemplate": 76,
+    "Shade": 0.75,
+    "Weenie": 8271,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x0900009D"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x20000066"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x3000002C"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x34000088"
+      ]
+    ]
+  }
+}

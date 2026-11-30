@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Client data never belongs in a commit
+*.dat
+
+# Preview caches
+headers.bin
+thumbs.bin
+thumbs.idx
+icons.png
+
+# Environments and builds
+.venv/
+venv/
+env/
+build/
+dist/
+*.egg-info/
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db

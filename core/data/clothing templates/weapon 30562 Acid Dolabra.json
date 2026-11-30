@@ -1,0 +1,29 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / LightWeapons / Axe: Acid Dolabra (30562)",
+    "Kind": "item",
+    "ClothingBase": "0x10000600",
+    "Setup": "0x0200139F",
+    "PaletteBase": "0x04001A26",
+    "Icon": "0x06005C4C",
+    "PaletteTemplate": 8,
+    "Weenie": 30562,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ],
+      [
+        "float",
+        39,
+        1
+      ]
+    ]
+  }
+}

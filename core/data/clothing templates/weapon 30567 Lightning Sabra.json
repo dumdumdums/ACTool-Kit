@@ -1,0 +1,24 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / FinesseWeapons / Sword: Lightning Sabra (30567)",
+    "Kind": "item",
+    "ClothingBase": "0x10000601",
+    "Setup": "0x020013A4",
+    "PaletteBase": "0x04001A25",
+    "Icon": "0x06005C59",
+    "PaletteTemplate": 82,
+    "Weenie": 30567,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

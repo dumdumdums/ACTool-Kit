@@ -1,0 +1,34 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Harvest: Pumpkin Vine (36527)",
+    "Kind": "creature",
+    "ClothingBase": "0x10000277",
+    "Setup": "0x020004D6",
+    "PaletteBase": "0x04000FA0",
+    "Icon": "0x06001ED2",
+    "PaletteTemplate": 17,
+    "Weenie": 36527,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x090001DB"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x20000067"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x30000024"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x34000064"
+      ]
+    ]
+  }
+}

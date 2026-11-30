@@ -1,0 +1,21 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / MissileWeapons / Thrown (thrown): Throwing Pancake (35265)",
+    "Kind": "item",
+    "Setup": "0x020016D1",
+    "Icon": "0x0600662C",
+    "Weenie": 35265,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

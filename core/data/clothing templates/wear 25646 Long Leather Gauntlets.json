@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / LowerArmWear + HandWear: Long Leather Gauntlets (25646)",
+    "Kind": "wearable",
+    "ClothingBase": "0x100004E5",
+    "Setup": "0x020000D8",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x06002F08",
+    "PaletteTemplate": 4,
+    "Shade": 0.66,
+    "Weenie": 25646
+  }
+}

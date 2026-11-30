@@ -1,0 +1,11 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / FootWear: Relic Alduressa Sollerets (33578)",
+    "Kind": "wearable",
+    "ClothingBase": "0x10000688",
+    "Setup": "0x020015D3",
+    "Icon": "0x06005A00",
+    "PaletteTemplate": 14,
+    "Weenie": 33578
+  }
+}

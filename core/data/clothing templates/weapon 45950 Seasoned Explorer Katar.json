@@ -1,0 +1,25 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / LightWeapons / Unarmed: Seasoned Explorer Katar (45950)",
+    "Kind": "item",
+    "ClothingBase": "0x1000014D",
+    "Setup": "0x02000137",
+    "PaletteBase": "0x04000BEF",
+    "Icon": "0x06001602",
+    "PaletteTemplate": 8,
+    "Shade": 0,
+    "Weenie": 45950,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

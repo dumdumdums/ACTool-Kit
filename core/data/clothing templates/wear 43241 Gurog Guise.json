@@ -1,0 +1,11 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / HeadWear + HandWear + FootWear + ChestArmor + AbdomenArmor + UpperArmArmor + LowerArmArmor + UpperLegArmor + LowerLegArmor: Gurog Guise (43241)",
+    "Kind": "wearable",
+    "ClothingBase": "0x100007BB",
+    "Setup": "0x02001A23",
+    "Icon": "0x060070C2",
+    "PaletteTemplate": 4,
+    "Weenie": 43241
+  }
+}

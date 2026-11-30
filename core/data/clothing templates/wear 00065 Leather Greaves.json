@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / LowerLegArmor: Leather Greaves (65)",
+    "Kind": "wearable",
+    "ClothingBase": "0x10000057",
+    "Setup": "0x020000D1",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x060012DA",
+    "PaletteTemplate": 4,
+    "Shade": 0.66,
+    "Weenie": 65
+  }
+}

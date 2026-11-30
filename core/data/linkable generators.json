@@ -1,0 +1,929 @@
+{
+ "from": "ACE-World-16PY-Patches f5edf9b, ACE-World-16PY 8bcf8f5",
+ "generators": [
+  {
+   "wcid": 1154,
+   "name": "Linkable Monster Generator",
+   "delay": 800.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 1542,
+   "name": "Linkable Item Generator",
+   "delay": 780.0,
+   "interval": 60.0,
+   "when": 2
+  },
+  {
+   "wcid": 3596,
+   "name": "Linkable Monster Scatter Generator",
+   "delay": 800.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 3597,
+   "name": "Linkable Item Scatter Generator",
+   "delay": 780.0,
+   "interval": 60.0,
+   "when": 2
+  },
+  {
+   "wcid": 3950,
+   "name": "Linkable Item Gen (1-hour)",
+   "delay": 3600.0,
+   "interval": 60.0,
+   "when": 2
+  },
+  {
+   "wcid": 3951,
+   "name": "Linkable Monster Gen (1 hour)",
+   "delay": 3600.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 3952,
+   "name": "Linkable Item Gen (30 min.)",
+   "delay": 1800.0,
+   "interval": 60.0,
+   "when": 2
+  },
+  {
+   "wcid": 3953,
+   "name": "Linkable Monster Gen (30 min.)",
+   "delay": 1800.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 3954,
+   "name": "Linkable Item Gen (15 min.)",
+   "delay": 900.0,
+   "interval": 60.0,
+   "when": 2
+  },
+  {
+   "wcid": 3955,
+   "name": "Linkable Monster Gen (15 min.)",
+   "delay": 900.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 4142,
+   "name": "Linkable Item Generator",
+   "delay": 120.0,
+   "interval": 60.0,
+   "when": 2
+  },
+  {
+   "wcid": 4219,
+   "name": "Linkable Monster Generator ( 7 Min.)",
+   "delay": 420.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 5085,
+   "name": "Linkable Item Gen - 25 seconds",
+   "delay": 25.0,
+   "interval": 25.0,
+   "when": 2
+  },
+  {
+   "wcid": 5086,
+   "name": "Linkable Monster Gen - 30 sec.",
+   "delay": 30.0,
+   "interval": 30.0,
+   "when": 1
+  },
+  {
+   "wcid": 5485,
+   "name": "Linkable Newbie Monster Generator",
+   "delay": 90.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 6074,
+   "name": "Lever",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 6428,
+   "name": "Button",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 6429,
+   "name": "Pressure Plate",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 6430,
+   "name": "Large Pressure Plate",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 6431,
+   "name": "Lever",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 6432,
+   "name": "Lever",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 6852,
+   "name": "Event -- Dryreach Ambush Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 7923,
+   "name": "Linkable Monster Generator ( 3 Min.)",
+   "delay": 180.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 7924,
+   "name": "Linkable Monster Generator ( 5 Min.)",
+   "delay": 300.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 7925,
+   "name": "Linkable Monster Generator ( 10 Min.)",
+   "delay": 600.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 7926,
+   "name": "Linkable Monster Generator ( 20 Min.)",
+   "delay": 1200.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 7932,
+   "name": "Linkable Monster Generator ( 4 Min.)",
+   "delay": 240.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 9284,
+   "name": "Linkable Monster Generator",
+   "delay": 800.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 10895,
+   "name": "Olthoi Incubator",
+   "delay": 300.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 10896,
+   "name": "Olthoi Incubator",
+   "delay": 300.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 10897,
+   "name": "Olthoi Incubator",
+   "delay": 300.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 15274,
+   "name": "Linkable Monster Gen (1 min.)",
+   "delay": 60.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 15759,
+   "name": "Linkable Item Generator",
+   "delay": 10.0,
+   "interval": 10.0,
+   "when": 2
+  },
+  {
+   "wcid": 21120,
+   "name": "Linkable Monster Generator",
+   "delay": 10.0,
+   "interval": 5256000.0,
+   "when": 1
+  },
+  {
+   "wcid": 24129,
+   "name": "Linkable Monster Generator ( 2 Min.)",
+   "delay": 180.0,
+   "interval": 120.0,
+   "when": 1
+  },
+  {
+   "wcid": 28282,
+   "name": "Linkable Monster Gen - 10 sec.",
+   "delay": 10.0,
+   "interval": 1.0,
+   "when": 1
+  },
+  {
+   "wcid": 30454,
+   "name": "Crafting Forges Shoushi Linkable Gen",
+   "delay": 180.0,
+   "interval": 10.0,
+   "when": 1
+  },
+  {
+   "wcid": 30455,
+   "name": "Crafting Forges Yaraq Linkable Gen",
+   "delay": 180.0,
+   "interval": 10.0,
+   "when": 1
+  },
+  {
+   "wcid": 30478,
+   "name": "Crafting Forges Holtburg Linkable Gen",
+   "delay": 180.0,
+   "interval": 10.0,
+   "when": 1
+  },
+  {
+   "wcid": 71096,
+   "name": "Lord Statue Night Gen",
+   "delay": 800.0,
+   "interval": 180.0,
+   "when": 1
+  },
+  {
+   "wcid": 71097,
+   "name": "Lord Statue Day Gen",
+   "delay": 800.0,
+   "interval": 180.0,
+   "when": 1
+  },
+  {
+   "wcid": 71409,
+   "name": "Drids Lower Doorman",
+   "delay": 1200.0,
+   "interval": 1700.0,
+   "when": 1
+  },
+  {
+   "wcid": 71410,
+   "name": "Drids Doorman Lady Spawner",
+   "delay": 1200.0,
+   "interval": 1700.0,
+   "when": 1
+  },
+  {
+   "wcid": 71411,
+   "name": "Drids Doorman Vizier Spawner",
+   "delay": 1200.0,
+   "interval": 1700.0,
+   "when": 1
+  },
+  {
+   "wcid": 71546,
+   "name": "Colo Arena Linkable Wave 1 A Generator",
+   "delay": 0.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 71547,
+   "name": "Colo Arena Linkable Wave 1 B Generator",
+   "delay": 0.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 71548,
+   "name": "Colo Arena Linkable Wave 2 A Generator",
+   "delay": 0.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 71549,
+   "name": "Colo Arena Linkable Wave 2 B Generator",
+   "delay": 0.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 71550,
+   "name": "Colo Arena Linkable Wave 3 A Generator",
+   "delay": 0.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 71551,
+   "name": "Colo Arena Linkable Wave 3 B Generator",
+   "delay": 0.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 71552,
+   "name": "Colo Arena Linkable Wave 4 A Generator",
+   "delay": 0.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 71553,
+   "name": "Colo Arena Linkable Wave 4 B Generator",
+   "delay": 0.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 71555,
+   "name": "Colo Arena Linkable Wave 1 C Generator",
+   "delay": 0.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 71556,
+   "name": "Colo Arena Linkable Wave 2 C Generator",
+   "delay": 0.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 71557,
+   "name": "Colo Arena Linkable Wave 3 C Generator",
+   "delay": 0.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 71558,
+   "name": "Colo Arena Linkable Wave 4 C Generator",
+   "delay": 0.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 71697,
+   "name": "Colo Arena Linkable Wave 1 D Generator",
+   "delay": 0.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 71698,
+   "name": "Colo Arena Linkable Wave 2 D Generator",
+   "delay": 0.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 71699,
+   "name": "Colo Arena Linkable Wave 5 A Generator",
+   "delay": 0.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 71700,
+   "name": "Colo Arena Linkable Wave 5 B Generator",
+   "delay": 0.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 72050,
+   "name": "Linkable Event Gen",
+   "delay": 25.0,
+   "interval": 5.0,
+   "when": 2
+  },
+  {
+   "wcid": 72075,
+   "name": "Linkable Event Gen",
+   "delay": 5.0,
+   "interval": 5.0,
+   "when": 2
+  },
+  {
+   "wcid": 72107,
+   "name": "Linkable Local Signal Gen",
+   "delay": 5.0,
+   "interval": 0.0,
+   "when": 2
+  },
+  {
+   "wcid": 72134,
+   "name": "Linkable Start Scene 1 Gen",
+   "delay": 5.0,
+   "interval": 0.0,
+   "when": 2
+  },
+  {
+   "wcid": 72135,
+   "name": "Linkable Start Scene 2 Gen",
+   "delay": 5.0,
+   "interval": 0.0,
+   "when": 2
+  },
+  {
+   "wcid": 72136,
+   "name": "Linkable Start Scene 3 Gen",
+   "delay": 5.0,
+   "interval": 0.0,
+   "when": 2
+  },
+  {
+   "wcid": 72162,
+   "name": "Linkable Wave 1 Gen",
+   "delay": 5.0,
+   "interval": 0.0,
+   "when": 2
+  },
+  {
+   "wcid": 72163,
+   "name": "Linkable Wave 2 Gen",
+   "delay": 5.0,
+   "interval": 0.0,
+   "when": 2
+  },
+  {
+   "wcid": 72210,
+   "name": "Linkable Night Monster Generator ( 5 Min.)",
+   "delay": 300.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 72394,
+   "name": "Claude Arena 1 Gen",
+   "delay": 0.0,
+   "interval": 20.0,
+   "when": 2
+  },
+  {
+   "wcid": 72404,
+   "name": "Claude Arena 1 Booter Gen",
+   "delay": 0.0,
+   "interval": 5.0,
+   "when": 2
+  },
+  {
+   "wcid": 72412,
+   "name": "Claude Arena 2 Gen",
+   "delay": 0.0,
+   "interval": 20.0,
+   "when": 2
+  },
+  {
+   "wcid": 72413,
+   "name": "Claude Arena 3 Gen",
+   "delay": 0.0,
+   "interval": 20.0,
+   "when": 2
+  },
+  {
+   "wcid": 72414,
+   "name": "Claude Arena 4 Gen",
+   "delay": 0.0,
+   "interval": 20.0,
+   "when": 2
+  },
+  {
+   "wcid": 72415,
+   "name": "Claude Arena 2 Booter Gen",
+   "delay": 0.0,
+   "interval": 5.0,
+   "when": 2
+  },
+  {
+   "wcid": 72416,
+   "name": "Claude Arena 3 Booter Gen",
+   "delay": 0.0,
+   "interval": 5.0,
+   "when": 2
+  },
+  {
+   "wcid": 72417,
+   "name": "Claude Arena 4 Booter Gen",
+   "delay": 0.0,
+   "interval": 5.0,
+   "when": 2
+  },
+  {
+   "wcid": 72431,
+   "name": "Hive Queen Origins Gen",
+   "delay": 0.0,
+   "interval": 180.0,
+   "when": 2
+  },
+  {
+   "wcid": 72432,
+   "name": "Hive Queen Grub Gen",
+   "delay": 0.0,
+   "interval": 180.0,
+   "when": 2
+  },
+  {
+   "wcid": 72433,
+   "name": "Hive Queen Virindi Gen",
+   "delay": 0.0,
+   "interval": 180.0,
+   "when": 2
+  },
+  {
+   "wcid": 72458,
+   "name": "Hive Queen Weak Guards Gen",
+   "delay": 0.0,
+   "interval": 300.0,
+   "when": 2
+  },
+  {
+   "wcid": 72685,
+   "name": "Hive Eviscerator Sprayer Gen",
+   "delay": 0.0,
+   "interval": 180.0,
+   "when": 2
+  },
+  {
+   "wcid": 72928,
+   "name": "Linkable Event Gen",
+   "delay": 25.0,
+   "interval": 3600.0,
+   "when": 2
+  },
+  {
+   "wcid": 72998,
+   "name": "Linkable Night Monster Gen (10 min.)",
+   "delay": 600.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 73174,
+   "name": "Linkable Fall Festival Gen ( 5 Min.)",
+   "delay": 300.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 80012,
+   "name": "Linkable Racer Betting Cage Generator",
+   "delay": 800.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 80013,
+   "name": "Linkable Race Announcer Generator",
+   "delay": 800.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 80014,
+   "name": "Linkable Racers Generator",
+   "delay": 800.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 80140,
+   "name": "DCA Linkable Generator",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80141,
+   "name": "DCP Linkable Generator",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80142,
+   "name": "DCA Lum1 Linkable Generator",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80143,
+   "name": "DCA Lum2 Linkable Generator",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80144,
+   "name": "DCA Lum3 Linkable Generator",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80145,
+   "name": "DCA Lum4 Linkable Generator",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80146,
+   "name": "DCA Lum5 Linkable Generator",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80147,
+   "name": "DCA HiLum1 Linkable Generator",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80148,
+   "name": "DCA HiLum2 Linkable Generator",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80149,
+   "name": "DCA ExLum1 Linkable Generator",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80310,
+   "name": "Freebooter Courtyard Blight Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80311,
+   "name": "Freebooter Courtyard Celhan Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80316,
+   "name": "Freebooter Spire Blight Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80317,
+   "name": "Freebooter Spire Celhan Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80318,
+   "name": "Freebooter Tower Blight Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80319,
+   "name": "Freebooter Tower Celhan Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80326,
+   "name": "Freebooter Courtyard Eldweb Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80327,
+   "name": "Freebooter Courtyard Radblo Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80328,
+   "name": "Freebooter Spire Eldweb Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80329,
+   "name": "Freebooter Spire Radblo Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80330,
+   "name": "Freebooter Tower Eldweb Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80331,
+   "name": "Freebooter Tower Radblo Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80332,
+   "name": "Freebooter Celhan Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80333,
+   "name": "Freebooter Eldweb Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80334,
+   "name": "Freebooter Radblo Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80361,
+   "name": "Freebooter Blight Gen",
+   "delay": 300.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 80366,
+   "name": "Northwatch Blight Gen",
+   "delay": 300.0,
+   "interval": 60.0,
+   "when": 1
+  },
+  {
+   "wcid": 80367,
+   "name": "Northwatch Courtyard Blight Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80368,
+   "name": "Northwatch Courtyard Celhan Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80369,
+   "name": "Northwatch Spire Blight Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80370,
+   "name": "Northwatch Spire Celhan Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80371,
+   "name": "Northwatch Tower Blight Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80372,
+   "name": "Northwatch Tower Celhan Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80373,
+   "name": "Northwatch Courtyard Eldweb Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80374,
+   "name": "Northwatch Courtyard Radblo Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80375,
+   "name": "Northwatch Spire Eldweb Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80376,
+   "name": "Northwatch Spire Radblo Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80377,
+   "name": "Northwatch Tower Eldweb Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80378,
+   "name": "Northwatch Tower Radblo Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80379,
+   "name": "Northwatch Celhan Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80380,
+   "name": "Northwatch Eldweb Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 80381,
+   "name": "Northwatch Radblo Gen",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 87841,
+   "name": "Large Pressure Plate",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  },
+  {
+   "wcid": 87843,
+   "name": "Large Pressure Plate",
+   "delay": 800.0,
+   "interval": 0.0,
+   "when": 1
+  }
+ ]
+}

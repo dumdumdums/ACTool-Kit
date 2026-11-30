@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / HandWear: Leather Gauntlets (25642)",
+    "Kind": "wearable",
+    "ClothingBase": "0x100004E4",
+    "Setup": "0x020000D8",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x06002E91",
+    "PaletteTemplate": 4,
+    "Shade": 0.66,
+    "Weenie": 25642
+  }
+}

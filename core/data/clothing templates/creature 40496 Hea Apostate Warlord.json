@@ -1,0 +1,40 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Tumerok: Hea Apostate Warlord (40496)",
+    "Kind": "creature",
+    "ClothingBase": "0x1000061E",
+    "Setup": "0x02001410",
+    "PaletteBase": "0x04001E51",
+    "Icon": "0x0600103C",
+    "PaletteTemplate": 62,
+    "Shade": 1,
+    "Weenie": 40496,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x0900000A"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x20000013"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x3000000C"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x34000026"
+      ],
+      [
+        "float",
+        39,
+        1.5
+      ]
+    ]
+  }
+}

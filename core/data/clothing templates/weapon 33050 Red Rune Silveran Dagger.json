@@ -1,0 +1,21 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / HeavyWeapons / Dagger: Red Rune Silveran Dagger (33050)",
+    "Kind": "item",
+    "Setup": "0x02001550",
+    "Icon": "0x06006400",
+    "Weenie": 33050,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

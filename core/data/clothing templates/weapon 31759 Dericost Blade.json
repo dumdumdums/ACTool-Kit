@@ -1,0 +1,29 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / LightWeapons / Sword: Dericost Blade (31759)",
+    "Kind": "item",
+    "ClothingBase": "0x10000629",
+    "Setup": "0x02001455",
+    "PaletteBase": "0x04001E9C",
+    "Icon": "0x06006086",
+    "PaletteTemplate": 21,
+    "Weenie": 31759,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ],
+      [
+        "float",
+        39,
+        0.75
+      ]
+    ]
+  }
+}

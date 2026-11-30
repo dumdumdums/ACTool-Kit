@@ -1,0 +1,20 @@
+Third-party software in the AC Toolkit download
+
+AC Toolkit itself is under the GNU Affero General Public License, version 3 (LICENSE).
+
+Qt and PySide6 (Qt for Python)
+  The program is built on Qt 6 through PySide6, which are licensed under the GNU Lesser
+  General Public License, version 3 (LGPL-3.0). The Qt libraries (the .dll files and the
+  PySide6 folder in this download) are used unmodified and are dynamically linked, so you
+  may replace them with your own build of the same version.
+  Source code and licence texts:
+    Qt for Python:  https://code.qt.io/cgit/pyside/pyside-setup.git/
+    Qt:             https://code.qt.io/cgit/qt/
+    Project page:   https://doc.qt.io/qtforpython-6/
+    LGPL-3.0 text:  https://www.gnu.org/licenses/lgpl-3.0.html
+  The licence texts for the Qt modules in use are also in the PySide6 folder.
+
+Python and PyInstaller
+  The folder holds a Python runtime (Python Software Foundation License) and was put
+  together with PyInstaller (GPL-2.0 with an exception that allows its output to be
+  distributed under any licence). PyInstaller is not part of the program.

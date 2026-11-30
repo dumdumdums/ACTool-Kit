@@ -1,0 +1,26 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / No CreatureType: Statue of Transport (38074)",
+    "Kind": "creature",
+    "Setup": "0x020011AA",
+    "Icon": "0x060030C4",
+    "Weenie": 38074,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x090000CB"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x20000069"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x34000089"
+      ]
+    ]
+  }
+}

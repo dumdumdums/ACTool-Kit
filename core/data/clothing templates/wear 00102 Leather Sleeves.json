@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / UpperArmArmor + LowerArmArmor: Leather Sleeves (102)",
+    "Kind": "wearable",
+    "ClothingBase": "0x1000002E",
+    "Setup": "0x020000DF",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x060013FC",
+    "PaletteTemplate": 4,
+    "Shade": 0.66,
+    "Weenie": 102
+  }
+}

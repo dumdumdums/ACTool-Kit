@@ -1,0 +1,11 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / HeadWear + HandWear + FootWear + ChestArmor + AbdomenArmor + UpperArmArmor + LowerArmArmor + UpperLegArmor + LowerLegArmor: Ghost Guise (32154)",
+    "Kind": "wearable",
+    "ClothingBase": "0x100006A1",
+    "Setup": "0x02001628",
+    "Icon": "0x06005F58",
+    "PaletteTemplate": 4,
+    "Weenie": 32154
+  }
+}

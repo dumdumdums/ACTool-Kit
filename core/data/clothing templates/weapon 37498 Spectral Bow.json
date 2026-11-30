@@ -1,0 +1,23 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / MissileWeapons / Bow: Spectral Bow (37498)",
+    "Kind": "item",
+    "ClothingBase": "0x100003C4",
+    "Setup": "0x02001803",
+    "Icon": "0x060026B5",
+    "PaletteTemplate": 20,
+    "Weenie": 37498,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

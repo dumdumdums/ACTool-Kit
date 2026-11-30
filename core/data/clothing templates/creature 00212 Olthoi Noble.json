@@ -1,0 +1,40 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Olthoi: Olthoi Noble (212)",
+    "Kind": "creature",
+    "ClothingBase": "0x100002E4",
+    "Setup": "0x02000AA9",
+    "PaletteBase": "0x04001114",
+    "Icon": "0x060010E7",
+    "PaletteTemplate": 13,
+    "Shade": 0.5,
+    "Weenie": 212,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x09000002"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x2000000D"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x3000001B"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x34000021"
+      ],
+      [
+        "float",
+        39,
+        1.1
+      ]
+    ]
+  }
+}

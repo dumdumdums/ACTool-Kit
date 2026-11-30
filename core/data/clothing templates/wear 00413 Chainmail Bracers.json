@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / LowerArmArmor: Chainmail Bracers (413)",
+    "Kind": "wearable",
+    "ClothingBase": "0x1000003E",
+    "Setup": "0x020000D1",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x060012EB",
+    "PaletteTemplate": 20,
+    "Shade": 0.66,
+    "Weenie": 413
+  }
+}

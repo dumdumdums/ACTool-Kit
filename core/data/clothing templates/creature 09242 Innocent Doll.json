@@ -1,0 +1,35 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Doll: Innocent Doll (9242)",
+    "Kind": "creature",
+    "ClothingBase": "0x100002B4",
+    "Setup": "0x02000A04",
+    "PaletteBase": "0x040010BE",
+    "Icon": "0x06001FBD",
+    "PaletteTemplate": 44,
+    "Shade": 0.5,
+    "Weenie": 9242,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x09000028"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x2000006E"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x30000030"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400008D"
+      ]
+    ]
+  }
+}

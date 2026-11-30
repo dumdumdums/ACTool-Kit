@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / HeadWear + FootWear + ChestArmor + AbdomenArmor + UpperArmArmor + LowerArmArmor + UpperLegArmor + LowerLegArmor: Gelidite Robe (26007)",
+    "Kind": "wearable",
+    "ClothingBase": "0x1000052B",
+    "Setup": "0x020001A6",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x06001B90",
+    "PaletteTemplate": 1,
+    "Shade": 0.1,
+    "Weenie": 26007
+  }
+}

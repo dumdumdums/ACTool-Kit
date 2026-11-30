@@ -1,0 +1,24 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / FinesseWeapons / Spear: Academy Budiaq (45543)",
+    "Kind": "item",
+    "ClothingBase": "0x10000138",
+    "Setup": "0x02000144",
+    "PaletteBase": "0x04000BEF",
+    "Icon": "0x0600164F",
+    "PaletteTemplate": 14,
+    "Weenie": 45543,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

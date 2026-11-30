@@ -1,0 +1,40 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / ParadoxOlthoi: Paradox-touched Olthoi Flyer Nymph (35734)",
+    "Kind": "creature",
+    "ClothingBase": "0x100004B3",
+    "Setup": "0x020016FC",
+    "PaletteBase": "0x040015C8",
+    "Icon": "0x06002C42",
+    "PaletteTemplate": 39,
+    "Shade": 0.5,
+    "Weenie": 35734,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x0900012B"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x2000009E"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x30000038"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x340000A6"
+      ],
+      [
+        "float",
+        39,
+        0.6
+      ]
+    ]
+  }
+}

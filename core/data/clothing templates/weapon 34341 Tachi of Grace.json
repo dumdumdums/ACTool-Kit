@@ -1,0 +1,21 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / HeavyWeapons / Sword: Tachi of Grace (34341)",
+    "Kind": "item",
+    "Setup": "0x02001656",
+    "Icon": "0x0600658A",
+    "Weenie": 34341,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

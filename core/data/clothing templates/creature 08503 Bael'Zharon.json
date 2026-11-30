@@ -1,0 +1,40 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Hopeslayer: Bael'Zharon (8503)",
+    "Kind": "creature",
+    "ClothingBase": "0x1000027A",
+    "Setup": "0x0200099E",
+    "PaletteBase": "0x04001071",
+    "Icon": "0x060016C2",
+    "PaletteTemplate": 9,
+    "Shade": 1,
+    "Weenie": 8503,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x090000A4"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x2000001E"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x3000002F"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x34000028"
+      ],
+      [
+        "float",
+        39,
+        3
+      ]
+    ]
+  }
+}

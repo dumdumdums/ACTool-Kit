@@ -1,0 +1,21 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / FinesseWeapons / Spear: Battered Old Spear (31501)",
+    "Kind": "item",
+    "Setup": "0x02001423",
+    "Icon": "0x06005FF9",
+    "Weenie": 31501,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / HeavyWeapons / Sword: Memorial Sword of Lost Light (32565)",
+    "Kind": "item",
+    "Setup": "0x02000F90",
+    "Icon": "0x06002BD1",
+    "Weenie": 32565,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ],
+      [
+        "float",
+        39,
+        3.6
+      ]
+    ]
+  }
+}

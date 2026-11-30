@@ -1,0 +1,23 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / FinesseWeapons / Axe: Soul Bound Axe (45523)",
+    "Kind": "item",
+    "ClothingBase": "0x100003C3",
+    "Setup": "0x020017FA",
+    "Icon": "0x060026B4",
+    "PaletteTemplate": 2,
+    "Weenie": 45523,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

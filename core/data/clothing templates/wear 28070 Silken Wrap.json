@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / ChestWear + AbdomenWear + UpperArmWear + LowerArmWear + UpperLegWear + LowerLegWear: Silken Wrap (28070)",
+    "Kind": "wearable",
+    "ClothingBase": "0x10000569",
+    "Setup": "0x020001A6",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x06000FEA",
+    "PaletteTemplate": 14,
+    "Shade": 0.33,
+    "Weenie": 28070
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Wall: Fortress Barrier (28449)",
+    "Kind": "creature",
+    "Setup": "0x02001143",
+    "Icon": "0x0600355C",
+    "Weenie": 28449,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x0900016C"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x20000059"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x30000004"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400006B"
+      ]
+    ]
+  }
+}

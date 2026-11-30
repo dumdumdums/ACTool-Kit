@@ -1,0 +1,35 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Mite: Mite Scamp (10)",
+    "Kind": "creature",
+    "ClothingBase": "0x10000550",
+    "Setup": "0x02001080",
+    "PaletteBase": "0x04001881",
+    "Icon": "0x06001038",
+    "PaletteTemplate": 53,
+    "Shade": 0.5,
+    "Weenie": 10,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x0900000B"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x2000000B"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x30000010"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400001F"
+      ]
+    ]
+  }
+}

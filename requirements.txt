@@ -1,0 +1,5 @@
+# Everything the program needs. There is deliberately nothing else in here:
+# the enums, the property tables and the 44,731 weenie names are generated into
+# core/ and ship with it, so nothing is fetched at run time.
+# 6.10.1 is the first PySide6 that installs on Python 3.14.
+PySide6>=6.10.1

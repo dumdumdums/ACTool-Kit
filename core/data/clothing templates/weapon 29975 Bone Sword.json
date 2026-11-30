@@ -1,0 +1,21 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / TwoHandedCombat / TwoHanded: Bone Sword (29975)",
+    "Kind": "item",
+    "Setup": "0x0200103A",
+    "Icon": "0x060030B5",
+    "Weenie": 29975,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

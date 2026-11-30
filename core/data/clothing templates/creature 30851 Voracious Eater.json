@@ -1,0 +1,40 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / ?: Voracious Eater (30851)",
+    "Kind": "creature",
+    "ClothingBase": "0x10000598",
+    "Setup": "0x02001251",
+    "PaletteBase": "0x0400197B",
+    "Icon": "0x060036F5",
+    "PaletteTemplate": 4,
+    "Shade": 0.5,
+    "Weenie": 30851,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x0900017A"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x200000B9"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x3000003F"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x340000B1"
+      ],
+      [
+        "float",
+        39,
+        1
+      ]
+    ]
+  }
+}

@@ -1,5 +1,80 @@
 # AC Toolkit
 
-A standalone editor for Asheron's Call (ACEmulator) server content. The first release is on its way.
+A standalone editor for Asheron's Call server content: the weenie `.sql` files an
+[ACEmulator](https://github.com/ACEmulator/ACE) server imports, and the client's `.dat`
+files. Written in Python with PySide6 (Qt for Python); PySide6 is its only dependency.
 
-Licensed under the GNU Affero General Public License v3.0 (see LICENSE).
+## What it does
+
+Each panel is one tab of the window.
+
+- **Project**: keep track of which folders and WCID ranges belong to which project, and find numbers used twice. Projects can be attached to a GitHub repository.
+- **Weenies**: open, edit and save weenie `.sql` files, with a 3D look at the weenie.
+- **Icon Editor**: browse the icons and textures in the client's portal dat, and compose new ones.
+- **Appearance editor**: look at any Setup or model from the dat in 3D; swap a part's model and try textures on it.
+- **NPC Builder**: make the look of an NPC of any race (body, face, colours) and save it as a new NPC in the current project.
+- **Recipes**: crafting, meaning what happens when one item is used on another: the roll, what is made and destroyed, the requirements and the changes.
+- **Encounters**: read a folder as one encounter (what spawns what, who sends and hears each signal, the events), and build one node by node.
+- **Quests/Events SQL Editor**: make or edit a quest row or an event row and save the `.sql` to import.
+- **Landblock editor**: a dungeon's floor plan from the cell dat, with the landblock instances and generator rows placed on it; place, move and turn them, and save them as ACE writes them.
+- **Batch maker**: make many copies of one weenie, each with its own WCID and the numbered parts of its text counted up.
+- **Property search**: find the weenies in a folder that have, or lack, a property, or whose value for it is a given number, name or text.
+- **Treasure tables**: build or edit a wielded-treasure table or a death-treasure row, and see each chance as ACE rolls it.
+
+Base ACE data (the stock world's weenies, recipes, landblocks and names) ships with the
+program, so every panel can look things up without you having the world database.
+
+## Installing
+
+Windows only for now. Download one of these from the [Releases](../../releases) page.
+
+**The installer**, `AC Toolkit <version> Setup.exe`:
+
+1. Run it. It installs for your own user only and needs no administrator rights, into `%LOCALAPPDATA%\Programs\AC Toolkit`.
+2. It adds a Start menu entry and, ticked by default, a desktop shortcut.
+3. To remove it, use Apps in Windows Settings.
+
+**Or the zip**, `AC Toolkit <version> Windows.zip`:
+
+1. Unzip it anywhere.
+2. Run `AC Toolkit.exe`. Nothing else needs installing.
+
+Neither is code-signed, so Windows SmartScreen may say "Windows protected your PC".
+Click "More info", then "Run anyway".
+
+Several panels draw in 3D and need working OpenGL.
+
+### Running from source
+
+Needs Python 3.10 or newer and PySide6 6.10.1 or newer (6.10.1 is the first release
+that installs on Python 3.14).
+
+```
+pip install -r requirements.txt
+python app.py
+```
+
+## What it needs from you
+
+- **The client's dat files** (`client_portal.dat`, and `client_cell_1.dat` for the Landblock editor), from your own Asheron's Call client install. The program looks in the usual install folders and otherwise asks you to browse. The dat files are never copied or shipped.
+- **Your server's content folder**, the folder of `.sql` weenies, events, quests and landblocks your ACEmulator server imports, which you open as a project.
+
+## Licence
+
+AC Toolkit is free software under the GNU Affero General Public License, version 3.
+See `LICENSE`.
+
+Copyright (C) 2026 hablahblah
+
+## Credits
+
+- [ACEmulator](https://github.com/ACEmulator/ACE) (ACE, AGPL-3.0): the server whose formats, enums and rules this toolkit follows; the generated enum tables and the SQL and emote formats come from its source.
+- [ACE-World-16PY](https://github.com/ACEmulator/ACE-World-16PY) and [ACE-World-16PY-Patches](https://github.com/ACEmulator/ACE-World-16PY-Patches) (world data), and [ace-world](https://github.com/ACEmulator/ace-world): the stock weenies, recipes, landblocks and names in the shipped tables. `core/data/base ace library NOTICE.txt` names the commits.
+- OptimShi's CustomClothingBase mod: the clothing JSON format and part names the Appearance editor and NPC Builder write, and the base clothing templates.
+- GoArrow: the dungeon names in `core/data/dungeon names from GoArrow.json`.
+- ACViewer: the particle and effect behaviour the 3D views follow.
+- The Gear Knight Creator: the colour, plating and saved-look behaviour the NPC Builder follows.
+- [Qt for Python (PySide6)](https://doc.qt.io/qtforpython-6/) and Qt (LGPL).
+
+Asheron's Call is a trademark of its owners. AC Toolkit is not affiliated with
+Turbine or Warner Bros.

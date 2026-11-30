@@ -1,0 +1,39 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Wall: Wall of Webbing (19440)",
+    "Kind": "creature",
+    "ClothingBase": "0x10000063",
+    "Setup": "0x0200003D",
+    "PaletteBase": "0x040001B4",
+    "Icon": "0x0600103B",
+    "PaletteTemplate": 25,
+    "Weenie": 19440,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x090000DF"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x2000008C"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x30000009"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x34000099"
+      ],
+      [
+        "float",
+        39,
+        7
+      ]
+    ]
+  }
+}

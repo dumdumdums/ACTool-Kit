@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / LowerArmArmor: Magic Defense Tattoo (22557)",
+    "Kind": "wearable",
+    "ClothingBase": "0x10000425",
+    "Setup": "0x020000D1",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x0600130C",
+    "PaletteTemplate": 12,
+    "Shade": 0.33,
+    "Weenie": 22557
+  }
+}

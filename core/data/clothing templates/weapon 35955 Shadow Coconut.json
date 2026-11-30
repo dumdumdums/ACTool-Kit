@@ -1,0 +1,29 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / MissileWeapons / Thrown (thrown): Shadow Coconut (35955)",
+    "Kind": "item",
+    "ClothingBase": "0x10000127",
+    "Setup": "0x0200152D",
+    "PaletteBase": "0x04000BF8",
+    "Icon": "0x0600153A",
+    "PaletteTemplate": 4,
+    "Weenie": 35955,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000095"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ],
+      [
+        "float",
+        39,
+        0.8
+      ]
+    ]
+  }
+}

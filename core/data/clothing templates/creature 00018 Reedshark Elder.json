@@ -1,0 +1,40 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Reedshark: Reedshark Elder (18)",
+    "Kind": "creature",
+    "ClothingBase": "0x10000064",
+    "Setup": "0x02000039",
+    "PaletteBase": "0x040001C1",
+    "Icon": "0x06001223",
+    "PaletteTemplate": 65,
+    "Shade": 0.5,
+    "Weenie": 18,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x0900001A"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x20000010"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x3000000A"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x34000024"
+      ],
+      [
+        "float",
+        39,
+        1.4
+      ]
+    ]
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / HeavyWeapons / Dagger: Assassin's Edge (40630)",
+    "Kind": "item",
+    "ClothingBase": "0x10000607",
+    "Setup": "0x020013BB",
+    "PaletteBase": "0x04001D81",
+    "Icon": "0x06005C94",
+    "PaletteTemplate": 14,
+    "Weenie": 40630,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

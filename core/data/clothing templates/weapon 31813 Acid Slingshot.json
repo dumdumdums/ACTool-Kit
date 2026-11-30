@@ -1,0 +1,24 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / MissileWeapons / Thrown (atlatl): Acid Slingshot (31813)",
+    "Kind": "item",
+    "ClothingBase": "0x1000062B",
+    "Setup": "0x02001446",
+    "PaletteBase": "0x04001E9C",
+    "Icon": "0x06006096",
+    "PaletteTemplate": 8,
+    "Weenie": 31813,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

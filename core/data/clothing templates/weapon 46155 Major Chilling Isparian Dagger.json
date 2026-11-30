@@ -1,0 +1,24 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / FinesseWeapons / no WeaponType: Major Chilling Isparian Dagger (46155)",
+    "Kind": "item",
+    "ClothingBase": "0x1000039A",
+    "Setup": "0x02000CE6",
+    "PaletteBase": "0x04000BEF",
+    "Icon": "0x06002605",
+    "PaletteTemplate": 2,
+    "Weenie": 46155,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

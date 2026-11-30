@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / FootWear: Noble Sollerets (29545)",
+    "Kind": "wearable",
+    "ClothingBase": "0x1000058C",
+    "Setup": "0x020000DE",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x06000FAD",
+    "PaletteTemplate": 21,
+    "Shade": 0.66,
+    "Weenie": 29545
+  }
+}

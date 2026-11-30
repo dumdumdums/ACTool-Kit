@@ -1,0 +1,21 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / LightWeapons / Spear: Enhanced Serpent's Fang (33942)",
+    "Kind": "item",
+    "Setup": "0x02000B59",
+    "Icon": "0x06002A27",
+    "Weenie": 33942,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

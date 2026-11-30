@@ -1,0 +1,11 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / ChestArmor + UpperArmArmor + LowerArmArmor: Ancient Relic Vestment and Bracers (33579)",
+    "Kind": "wearable",
+    "ClothingBase": "0x10000689",
+    "Setup": "0x020000D2",
+    "Icon": "0x060061C3",
+    "PaletteTemplate": 39,
+    "Weenie": 33579
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Gurog: Gurog Soldier (43393)",
+    "Kind": "creature",
+    "Setup": "0x02001A2C",
+    "Icon": "0x06002B2E",
+    "Shade": 0,
+    "Weenie": 43393,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x090001A8"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x200000D5"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x30000000"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x340000CD"
+      ],
+      [
+        "float",
+        39,
+        1.3
+      ]
+    ]
+  }
+}

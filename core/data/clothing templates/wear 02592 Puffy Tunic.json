@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / ChestWear + AbdomenWear + UpperArmWear: Puffy Tunic (2592)",
+    "Kind": "wearable",
+    "ClothingBase": "0x10000100",
+    "Setup": "0x020001C3",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x06000FF0",
+    "PaletteTemplate": 8,
+    "Shade": 0.8,
+    "Weenie": 2592
+  }
+}

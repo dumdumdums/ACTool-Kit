@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / ChestArmor: Koujia Breastplate (6003)",
+    "Kind": "wearable",
+    "ClothingBase": "0x1000018C",
+    "Setup": "0x020000D2",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x06001BF3",
+    "PaletteTemplate": 20,
+    "Shade": 0.33,
+    "Weenie": 6003
+  }
+}

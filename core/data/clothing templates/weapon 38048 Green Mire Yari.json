@@ -1,0 +1,24 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / FinesseWeapons / Spear: Green Mire Yari (38048)",
+    "Kind": "item",
+    "ClothingBase": "0x10000141",
+    "Setup": "0x02000188",
+    "PaletteBase": "0x04000BEF",
+    "Icon": "0x060016A0",
+    "PaletteTemplate": 8,
+    "Weenie": 38048,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

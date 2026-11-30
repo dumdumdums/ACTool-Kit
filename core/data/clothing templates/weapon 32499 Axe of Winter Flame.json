@@ -1,0 +1,21 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / LightWeapons / Axe: Axe of Winter Flame (32499)",
+    "Kind": "item",
+    "Setup": "0x020014FD",
+    "Icon": "0x0600628D",
+    "Weenie": 32499,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

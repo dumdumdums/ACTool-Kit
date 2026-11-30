@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / ChestArmor: Sedgemail Leather Vest (43828)",
+    "Kind": "wearable",
+    "ClothingBase": "0x100007C7",
+    "Setup": "0x020000D2",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x06006F00",
+    "PaletteTemplate": 3,
+    "Shade": 0.933,
+    "Weenie": 43828
+  }
+}

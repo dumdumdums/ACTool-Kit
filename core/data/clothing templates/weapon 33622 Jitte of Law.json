@@ -1,0 +1,21 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / FinesseWeapons / Mace: Jitte of Law (33622)",
+    "Kind": "item",
+    "Setup": "0x020015DA",
+    "Icon": "0x06006483",
+    "Weenie": 33622,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

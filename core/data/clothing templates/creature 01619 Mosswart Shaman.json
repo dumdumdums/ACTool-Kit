@@ -1,0 +1,35 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Mosswart: Mosswart Shaman (1619)",
+    "Kind": "creature",
+    "ClothingBase": "0x10000347",
+    "Setup": "0x02000B4F",
+    "PaletteBase": "0x040011B8",
+    "Icon": "0x06001039",
+    "PaletteTemplate": 59,
+    "Shade": 0.5,
+    "Weenie": 1619,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x09000009"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x2000002F"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x30000005"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x34000020"
+      ]
+    ]
+  }
+}

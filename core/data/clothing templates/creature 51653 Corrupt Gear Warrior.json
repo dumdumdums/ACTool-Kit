@@ -1,0 +1,40 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / GearKnight: Corrupt Gear Warrior (51653)",
+    "Kind": "creature",
+    "ClothingBase": "0x10000857",
+    "Setup": "0x02001907",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x06002B2E",
+    "PaletteTemplate": 13,
+    "Shade": 0.571,
+    "Weenie": 51653,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x090001A8"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x200000D3"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x30000000"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x340000CA"
+      ],
+      [
+        "float",
+        39,
+        1.3
+      ]
+    ]
+  }
+}

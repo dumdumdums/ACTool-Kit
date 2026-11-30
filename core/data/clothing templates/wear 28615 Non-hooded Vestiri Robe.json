@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / FootWear + ChestArmor + AbdomenArmor + UpperArmArmor + LowerArmArmor + UpperLegArmor + LowerLegArmor: Non-hooded Vestiri Robe (28615)",
+    "Kind": "wearable",
+    "ClothingBase": "0x1000018D",
+    "Setup": "0x020001A6",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x06001B8D",
+    "PaletteTemplate": 4,
+    "Shade": 0.5,
+    "Weenie": 28615
+  }
+}

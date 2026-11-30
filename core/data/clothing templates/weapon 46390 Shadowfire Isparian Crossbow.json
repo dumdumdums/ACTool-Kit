@@ -1,0 +1,24 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / MissileWeapons / no WeaponType (launcher): Shadowfire Isparian Crossbow (46390)",
+    "Kind": "item",
+    "ClothingBase": "0x100003AC",
+    "Setup": "0x0200150C",
+    "PaletteBase": "0x04000BEF",
+    "Icon": "0x060062B3",
+    "PaletteTemplate": 39,
+    "Weenie": 46390,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

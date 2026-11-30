@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / LowerArmArmor: Ancient Armored Bracers (27128)",
+    "Kind": "wearable",
+    "ClothingBase": "0x1000053C",
+    "Setup": "0x020000D1",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x0600314E",
+    "PaletteTemplate": 84,
+    "Shade": 0.66,
+    "Weenie": 27128
+  }
+}

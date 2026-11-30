@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / ChestArmor + AbdomenArmor: Armoredillo Hide Cuirass (25524)",
+    "Kind": "wearable",
+    "ClothingBase": "0x100004D4",
+    "Setup": "0x020001A6",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x06002DAA",
+    "PaletteTemplate": 4,
+    "Shade": 0.66,
+    "Weenie": 25524
+  }
+}

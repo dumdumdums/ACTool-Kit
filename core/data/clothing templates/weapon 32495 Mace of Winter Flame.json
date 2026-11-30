@@ -1,0 +1,22 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / FinesseWeapons / Mace: Mace of Winter Flame (32495)",
+    "Kind": "item",
+    "Setup": "0x020014FE",
+    "PaletteBase": "0x04000BEF",
+    "Icon": "0x0600628E",
+    "Weenie": 32495,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

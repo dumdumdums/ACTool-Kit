@@ -1,0 +1,332 @@
+"""The base and the donor shown in the Appearance editor: a Setup or model asked
+for and its Scene shown, the pose and high-res toggle, the parts listed and
+picked, a model swapped onto a part, and a donor's part taken.
+A mixin of `ModelsPanel` (view.py), moved from it as it was.
+"""
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon, QImage, QPixmap
+from core import settings
+from core.dat import slots
+from core.weenie import appearance as looks
+from .common import BASE, DONOR, FX_KINDS, K, NO_EDITS, THUMB
+
+
+class Shown:
+    """The base and donor shown, their parts, and model swaps."""
+
+    def show_target(self, kind, oid):
+        """Make a Setup or a model the base, with no swaps."""
+        self.stop_playing()
+        self.shown_row = None
+        self.opened = None             # set again by open_template, after this
+        self.look_file, self.read_again = None, ""
+        self.target = (kind, oid)
+        self.models_over, self.textures_over = {}, {}
+        self.placement = 0
+        self.part = self.surface = self.hand_pick = None
+        self.wear.edit_setup(oid if kind == "setup" else 0)
+        self.colours = self.wear.request() if kind == "setup" else None
+        self.dressed, self.asis = 0, NO_EDITS
+        self._ask(new_target=True)
+        self._fill_templates()        # which template a save would go over follows what is shown
+        self._table_button()
+
+    def _ask(self, new_target=False):
+        if self.target is None:
+            return
+        if new_target:
+            self.stop_picked()            # another model: nothing plays until a row is picked
+        self.number += 1
+        self.worker.newest[BASE] = self.number
+        req = {"view": BASE, "number": self.number, "models": dict(self.models_over),
+               "textures": dict(self.textures_over), "placement": self.placement,
+               "highres": self.high.isChecked(), "new": new_target or self.unframed}
+        self.unframed = req["new"]    # asked again before it is answered, it is still new
+        if self.effects_box.isChecked():
+            # read again only for another Setup or pose, or after they were dropped
+            req["effects"] = None if req["new"] else self.fx_key
+        req[self.target[0]] = self.target[1]
+        if self.target[0] == "setup" and self.colours and self.colours["creature"] == self.target[1]:
+            req["colours"] = self.colours
+        self.want.emit(req)
+
+    def _scene(self, scene):
+        if scene.view == DONOR:
+            self._donor_scene(scene)
+            return
+        if scene.number != self.number:
+            return
+        self.scene = scene
+        self._view_words()
+        self.unframed = False
+        self.view.set_scene(scene, keep_camera=not scene.request.get("new"))
+        if self.keep_framing is not None:      # a reload: the camera stays where it was
+            shown, framing = self.keep_framing
+            self.keep_framing = None
+            if shown == self._shown():
+                self.view.set_framing(framing)
+        # each part worn drawn on its own in its colours, for the body diagram
+        self.parts.pictures = {part: QIcon(QPixmap.fromImage(self.thumbnailer.render(ps)))
+                               for part, ps in scene.part_scenes.items()}
+        self.worn_icons = {key: QIcon(QPixmap.fromImage(
+            QImage(rgba, w, h, 4 * w, QImage.Format_RGBA8888).copy().scaled(
+                THUMB, THUMB, Qt.KeepAspectRatio, Qt.SmoothTransformation)))
+            for key, (w, h, rgba) in scene.worn_rgba.items()}
+        self._filling = True
+        self.pose.clear()
+        for p in scene.placements or [0]:
+            self.pose.addItem(str(p), p)
+        self.pose.setCurrentIndex(max(0, self.pose.findData(self.placement)))
+        self._filling = False
+        covers = scene.wear["covers"] if scene.wear is not None else []
+        if covers and self.part not in covers:
+            self.part = covers[0]   # the wearable's own part, its textures shown at once
+        self._fill_parts()
+        self._fill_changes()
+        self._take_text()
+        if scene.colours is not None:
+            self.wear.show(scene.colours)
+        if scene.wear is not None:
+            self.wear.show(scene.wear)
+            cloth = scene.wear["cloth"]
+            said = (f"{scene.wear['body']} (0x{scene.wear['setup']:08X})"
+                    + (f" wearing {self.label_of(cloth)}" if cloth else "")
+                    + f": {len(scene.parts)} part(s), "
+                      f"{sum(len(p[3]) for p in scene.parts):,} triangles")
+        else:
+            kind, oid = self.target
+            said = (f"{'Setup' if kind == 'setup' else 'Model'} 0x{oid:08X}: "
+                    f"{len(scene.parts)} part(s), "
+                    f"{sum(len(p[3]) for p in scene.parts):,} triangles")
+        self._take_effects(scene)
+        g = self.fx_data if self.fx_key is not None and self.fx_key == scene.effects_key else None
+        if not scene.batches and scene.wear is None:
+            script = scene.default_script
+            if g is not None and g.made:
+                said += f"; it shows only its effects (its default effect script, 0x{script:08X})"
+            else:
+                said += "; nothing to see: none of its surfaces shows, they are all fully see-through"
+                if script and not self.effects_box.isChecked():
+                    said += (f". Its effects (default effect script 0x{script:08X}) are turned off: "
+                             "tick Effects to see them")
+                elif script and g is not None and script not in g.scripts:
+                    said += f". It names a default effect script (0x{script:08X}) this dat does not have"
+                elif script and g is not None:
+                    said += f". Its default effect script (0x{script:08X}) makes nothing to draw"
+        if g is not None and g.said:
+            said += "; " + g.said
+        if scene.missing:
+            said += "; not in this dat: " + ", ".join(
+                f"part {i} (0x{g:08X})" for i, g in scene.missing)
+        if self.read_again:
+            said, self.read_again = f"{self.read_again}: {said}", ""
+        self.status.setText(said)
+        if self.mode.currentData() == FX_KINDS:
+            if self.table_in_use()[0] != self.fx_listed:
+                self._mode()              # another model, another effect table: its kinds
+            else:
+                self._say_library(self.mode, self.lib_note, self.lib_note_box)
+
+    def _wear(self, req):
+        """Dress a body: it becomes the base. A new body starts with no swaps
+        made by hand, and is framed afresh. A Setup's colours colour it as it is."""
+        if "creature" in req:
+            self.colours = req
+            self._ask()
+            return
+        new = self.target is None or self.target[0] != "wear" or self.target[1]["body"] != req["body"]
+        if new or self.target[1]["cloth"] != req["cloth"]:
+            # swaps made by hand edit one item on one body
+            self.models_over, self.textures_over = {}, {}
+            self.part = self.hand_pick = None
+        was = self._shown()
+        self.target = ("wear", req)
+        self._ask(new_target=new)
+        if self._shown() != was:
+            self._fill_templates()    # another item: another template, or none, to save over
+
+    def _high(self, on):
+        settings.save_value(K + "highres", bool(on))
+        self._ask()
+        self._ask_donor()
+
+    def _pose(self, *_a):
+        if self._filling or self.pose.currentData() is None:
+            return
+        self.placement = self.pose.currentData()
+        self.stop_playing()               # its moves were from the pose it replaced
+        self._ask(new_target=True)
+
+    def _fill_parts(self):
+        self.parts.set_parts([(index, self.label_of(gfx), index in self.models_over, gfx,
+                               gfx in self.names.empty)
+                              for index, gfx, _surfs, _tris in self.scene.parts],
+                             self.scene.body, self.scene.where,
+                             {i: g in self.names.empty for i, g in enumerate(self.scene.part_ids)})
+        # with no part picked too: the strip under the view and the texture readout
+        # empty with it, instead of keeping the last model's part
+        if self.part is not None:
+            self.select_part(self.part)
+        else:                             # nothing picked: only the display empties, a hand pick is not touched here
+            self.view.set_selected(None)
+            self.parts.select(None)
+            self._fill_surfaces()
+            self._take_text()
+
+    def _fill_changes(self):
+        body = self.scene.body
+
+        def name(i):
+            return slots.slot_name(i, body)
+        lines = [f"{name(i)}: model 0x{self.scene.part_ids[i] if i < len(self.scene.part_ids) else 0:08X}"
+                 f" -> 0x{g:08X}" for i, g in sorted(self.models_over.items())]
+        lines += [f"{name(i)}: texture 0x{old:08X} -> 0x{new:08X}"
+                  for (i, old), new in sorted(self.textures_over.items())]
+        self.changes.setText("Swapped (a preview; nothing is saved):\n" + "\n".join(lines)
+                             if lines else "")
+
+    def pick_part(self, index):
+        """A base part clicked by hand, in the view or on the body: every donor
+        part taken goes there, whatever its own slot, so parts can be tried in
+        it one after another - until another base part is picked, or this one
+        is clicked again, when donor parts go to their own slots again."""
+        held = index is not None and index == self.hand_pick == self.part
+        self.hand_pick = None if held else index
+        self.select_part(index)
+
+    def select_part(self, index):
+        """Pick a base part, by index; None picks nothing. Any other part
+        picked lets a hand pick go."""
+        if index != self.hand_pick:
+            self.hand_pick = None
+        self.part = index
+        self.view.set_selected(index)
+        self.parts.select(index)
+        self._fill_surfaces()
+        self._take_text()
+
+    def _part_entry(self):
+        if self.scene is None or self.part is None:
+            return None
+        return next((p for p in self.scene.parts if p[0] == self.part), None)
+
+    def swap_model(self, part, gfx):
+        own = self.scene.part_ids[part] if self.scene and part < len(self.scene.part_ids) else None
+        if gfx == own:
+            self.models_over.pop(part, None)
+        else:
+            self.models_over[part] = gfx
+        self._ask()
+
+    def reset_part(self):
+        """Put the picked part back as the base has it: its own model and its
+        own textures. Every other part's swaps stay."""
+        if self.part is None:
+            return
+        kept = {k: v for k, v in self.textures_over.items() if k[0] != self.part}
+        if self.models_over.pop(self.part, None) is not None or kept != self.textures_over:
+            self.textures_over = kept
+            self._ask()
+
+    # ---- the donor -------------------------------------------------------------
+    def _picked_donor(self, current, _previous=None):
+        if current.isValid():
+            oid = current.data(Qt.UserRole)
+            row = self.rows.get(oid)
+            if row is not None:
+                self.show_donor("setup", row[looks.SETUP])     # a weenie gives its Setup
+            else:
+                self.show_donor("setup" if oid >> 24 == 0x02 else "gfx", oid)
+
+    def show_donor(self, kind, oid):
+        """Show a Setup or a model to take parts from."""
+        self.donor = (kind, oid)
+        self.donor_part = None
+        self._ask_donor(new_target=True)
+
+    def _ask_donor(self, new_target=False):
+        if self.donor is None:
+            return
+        self.donor_number += 1
+        self.worker.newest[DONOR] = self.donor_number
+        req = {"view": DONOR, "number": self.donor_number,
+               "highres": self.high.isChecked(), "new": new_target}
+        req[self.donor[0]] = self.donor[1]
+        self.want.emit(req)
+
+    def _donor_scene(self, scene):
+        if scene.number != self.donor_number:
+            return
+        self.donor_scene = scene
+        self.donor_view.set_scene(scene, keep_camera=not scene.request.get("new"))
+        self._fill_donor_parts()
+        if len(scene.parts) == 1:
+            self.select_donor_part(scene.parts[0][0])
+        self._take_text()
+
+    def _fill_donor_parts(self):
+        self.donor_parts.set_parts([(index, self.label_of(gfx), False, gfx, gfx in self.names.empty)
+                                    for index, gfx, _surfs, _tris in self.donor_scene.parts],
+                                   self.donor_scene.body, self.donor_scene.where)
+        self.donor_parts.select(self.donor_part)
+
+    def select_donor_part(self, index):
+        """Pick a donor part: it goes on the base straight away, where
+        take_target says, as a texture does when it is chosen - unless
+        "Clicking a part puts it on the base" is off, when it is only picked
+        and "Put it on the base" takes it."""
+        self.donor_part = index
+        self.donor_view.set_selected(index)
+        self.donor_parts.select(index)
+        if self.auto_take.isChecked():
+            self.take_part()
+        self._take_text()
+
+    def _take_clicked(self):
+        self.take_part()
+        self._take_text()
+
+    def take_target(self):
+        """The base part a donor part would go to, or None: the base part
+        clicked by hand, if one was - an empty slot filled from any donor part;
+        else the base's part in the same body slot when both are bodies (a
+        drudge's left hand onto a human's left hand); the same index between
+        two player skeletons, for their attachments; else the part picked on
+        the base."""
+        if self.scene is None or self.donor_scene is None or self.donor_part is None:
+            return None
+        if self.hand_pick is not None:
+            return self.hand_pick
+        base, donor = self.scene.body, self.donor_scene.body
+        if base and donor and self.donor_part in donor:
+            slot = donor[self.donor_part]
+            return next(i for i, s in base.items() if s == slot)
+        if (self.scene.player_shaped and self.donor_scene.player_shaped
+                and self.donor_part < len(self.scene.part_ids)):
+            return self.donor_part
+        return self.part
+
+    def _take_text(self):
+        target = self.take_target()
+        if self.donor_part is None:
+            self.where.setText("Click a donor part to put it on the base")
+        elif target is None:
+            self.where.setText("Pick a part on the base, then click the donor's part")
+        else:
+            frm = slots.slot_name(self.donor_part, self.donor_scene.body)
+            to = slots.slot_name(target, self.scene.body)
+            verb = "goes" if self.auto_take.isChecked() else "would go"
+            self.where.setText(f"The donor's {frm} {verb} on the base's {to}"
+                               + (" (held: click it again to put parts in their own slots)"
+                                  if self.hand_pick is not None else ""))
+
+    def take_part(self):
+        """Put the donor's picked part on the base: its model, with its own
+        textures (any texture swap on that base part is dropped)."""
+        target = self.take_target()
+        if target is None or self.donor_part is None:
+            return
+        gfx = self.donor_scene.part_ids[self.donor_part]
+        self.textures_over = {k: v for k, v in self.textures_over.items() if k[0] != target}
+        self.part = target
+        self.swap_model(target, gfx)

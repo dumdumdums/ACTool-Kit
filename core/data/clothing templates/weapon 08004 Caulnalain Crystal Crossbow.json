@@ -1,0 +1,30 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / Older skills / Crossbow: Caulnalain Crystal Crossbow (8004)",
+    "Kind": "item",
+    "ClothingBase": "0x1000024A",
+    "Setup": "0x0200012D",
+    "PaletteBase": "0x04000BEF",
+    "Icon": "0x06001E1B",
+    "PaletteTemplate": 13,
+    "Shade": 0.5,
+    "Weenie": 8004,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ],
+      [
+        "float",
+        39,
+        1.25
+      ]
+    ]
+  }
+}

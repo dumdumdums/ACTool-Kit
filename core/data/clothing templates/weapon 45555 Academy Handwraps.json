@@ -1,0 +1,27 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / FinesseWeapons / Unarmed: Academy Handwraps (45555)",
+    "Kind": "item",
+    "Setup": "0x02001B43",
+    "PaletteBase": "0x04001A24",
+    "Icon": "0x06007156",
+    "Weenie": 45555,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ],
+      [
+        "float",
+        39,
+        0.8
+      ]
+    ]
+  }
+}

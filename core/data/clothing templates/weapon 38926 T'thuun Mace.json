@@ -1,0 +1,26 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / HeavyWeapons / Mace: T'thuun Mace (38926)",
+    "Kind": "item",
+    "Setup": "0x02001861",
+    "Icon": "0x06006969",
+    "Weenie": 38926,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ],
+      [
+        "float",
+        39,
+        1.5
+      ]
+    ]
+  }
+}

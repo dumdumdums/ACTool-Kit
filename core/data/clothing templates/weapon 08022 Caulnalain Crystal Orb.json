@@ -1,0 +1,25 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / Caster: Caulnalain Crystal Orb (8022)",
+    "Kind": "item",
+    "ClothingBase": "0x10000249",
+    "Setup": "0x0200091F",
+    "PaletteBase": "0x04000BF8",
+    "Icon": "0x06001E06",
+    "PaletteTemplate": 13,
+    "Shade": 0.5,
+    "Weenie": 8022,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

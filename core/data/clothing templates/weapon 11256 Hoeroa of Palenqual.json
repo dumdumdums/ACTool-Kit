@@ -1,0 +1,26 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / Older skills / Staff: Hoeroa of Palenqual (11256)",
+    "Kind": "item",
+    "Setup": "0x02000AF0",
+    "Icon": "0x0600217D",
+    "Weenie": 11256,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ],
+      [
+        "float",
+        39,
+        1
+      ]
+    ]
+  }
+}

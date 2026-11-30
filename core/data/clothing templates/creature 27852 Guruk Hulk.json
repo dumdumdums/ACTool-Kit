@@ -1,0 +1,40 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Burun: Guruk Hulk (27852)",
+    "Kind": "creature",
+    "ClothingBase": "0x1000055B",
+    "Setup": "0x020010DD",
+    "PaletteBase": "0x040018BC",
+    "Icon": "0x060033C5",
+    "PaletteTemplate": 22,
+    "Shade": 0.5,
+    "Weenie": 27852,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x09000162"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x200000B5"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x3000003C"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x340000AA"
+      ],
+      [
+        "float",
+        39,
+        1
+      ]
+    ]
+  }
+}

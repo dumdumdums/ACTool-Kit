@@ -1,0 +1,40 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Burun: Burun Ruuk Adept (26012)",
+    "Kind": "creature",
+    "ClothingBase": "0x10000535",
+    "Setup": "0x02001036",
+    "PaletteBase": "0x040017A7",
+    "Icon": "0x060030B1",
+    "PaletteTemplate": 58,
+    "Shade": 0.5,
+    "Weenie": 26012,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x09000148"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x200000AB"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x3000003B"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x340000AA"
+      ],
+      [
+        "float",
+        39,
+        1
+      ]
+    ]
+  }
+}

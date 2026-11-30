@@ -1,0 +1,29 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / LightWeapons / Staff: Academy Staff (45548)",
+    "Kind": "item",
+    "ClothingBase": "0x10000153",
+    "Setup": "0x0200013D",
+    "PaletteBase": "0x04000BEF",
+    "Icon": "0x060016B3",
+    "PaletteTemplate": 14,
+    "Weenie": 45548,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ],
+      [
+        "float",
+        39,
+        0.67
+      ]
+    ]
+  }
+}

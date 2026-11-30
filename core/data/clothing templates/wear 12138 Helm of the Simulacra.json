@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / HeadWear: Helm of the Simulacra (12138)",
+    "Kind": "wearable",
+    "ClothingBase": "0x10000325",
+    "Setup": "0x02000993",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x06002286",
+    "PaletteTemplate": 2,
+    "Shade": 0.66,
+    "Weenie": 12138
+  }
+}

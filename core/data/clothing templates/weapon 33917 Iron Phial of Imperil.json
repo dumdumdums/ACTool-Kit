@@ -1,0 +1,29 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / MissileWeapons / Thrown (thrown): Iron Phial of Imperil (33917)",
+    "Kind": "item",
+    "ClothingBase": "0x100006D8",
+    "Setup": "0x020016F8",
+    "PaletteBase": "0x04000BEF",
+    "Icon": "0x06006672",
+    "PaletteTemplate": 14,
+    "Weenie": 33917,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ],
+      [
+        "float",
+        39,
+        0.5
+      ]
+    ]
+  }
+}

@@ -1,0 +1,3649 @@
+{
+ "made": "2026-11-05T07:07:07.506Z",
+ "what": "owner's labels for unplaced icons",
+ "categories": [
+  "inventory icon",
+  "texture",
+  "interface",
+  "splash/loading screen",
+  "unused or test art",
+  "don't know",
+  "chess",
+  "overlays",
+  "weapons",
+  "imbue",
+  "spell components",
+  "armor",
+  "character textures",
+  "Keys",
+  "tinkering items",
+  "Coins",
+  "LandScape Texture",
+  "Monster Trophies",
+  "Crafting Items",
+  "clothing"
+ ],
+ "labels": {
+  "0x06000261": {
+   "category": "interface"
+  },
+  "0x06000F5A": {
+   "category": "inventory icon"
+  },
+  "0x06000F5D": {
+   "category": "inventory icon"
+  },
+  "0x06000F5E": {
+   "category": "inventory icon"
+  },
+  "0x06000F66": {
+   "category": "inventory icon"
+  },
+  "0x06000F68": {
+   "category": "inventory icon"
+  },
+  "0x06000F6A": {
+   "category": "inventory icon"
+  },
+  "0x06000F6B": {
+   "category": "inventory icon"
+  },
+  "0x06000F6C": {
+   "category": "inventory icon"
+  },
+  "0x06000F6E": {
+   "category": "inventory icon"
+  },
+  "0x06000F86": {
+   "category": "interface"
+  },
+  "0x06000F89": {
+   "category": "interface"
+  },
+  "0x06000F8A": {
+   "category": "interface"
+  },
+  "0x06000F90": {
+   "category": "interface"
+  },
+  "0x06000F93": {
+   "category": "interface"
+  },
+  "0x06000F98": {
+   "category": "interface"
+  },
+  "0x0600106E": {
+   "category": "Crafting Items"
+  },
+  "0x0600109A": {
+   "category": "interface"
+  },
+  "0x0600109D": {
+   "category": "inventory icon"
+  },
+  "0x0600109E": {
+   "category": "inventory icon"
+  },
+  "0x0600109F": {
+   "category": "inventory icon"
+  },
+  "0x060010A0": {
+   "category": "inventory icon"
+  },
+  "0x060010A1": {
+   "category": "inventory icon"
+  },
+  "0x060010A2": {
+   "category": "inventory icon"
+  },
+  "0x060010A3": {
+   "category": "inventory icon"
+  },
+  "0x060010A4": {
+   "category": "inventory icon"
+  },
+  "0x060010A5": {
+   "category": "inventory icon"
+  },
+  "0x060010A6": {
+   "category": "inventory icon"
+  },
+  "0x060010F9": {
+   "category": "inventory icon"
+  },
+  "0x060010FA": {
+   "category": "inventory icon"
+  },
+  "0x060010FB": {
+   "category": "inventory icon"
+  },
+  "0x060010FC": {
+   "category": "inventory icon"
+  },
+  "0x060010FD": {
+   "category": "inventory icon"
+  },
+  "0x060010FE": {
+   "category": "inventory icon"
+  },
+  "0x060010FF": {
+   "category": "inventory icon"
+  },
+  "0x06001100": {
+   "category": "inventory icon"
+  },
+  "0x06001101": {
+   "category": "inventory icon"
+  },
+  "0x06001102": {
+   "category": "inventory icon"
+  },
+  "0x06001103": {
+   "category": "interface"
+  },
+  "0x06001106": {
+   "category": "interface"
+  },
+  "0x0600110C": {
+   "category": "interface"
+  },
+  "0x0600110F": {
+   "category": "interface"
+  },
+  "0x06001111": {
+   "category": "interface"
+  },
+  "0x06001115": {
+   "category": "interface"
+  },
+  "0x06001116": {
+   "category": "interface"
+  },
+  "0x06001118": {
+   "category": "interface"
+  },
+  "0x06001119": {
+   "category": "interface"
+  },
+  "0x0600111B": {
+   "category": "interface"
+  },
+  "0x0600111C": {
+   "category": "interface"
+  },
+  "0x0600111E": {
+   "category": "interface"
+  },
+  "0x0600111F": {
+   "category": "interface"
+  },
+  "0x06001121": {
+   "category": "interface"
+  },
+  "0x06001122": {
+   "category": "interface"
+  },
+  "0x06001124": {
+   "category": "interface"
+  },
+  "0x06001125": {
+   "category": "interface"
+  },
+  "0x06001126": {
+   "category": "interface"
+  },
+  "0x06001127": {
+   "category": "interface"
+  },
+  "0x06001128": {
+   "category": "interface"
+  },
+  "0x06001129": {
+   "category": "interface"
+  },
+  "0x0600112A": {
+   "category": "interface"
+  },
+  "0x0600112B": {
+   "category": "interface"
+  },
+  "0x0600112C": {
+   "category": "interface"
+  },
+  "0x06001131": {
+   "category": "interface"
+  },
+  "0x06001132": {
+   "category": "interface"
+  },
+  "0x06001133": {
+   "category": "interface"
+  },
+  "0x06001134": {
+   "category": "interface"
+  },
+  "0x06001135": {
+   "category": "interface"
+  },
+  "0x06001136": {
+   "category": "interface"
+  },
+  "0x06001137": {
+   "category": "interface"
+  },
+  "0x06001138": {
+   "category": "interface"
+  },
+  "0x06001139": {
+   "category": "interface"
+  },
+  "0x0600113A": {
+   "category": "interface"
+  },
+  "0x0600113F": {
+   "category": "interface"
+  },
+  "0x06001140": {
+   "category": "interface"
+  },
+  "0x06001141": {
+   "category": "interface"
+  },
+  "0x06001142": {
+   "category": "interface"
+  },
+  "0x06001143": {
+   "category": "interface"
+  },
+  "0x06001144": {
+   "category": "interface"
+  },
+  "0x06001145": {
+   "category": "interface"
+  },
+  "0x06001146": {
+   "category": "interface"
+  },
+  "0x06001147": {
+   "category": "interface"
+  },
+  "0x06001148": {
+   "category": "interface"
+  },
+  "0x0600114A": {
+   "category": "interface"
+  },
+  "0x0600114C": {
+   "category": "interface"
+  },
+  "0x0600114D": {
+   "category": "interface"
+  },
+  "0x0600116D": {
+   "category": "splash/loading screen"
+  },
+  "0x0600116F": {
+   "category": "splash/loading screen"
+  },
+  "0x06001171": {
+   "category": "splash/loading screen"
+  },
+  "0x06001172": {
+   "category": "splash/loading screen"
+  },
+  "0x06001176": {
+   "category": "splash/loading screen"
+  },
+  "0x06001185": {
+   "category": "splash/loading screen"
+  },
+  "0x06001187": {
+   "category": "splash/loading screen"
+  },
+  "0x06001189": {
+   "category": "splash/loading screen"
+  },
+  "0x0600118A": {
+   "category": "splash/loading screen"
+  },
+  "0x0600118B": {
+   "category": "splash/loading screen"
+  },
+  "0x0600118E": {
+   "category": "splash/loading screen"
+  },
+  "0x060011A5": {
+   "category": "interface"
+  },
+  "0x060011A6": {
+   "category": "interface"
+  },
+  "0x060011AB": {
+   "category": "interface"
+  },
+  "0x060011B9": {
+   "category": "interface"
+  },
+  "0x060011BA": {
+   "category": "interface"
+  },
+  "0x060011BC": {
+   "category": "interface"
+  },
+  "0x060011BD": {
+   "category": "interface"
+  },
+  "0x060011F8": {
+   "category": "interface"
+  },
+  "0x060011F9": {
+   "category": "interface"
+  },
+  "0x060011FA": {
+   "category": "interface"
+  },
+  "0x060011FB": {
+   "category": "interface"
+  },
+  "0x06001200": {
+   "category": "interface"
+  },
+  "0x0600120E": {
+   "category": "interface"
+  },
+  "0x0600121C": {
+   "category": "interface"
+  },
+  "0x0600121D": {
+   "category": "interface"
+  },
+  "0x0600124C": {
+   "category": "interface"
+  },
+  "0x0600124D": {
+   "category": "interface"
+  },
+  "0x0600124E": {
+   "category": "interface"
+  },
+  "0x06001265": {
+   "category": "interface"
+  },
+  "0x06001266": {
+   "category": "interface"
+  },
+  "0x06001267": {
+   "category": "interface"
+  },
+  "0x06001268": {
+   "category": "interface"
+  },
+  "0x06001269": {
+   "category": "interface"
+  },
+  "0x0600126A": {
+   "category": "interface"
+  },
+  "0x0600126B": {
+   "category": "interface"
+  },
+  "0x0600126C": {
+   "category": "interface"
+  },
+  "0x0600126D": {
+   "category": "interface"
+  },
+  "0x0600126E": {
+   "category": "interface"
+  },
+  "0x0600126F": {
+   "category": "interface"
+  },
+  "0x06001270": {
+   "category": "interface"
+  },
+  "0x06001271": {
+   "category": "interface"
+  },
+  "0x06001272": {
+   "category": "interface"
+  },
+  "0x06001273": {
+   "category": "interface"
+  },
+  "0x06001274": {
+   "category": "interface"
+  },
+  "0x06001275": {
+   "category": "interface"
+  },
+  "0x06001276": {
+   "category": "interface"
+  },
+  "0x06001279": {
+   "category": "interface"
+  },
+  "0x0600127A": {
+   "category": "interface"
+  },
+  "0x0600127D": {
+   "category": "interface"
+  },
+  "0x06001282": {
+   "category": "interface"
+  },
+  "0x06001283": {
+   "category": "interface"
+  },
+  "0x06001285": {
+   "category": "interface"
+  },
+  "0x06001286": {
+   "category": "interface"
+  },
+  "0x0600128A": {
+   "category": "interface"
+  },
+  "0x060012A8": {
+   "category": "interface"
+  },
+  "0x060012A9": {
+   "category": "interface"
+  },
+  "0x060012AA": {
+   "category": "interface"
+  },
+  "0x060012B1": {
+   "category": "interface"
+  },
+  "0x060012B2": {
+   "category": "interface"
+  },
+  "0x060012B3": {
+   "category": "interface"
+  },
+  "0x060012B4": {
+   "category": "interface"
+  },
+  "0x060012B8": {
+   "category": "interface"
+  },
+  "0x060012B9": {
+   "category": "interface"
+  },
+  "0x060012BA": {
+   "category": "interface"
+  },
+  "0x060012BB": {
+   "category": "interface"
+  },
+  "0x060012BC": {
+   "category": "interface"
+  },
+  "0x060012BD": {
+   "category": "interface"
+  },
+  "0x060012C3": {
+   "category": "interface"
+  },
+  "0x060012C4": {
+   "category": "interface"
+  },
+  "0x060012C5": {
+   "category": "interface"
+  },
+  "0x060012C6": {
+   "category": "interface"
+  },
+  "0x060012D9": {
+   "category": "inventory icon"
+  },
+  "0x06001343": {
+   "category": "splash/loading screen"
+  },
+  "0x06001354": {
+   "category": "interface"
+  },
+  "0x0600135C": {
+   "category": "interface"
+  },
+  "0x06001360": {
+   "category": "interface"
+  },
+  "0x06001361": {
+   "category": "interface"
+  },
+  "0x06001362": {
+   "category": "interface"
+  },
+  "0x0600137F": {
+   "category": "weapons"
+  },
+  "0x06001389": {
+   "category": "weapons"
+  },
+  "0x0600138A": {
+   "category": "weapons"
+  },
+  "0x06001392": {
+   "category": "interface"
+  },
+  "0x06001393": {
+   "category": "interface"
+  },
+  "0x06001394": {
+   "category": "interface"
+  },
+  "0x06001395": {
+   "category": "interface"
+  },
+  "0x06001396": {
+   "category": "interface"
+  },
+  "0x06001397": {
+   "category": "interface"
+  },
+  "0x06001398": {
+   "category": "interface"
+  },
+  "0x060013CF": {
+   "category": "chess"
+  },
+  "0x060013D3": {
+   "category": "chess"
+  },
+  "0x0600141D": {
+   "category": "interface"
+  },
+  "0x0600141E": {
+   "category": "interface"
+  },
+  "0x06001420": {
+   "category": "interface"
+  },
+  "0x06001421": {
+   "category": "interface"
+  },
+  "0x06001450": {
+   "category": "interface"
+  },
+  "0x06001451": {
+   "category": "interface"
+  },
+  "0x060016D0": {
+   "category": "interface"
+  },
+  "0x060016D1": {
+   "category": "interface"
+  },
+  "0x06001915": {
+   "category": "interface"
+  },
+  "0x06001916": {
+   "category": "interface"
+  },
+  "0x06001919": {
+   "category": "interface"
+  },
+  "0x0600191A": {
+   "category": "interface"
+  },
+  "0x0600191F": {
+   "category": "interface"
+  },
+  "0x06001923": {
+   "category": "interface"
+  },
+  "0x06001927": {
+   "category": "interface"
+  },
+  "0x06001928": {
+   "category": "interface"
+  },
+  "0x06001932": {
+   "category": "interface"
+  },
+  "0x06001933": {
+   "category": "interface"
+  },
+  "0x06001934": {
+   "category": "interface"
+  },
+  "0x06001937": {
+   "category": "interface"
+  },
+  "0x06001938": {
+   "category": "interface"
+  },
+  "0x0600193A": {
+   "category": "interface"
+  },
+  "0x0600193C": {
+   "category": "interface"
+  },
+  "0x0600193E": {
+   "category": "interface"
+  },
+  "0x0600193F": {
+   "category": "interface"
+  },
+  "0x0600195B": {
+   "category": "interface"
+  },
+  "0x0600195C": {
+   "category": "interface"
+  },
+  "0x0600195D": {
+   "category": "interface"
+  },
+  "0x0600195E": {
+   "category": "interface"
+  },
+  "0x0600195F": {
+   "category": "interface"
+  },
+  "0x06001960": {
+   "category": "interface"
+  },
+  "0x06001961": {
+   "category": "interface"
+  },
+  "0x06001962": {
+   "category": "interface"
+  },
+  "0x06001963": {
+   "category": "interface"
+  },
+  "0x06001964": {
+   "category": "interface"
+  },
+  "0x06001965": {
+   "category": "interface"
+  },
+  "0x06001966": {
+   "category": "interface"
+  },
+  "0x06001967": {
+   "category": "interface"
+  },
+  "0x06001968": {
+   "category": "interface"
+  },
+  "0x06001969": {
+   "category": "interface"
+  },
+  "0x0600196A": {
+   "category": "interface"
+  },
+  "0x0600196B": {
+   "category": "interface"
+  },
+  "0x0600196C": {
+   "category": "interface"
+  },
+  "0x0600196D": {
+   "category": "interface"
+  },
+  "0x0600196E": {
+   "category": "interface"
+  },
+  "0x0600196F": {
+   "category": "interface"
+  },
+  "0x06001970": {
+   "category": "interface"
+  },
+  "0x06001971": {
+   "category": "interface"
+  },
+  "0x06001972": {
+   "category": "interface"
+  },
+  "0x06001973": {
+   "category": "interface"
+  },
+  "0x06001974": {
+   "category": "interface"
+  },
+  "0x06001975": {
+   "category": "interface"
+  },
+  "0x06001976": {
+   "category": "interface"
+  },
+  "0x06001977": {
+   "category": "interface"
+  },
+  "0x06001978": {
+   "category": "interface"
+  },
+  "0x06001979": {
+   "category": "interface"
+  },
+  "0x060019EC": {
+   "category": "inventory icon"
+  },
+  "0x060019ED": {
+   "category": "inventory icon"
+  },
+  "0x060019EE": {
+   "category": "inventory icon"
+  },
+  "0x060019EF": {
+   "category": "inventory icon"
+  },
+  "0x060019F0": {
+   "category": "inventory icon"
+  },
+  "0x060019F1": {
+   "category": "inventory icon"
+  },
+  "0x060019F2": {
+   "category": "inventory icon"
+  },
+  "0x060019F3": {
+   "category": "inventory icon"
+  },
+  "0x060019F4": {
+   "category": "inventory icon"
+  },
+  "0x060019F5": {
+   "category": "inventory icon"
+  },
+  "0x06001A97": {
+   "category": "inventory icon"
+  },
+  "0x06001AAF": {
+   "category": "interface"
+  },
+  "0x06001AB0": {
+   "category": "interface"
+  },
+  "0x06001AB1": {
+   "category": "interface"
+  },
+  "0x06001AB2": {
+   "category": "interface"
+  },
+  "0x06001AB3": {
+   "category": "interface"
+  },
+  "0x06001AB4": {
+   "category": "interface"
+  },
+  "0x06001AB5": {
+   "category": "interface"
+  },
+  "0x06001ACC": {
+   "category": "inventory icon"
+  },
+  "0x06001ACD": {
+   "category": "inventory icon"
+  },
+  "0x06001ACE": {
+   "category": "inventory icon"
+  },
+  "0x06001ACF": {
+   "category": "inventory icon"
+  },
+  "0x06001AD0": {
+   "category": "inventory icon"
+  },
+  "0x06001AD1": {
+   "category": "inventory icon"
+  },
+  "0x06001AD2": {
+   "category": "inventory icon"
+  },
+  "0x06001AD3": {
+   "category": "inventory icon"
+  },
+  "0x06001AD4": {
+   "category": "inventory icon"
+  },
+  "0x06001B14": {
+   "category": "splash/loading screen"
+  },
+  "0x06001B15": {
+   "category": "splash/loading screen"
+  },
+  "0x06001B41": {
+   "category": "splash/loading screen"
+  },
+  "0x06001B9B": {
+   "category": "armor"
+  },
+  "0x06001DAE": {
+   "category": "inventory icon"
+  },
+  "0x06001DC4": {
+   "category": "interface"
+  },
+  "0x06001DC5": {
+   "category": "interface"
+  },
+  "0x06001DC6": {
+   "category": "interface"
+  },
+  "0x06001FD5": {
+   "category": "interface"
+  },
+  "0x06001FD6": {
+   "category": "interface"
+  },
+  "0x06001FD7": {
+   "category": "interface"
+  },
+  "0x06001FD8": {
+   "category": "interface"
+  },
+  "0x06001FD9": {
+   "category": "interface"
+  },
+  "0x0600229B": {
+   "category": "splash/loading screen"
+  },
+  "0x060022BA": {
+   "category": "interface"
+  },
+  "0x060022D5": {
+   "category": "interface"
+  },
+  "0x060022D6": {
+   "category": "interface"
+  },
+  "0x06002344": {
+   "category": "interface"
+  },
+  "0x06002345": {
+   "category": "interface"
+  },
+  "0x06002346": {
+   "category": "interface"
+  },
+  "0x06002347": {
+   "category": "interface"
+  },
+  "0x06002348": {
+   "category": "interface"
+  },
+  "0x06002349": {
+   "category": "interface"
+  },
+  "0x0600251C": {
+   "category": "interface"
+  },
+  "0x0600251D": {
+   "category": "interface"
+  },
+  "0x0600251E": {
+   "category": "interface"
+  },
+  "0x0600251F": {
+   "category": "interface"
+  },
+  "0x06002520": {
+   "category": "interface"
+  },
+  "0x06002521": {
+   "category": "interface"
+  },
+  "0x06002629": {
+   "category": "interface"
+  },
+  "0x06002633": {
+   "category": "overlays"
+  },
+  "0x06002634": {
+   "category": "overlays"
+  },
+  "0x06002635": {
+   "category": "overlays"
+  },
+  "0x06002636": {
+   "category": "overlays"
+  },
+  "0x06002637": {
+   "category": "overlays"
+  },
+  "0x06002638": {
+   "category": "overlays"
+  },
+  "0x06002639": {
+   "category": "overlays"
+  },
+  "0x0600263B": {
+   "category": "overlays"
+  },
+  "0x0600263C": {
+   "category": "overlays"
+  },
+  "0x0600263D": {
+   "category": "overlays"
+  },
+  "0x0600263E": {
+   "category": "overlays"
+  },
+  "0x0600263F": {
+   "category": "overlays"
+  },
+  "0x06002640": {
+   "category": "overlays"
+  },
+  "0x06002641": {
+   "category": "overlays"
+  },
+  "0x06002642": {
+   "category": "overlays"
+  },
+  "0x06002643": {
+   "category": "overlays"
+  },
+  "0x06002644": {
+   "category": "overlays"
+  },
+  "0x06002646": {
+   "category": "overlays"
+  },
+  "0x06002647": {
+   "category": "overlays"
+  },
+  "0x06002648": {
+   "category": "overlays"
+  },
+  "0x06002649": {
+   "category": "overlays"
+  },
+  "0x0600264A": {
+   "category": "overlays"
+  },
+  "0x0600264B": {
+   "category": "overlays"
+  },
+  "0x0600264C": {
+   "category": "overlays"
+  },
+  "0x0600264D": {
+   "category": "overlays"
+  },
+  "0x0600264E": {
+   "category": "overlays"
+  },
+  "0x0600264F": {
+   "category": "overlays"
+  },
+  "0x06002651": {
+   "category": "overlays"
+  },
+  "0x06002652": {
+   "category": "overlays"
+  },
+  "0x06002653": {
+   "category": "overlays"
+  },
+  "0x06002654": {
+   "category": "overlays"
+  },
+  "0x06002655": {
+   "category": "overlays"
+  },
+  "0x06002657": {
+   "category": "overlays"
+  },
+  "0x06002658": {
+   "category": "overlays"
+  },
+  "0x06002659": {
+   "category": "overlays"
+  },
+  "0x0600265A": {
+   "category": "overlays"
+  },
+  "0x0600265C": {
+   "category": "overlays"
+  },
+  "0x0600265D": {
+   "category": "overlays"
+  },
+  "0x0600265E": {
+   "category": "overlays"
+  },
+  "0x0600265F": {
+   "category": "overlays"
+  },
+  "0x06002660": {
+   "category": "overlays"
+  },
+  "0x06002661": {
+   "category": "overlays"
+  },
+  "0x06002662": {
+   "category": "overlays"
+  },
+  "0x06002663": {
+   "category": "overlays"
+  },
+  "0x06002664": {
+   "category": "overlays"
+  },
+  "0x06002665": {
+   "category": "overlays"
+  },
+  "0x06002667": {
+   "category": "overlays"
+  },
+  "0x06002668": {
+   "category": "overlays"
+  },
+  "0x06002669": {
+   "category": "overlays"
+  },
+  "0x0600266A": {
+   "category": "overlays"
+  },
+  "0x0600266B": {
+   "category": "overlays"
+  },
+  "0x0600266C": {
+   "category": "overlays"
+  },
+  "0x0600266D": {
+   "category": "overlays"
+  },
+  "0x0600266E": {
+   "category": "overlays"
+  },
+  "0x0600266F": {
+   "category": "overlays"
+  },
+  "0x06002670": {
+   "category": "overlays"
+  },
+  "0x06002672": {
+   "category": "overlays"
+  },
+  "0x06002673": {
+   "category": "overlays"
+  },
+  "0x06002674": {
+   "category": "overlays"
+  },
+  "0x06002675": {
+   "category": "overlays"
+  },
+  "0x06002676": {
+   "category": "overlays"
+  },
+  "0x06002677": {
+   "category": "overlays"
+  },
+  "0x06002678": {
+   "category": "overlays"
+  },
+  "0x06002679": {
+   "category": "overlays"
+  },
+  "0x0600267A": {
+   "category": "overlays"
+  },
+  "0x0600267B": {
+   "category": "overlays"
+  },
+  "0x0600267D": {
+   "category": "overlays"
+  },
+  "0x0600267E": {
+   "category": "overlays"
+  },
+  "0x0600267F": {
+   "category": "overlays"
+  },
+  "0x06002680": {
+   "category": "overlays"
+  },
+  "0x06002681": {
+   "category": "overlays"
+  },
+  "0x06002682": {
+   "category": "overlays"
+  },
+  "0x06002683": {
+   "category": "overlays"
+  },
+  "0x06002684": {
+   "category": "overlays"
+  },
+  "0x06002685": {
+   "category": "overlays"
+  },
+  "0x06002686": {
+   "category": "overlays"
+  },
+  "0x06002688": {
+   "category": "overlays"
+  },
+  "0x06002689": {
+   "category": "overlays"
+  },
+  "0x0600268A": {
+   "category": "overlays"
+  },
+  "0x0600268B": {
+   "category": "overlays"
+  },
+  "0x0600268C": {
+   "category": "overlays"
+  },
+  "0x0600268D": {
+   "category": "overlays"
+  },
+  "0x0600268E": {
+   "category": "overlays"
+  },
+  "0x0600268F": {
+   "category": "overlays"
+  },
+  "0x06002690": {
+   "category": "overlays"
+  },
+  "0x06002691": {
+   "category": "overlays"
+  },
+  "0x06002693": {
+   "category": "overlays"
+  },
+  "0x06002694": {
+   "category": "overlays"
+  },
+  "0x06002695": {
+   "category": "overlays"
+  },
+  "0x06002696": {
+   "category": "overlays"
+  },
+  "0x06002697": {
+   "category": "overlays"
+  },
+  "0x06002698": {
+   "category": "overlays"
+  },
+  "0x06002699": {
+   "category": "overlays"
+  },
+  "0x0600269A": {
+   "category": "overlays"
+  },
+  "0x0600269C": {
+   "category": "overlays"
+  },
+  "0x0600269E": {
+   "category": "overlays"
+  },
+  "0x0600269F": {
+   "category": "overlays"
+  },
+  "0x060026A0": {
+   "category": "overlays"
+  },
+  "0x060026A1": {
+   "category": "overlays"
+  },
+  "0x060026A2": {
+   "category": "overlays"
+  },
+  "0x060026A3": {
+   "category": "overlays"
+  },
+  "0x060026A4": {
+   "category": "overlays"
+  },
+  "0x060026A5": {
+   "category": "overlays"
+  },
+  "0x060026A6": {
+   "category": "overlays"
+  },
+  "0x060026A7": {
+   "category": "overlays"
+  },
+  "0x060026A9": {
+   "category": "overlays"
+  },
+  "0x060026AA": {
+   "category": "overlays"
+  },
+  "0x060026AB": {
+   "category": "overlays"
+  },
+  "0x06002722": {
+   "category": "interface"
+  },
+  "0x06002817": {
+   "category": "interface"
+  },
+  "0x0600285B": {
+   "category": "overlays"
+  },
+  "0x0600285D": {
+   "category": "overlays"
+  },
+  "0x0600285E": {
+   "category": "overlays"
+  },
+  "0x0600285F": {
+   "category": "overlays"
+  },
+  "0x06002860": {
+   "category": "overlays"
+  },
+  "0x06002861": {
+   "category": "overlays"
+  },
+  "0x06002862": {
+   "category": "overlays"
+  },
+  "0x06002863": {
+   "category": "overlays"
+  },
+  "0x06002864": {
+   "category": "overlays"
+  },
+  "0x06002865": {
+   "category": "overlays"
+  },
+  "0x06002866": {
+   "category": "overlays"
+  },
+  "0x06002868": {
+   "category": "overlays"
+  },
+  "0x06002869": {
+   "category": "overlays"
+  },
+  "0x0600286A": {
+   "category": "overlays"
+  },
+  "0x0600286B": {
+   "category": "overlays"
+  },
+  "0x0600286C": {
+   "category": "overlays"
+  },
+  "0x0600286D": {
+   "category": "overlays"
+  },
+  "0x0600286E": {
+   "category": "overlays"
+  },
+  "0x0600286F": {
+   "category": "overlays"
+  },
+  "0x06002870": {
+   "category": "overlays"
+  },
+  "0x06002873": {
+   "category": "overlays"
+  },
+  "0x06002874": {
+   "category": "overlays"
+  },
+  "0x06002875": {
+   "category": "overlays"
+  },
+  "0x06002876": {
+   "category": "overlays"
+  },
+  "0x06002877": {
+   "category": "overlays"
+  },
+  "0x06002879": {
+   "category": "overlays"
+  },
+  "0x0600287A": {
+   "category": "overlays"
+  },
+  "0x0600287B": {
+   "category": "overlays"
+  },
+  "0x0600287C": {
+   "category": "overlays"
+  },
+  "0x0600287E": {
+   "category": "overlays"
+  },
+  "0x0600287F": {
+   "category": "overlays"
+  },
+  "0x06002880": {
+   "category": "overlays"
+  },
+  "0x06002881": {
+   "category": "overlays"
+  },
+  "0x06002882": {
+   "category": "overlays"
+  },
+  "0x06002883": {
+   "category": "overlays"
+  },
+  "0x06002884": {
+   "category": "overlays"
+  },
+  "0x06002885": {
+   "category": "overlays"
+  },
+  "0x06002886": {
+   "category": "overlays"
+  },
+  "0x06002888": {
+   "category": "overlays"
+  },
+  "0x06002AC1": {
+   "category": "overlays"
+  },
+  "0x06002AC3": {
+   "category": "overlays"
+  },
+  "0x06002AC4": {
+   "category": "overlays"
+  },
+  "0x06002AC5": {
+   "category": "overlays"
+  },
+  "0x06002AC6": {
+   "category": "overlays"
+  },
+  "0x06002AC7": {
+   "category": "overlays"
+  },
+  "0x06002AC8": {
+   "category": "overlays"
+  },
+  "0x06002AC9": {
+   "category": "overlays"
+  },
+  "0x06002ACA": {
+   "category": "overlays"
+  },
+  "0x06002ACB": {
+   "category": "overlays"
+  },
+  "0x06002B07": {
+   "category": "overlays"
+  },
+  "0x06002B08": {
+   "category": "overlays"
+  },
+  "0x06002B09": {
+   "category": "overlays"
+  },
+  "0x06002B0A": {
+   "category": "overlays"
+  },
+  "0x06002B0B": {
+   "category": "overlays"
+  },
+  "0x06002B0C": {
+   "category": "overlays"
+  },
+  "0x06002B0E": {
+   "category": "overlays"
+  },
+  "0x06002B0F": {
+   "category": "overlays"
+  },
+  "0x06002B10": {
+   "category": "overlays"
+  },
+  "0x06002B11": {
+   "category": "overlays"
+  },
+  "0x06002D38": {
+   "category": "interface"
+  },
+  "0x06002D39": {
+   "category": "interface"
+  },
+  "0x06002D3A": {
+   "category": "interface"
+  },
+  "0x06002D3B": {
+   "category": "interface"
+  },
+  "0x06002D3C": {
+   "category": "interface"
+  },
+  "0x06002D3D": {
+   "category": "interface"
+  },
+  "0x060032C4": {
+   "category": "inventory icon"
+  },
+  "0x060032C5": {
+   "category": "inventory icon"
+  },
+  "0x06003357": {
+   "category": "imbue"
+  },
+  "0x0600335C": {
+   "category": "imbue"
+  },
+  "0x06003794": {
+   "category": "LandScape Texture"
+  },
+  "0x0600379A": {
+   "category": "LandScape Texture"
+  },
+  "0x0600379F": {
+   "category": "LandScape Texture"
+  },
+  "0x06003821": {
+   "category": "LandScape Texture"
+  },
+  "0x06003824": {
+   "category": "LandScape Texture"
+  },
+  "0x06003826": {
+   "category": "LandScape Texture"
+  },
+  "0x06003828": {
+   "category": "LandScape Texture"
+  },
+  "0x0600382A": {
+   "category": "LandScape Texture"
+  },
+  "0x0600382C": {
+   "category": "LandScape Texture"
+  },
+  "0x0600382E": {
+   "category": "LandScape Texture"
+  },
+  "0x06003830": {
+   "category": "LandScape Texture"
+  },
+  "0x06003832": {
+   "category": "LandScape Texture"
+  },
+  "0x06003833": {
+   "category": "LandScape Texture"
+  },
+  "0x06003835": {
+   "category": "LandScape Texture"
+  },
+  "0x06003837": {
+   "category": "LandScape Texture"
+  },
+  "0x06003839": {
+   "category": "LandScape Texture"
+  },
+  "0x0600383B": {
+   "category": "LandScape Texture"
+  },
+  "0x06003843": {
+   "category": "LandScape Texture"
+  },
+  "0x0600384C": {
+   "category": "LandScape Texture"
+  },
+  "0x06003851": {
+   "category": "LandScape Texture"
+  },
+  "0x06003853": {
+   "category": "LandScape Texture"
+  },
+  "0x06003856": {
+   "category": "LandScape Texture"
+  },
+  "0x06003858": {
+   "category": "LandScape Texture"
+  },
+  "0x06003859": {
+   "category": "LandScape Texture"
+  },
+  "0x0600388C": {
+   "category": "LandScape Texture"
+  },
+  "0x0600388E": {
+   "category": "LandScape Texture"
+  },
+  "0x0600388F": {
+   "category": "LandScape Texture"
+  },
+  "0x06003891": {
+   "category": "LandScape Texture"
+  },
+  "0x06003893": {
+   "category": "LandScape Texture"
+  },
+  "0x06004C4C": {
+   "category": "interface"
+  },
+  "0x06004C4D": {
+   "category": "interface"
+  },
+  "0x06004C4E": {
+   "category": "interface"
+  },
+  "0x06004C5F": {
+   "category": "interface"
+  },
+  "0x06004C60": {
+   "category": "interface"
+  },
+  "0x06004C61": {
+   "category": "interface"
+  },
+  "0x06004C62": {
+   "category": "interface"
+  },
+  "0x06004C63": {
+   "category": "interface"
+  },
+  "0x06004C64": {
+   "category": "interface"
+  },
+  "0x06004C65": {
+   "category": "interface"
+  },
+  "0x06004C66": {
+   "category": "interface"
+  },
+  "0x06004C67": {
+   "category": "interface"
+  },
+  "0x06004C68": {
+   "category": "interface"
+  },
+  "0x06004C69": {
+   "category": "interface"
+  },
+  "0x06004C6A": {
+   "category": "interface"
+  },
+  "0x06004C6B": {
+   "category": "interface"
+  },
+  "0x06004C6C": {
+   "category": "interface"
+  },
+  "0x06004C6D": {
+   "category": "interface"
+  },
+  "0x06004C6E": {
+   "category": "interface"
+  },
+  "0x06004C6F": {
+   "category": "interface"
+  },
+  "0x06004C70": {
+   "category": "interface"
+  },
+  "0x06004C71": {
+   "category": "interface"
+  },
+  "0x06004C72": {
+   "category": "interface"
+  },
+  "0x06004C73": {
+   "category": "interface"
+  },
+  "0x06004C74": {
+   "category": "interface"
+  },
+  "0x06004C75": {
+   "category": "interface"
+  },
+  "0x06004C76": {
+   "category": "interface"
+  },
+  "0x06004C77": {
+   "category": "interface"
+  },
+  "0x06004C78": {
+   "category": "interface"
+  },
+  "0x06004C79": {
+   "category": "interface"
+  },
+  "0x06004C7A": {
+   "category": "interface"
+  },
+  "0x06004C7B": {
+   "category": "interface"
+  },
+  "0x06004C7C": {
+   "category": "interface"
+  },
+  "0x06004C7D": {
+   "category": "interface"
+  },
+  "0x06004C7E": {
+   "category": "interface"
+  },
+  "0x06004C7F": {
+   "category": "interface"
+  },
+  "0x06004C80": {
+   "category": "interface"
+  },
+  "0x06004C81": {
+   "category": "interface"
+  },
+  "0x06004C82": {
+   "category": "interface"
+  },
+  "0x06004C83": {
+   "category": "interface"
+  },
+  "0x06004C84": {
+   "category": "interface"
+  },
+  "0x06004C85": {
+   "category": "interface"
+  },
+  "0x06004C86": {
+   "category": "interface"
+  },
+  "0x06004C87": {
+   "category": "interface"
+  },
+  "0x06004C88": {
+   "category": "interface"
+  },
+  "0x06004C89": {
+   "category": "interface"
+  },
+  "0x06004C8A": {
+   "category": "interface"
+  },
+  "0x06004C8B": {
+   "category": "interface"
+  },
+  "0x06004C8C": {
+   "category": "interface"
+  },
+  "0x06004C8D": {
+   "category": "interface"
+  },
+  "0x06004C8E": {
+   "category": "interface"
+  },
+  "0x06004C8F": {
+   "category": "interface"
+  },
+  "0x06004C90": {
+   "category": "interface"
+  },
+  "0x06004C91": {
+   "category": "interface"
+  },
+  "0x06004C92": {
+   "category": "interface"
+  },
+  "0x06004C93": {
+   "category": "interface"
+  },
+  "0x06004C94": {
+   "category": "interface"
+  },
+  "0x06004C95": {
+   "category": "interface"
+  },
+  "0x06004C96": {
+   "category": "interface"
+  },
+  "0x06004C97": {
+   "category": "interface"
+  },
+  "0x06004C98": {
+   "category": "interface"
+  },
+  "0x06004C99": {
+   "category": "interface"
+  },
+  "0x06004C9A": {
+   "category": "interface"
+  },
+  "0x06004C9B": {
+   "category": "interface"
+  },
+  "0x06004C9C": {
+   "category": "interface"
+  },
+  "0x06004C9D": {
+   "category": "interface"
+  },
+  "0x06004C9E": {
+   "category": "interface"
+  },
+  "0x06004C9F": {
+   "category": "interface"
+  },
+  "0x06004CA0": {
+   "category": "interface"
+  },
+  "0x06004CA1": {
+   "category": "interface"
+  },
+  "0x06004CA2": {
+   "category": "interface"
+  },
+  "0x06004CA3": {
+   "category": "interface"
+  },
+  "0x06004CA4": {
+   "category": "interface"
+  },
+  "0x06004CA5": {
+   "category": "interface"
+  },
+  "0x06004CA6": {
+   "category": "interface"
+  },
+  "0x06004CA7": {
+   "category": "interface"
+  },
+  "0x06004CA8": {
+   "category": "interface"
+  },
+  "0x06004CA9": {
+   "category": "interface"
+  },
+  "0x06004CAA": {
+   "category": "interface"
+  },
+  "0x06004CAB": {
+   "category": "interface"
+  },
+  "0x06004CAC": {
+   "category": "interface"
+  },
+  "0x06004CAD": {
+   "category": "interface"
+  },
+  "0x06004CAE": {
+   "category": "interface"
+  },
+  "0x06004CAF": {
+   "category": "interface"
+  },
+  "0x06004CB0": {
+   "category": "interface"
+  },
+  "0x06004CB1": {
+   "category": "interface"
+  },
+  "0x06004CB2": {
+   "category": "interface"
+  },
+  "0x06004CB3": {
+   "category": "interface"
+  },
+  "0x06004CB5": {
+   "category": "interface"
+  },
+  "0x06004CB6": {
+   "category": "interface"
+  },
+  "0x06004CB7": {
+   "category": "interface"
+  },
+  "0x06004CB8": {
+   "category": "interface"
+  },
+  "0x06004CB9": {
+   "category": "interface"
+  },
+  "0x06004CBA": {
+   "category": "interface"
+  },
+  "0x06004CBB": {
+   "category": "interface"
+  },
+  "0x06004CBC": {
+   "category": "interface"
+  },
+  "0x06004CBD": {
+   "category": "interface"
+  },
+  "0x06004CBE": {
+   "category": "interface"
+  },
+  "0x06004CBF": {
+   "category": "interface"
+  },
+  "0x06004CC0": {
+   "category": "interface"
+  },
+  "0x06004CC1": {
+   "category": "interface"
+  },
+  "0x06004CC2": {
+   "category": "interface"
+  },
+  "0x06004CC3": {
+   "category": "interface"
+  },
+  "0x06004CC4": {
+   "category": "interface"
+  },
+  "0x06004CC5": {
+   "category": "interface"
+  },
+  "0x06004CC6": {
+   "category": "interface"
+  },
+  "0x06004CC7": {
+   "category": "interface"
+  },
+  "0x06004CC8": {
+   "category": "interface"
+  },
+  "0x06004CC9": {
+   "category": "interface"
+  },
+  "0x06004CCA": {
+   "category": "interface"
+  },
+  "0x06004CDA": {
+   "category": "interface"
+  },
+  "0x06004CDB": {
+   "category": "interface"
+  },
+  "0x06004CDC": {
+   "category": "interface"
+  },
+  "0x06004CDD": {
+   "category": "interface"
+  },
+  "0x06004CDE": {
+   "category": "interface"
+  },
+  "0x06004CDF": {
+   "category": "interface"
+  },
+  "0x06004CE4": {
+   "category": "interface"
+  },
+  "0x06004CE8": {
+   "category": "interface"
+  },
+  "0x06004CE9": {
+   "category": "interface"
+  },
+  "0x06004CEA": {
+   "category": "interface"
+  },
+  "0x06004CEB": {
+   "category": "interface"
+  },
+  "0x06004CEC": {
+   "category": "interface"
+  },
+  "0x06004CED": {
+   "category": "interface"
+  },
+  "0x06004CEE": {
+   "category": "interface"
+  },
+  "0x06004CEF": {
+   "category": "interface"
+  },
+  "0x06004CF0": {
+   "category": "interface"
+  },
+  "0x06004CF1": {
+   "category": "interface"
+  },
+  "0x06004CF2": {
+   "category": "interface"
+  },
+  "0x06004CF3": {
+   "category": "interface"
+  },
+  "0x06004CF4": {
+   "category": "interface"
+  },
+  "0x06004CF5": {
+   "category": "interface"
+  },
+  "0x06004CF6": {
+   "category": "interface"
+  },
+  "0x06004CF7": {
+   "category": "interface"
+  },
+  "0x06004CF8": {
+   "category": "interface"
+  },
+  "0x06004CF9": {
+   "category": "interface"
+  },
+  "0x06004CFA": {
+   "category": "interface"
+  },
+  "0x06004CFB": {
+   "category": "interface"
+  },
+  "0x06004CFC": {
+   "category": "interface"
+  },
+  "0x06004CFD": {
+   "category": "chess"
+  },
+  "0x06004CFE": {
+   "category": "chess"
+  },
+  "0x06004CFF": {
+   "category": "chess"
+  },
+  "0x06004D00": {
+   "category": "chess"
+  },
+  "0x06004D01": {
+   "category": "chess"
+  },
+  "0x06004D02": {
+   "category": "chess"
+  },
+  "0x06004D03": {
+   "category": "chess"
+  },
+  "0x06004D04": {
+   "category": "chess"
+  },
+  "0x06004D05": {
+   "category": "chess"
+  },
+  "0x06004D06": {
+   "category": "chess"
+  },
+  "0x06004D07": {
+   "category": "chess"
+  },
+  "0x06004D08": {
+   "category": "chess"
+  },
+  "0x06004D09": {
+   "category": "interface"
+  },
+  "0x06004D0A": {
+   "category": "interface"
+  },
+  "0x06004D0B": {
+   "category": "interface"
+  },
+  "0x06004D0C": {
+   "category": "interface"
+  },
+  "0x06004D0D": {
+   "category": "interface"
+  },
+  "0x06004D10": {
+   "category": "interface"
+  },
+  "0x06004D11": {
+   "category": "interface"
+  },
+  "0x06004D15": {
+   "category": "interface"
+  },
+  "0x06004D16": {
+   "category": "interface"
+  },
+  "0x06004D17": {
+   "category": "interface"
+  },
+  "0x06004D18": {
+   "category": "interface"
+  },
+  "0x06004D19": {
+   "category": "interface"
+  },
+  "0x06004D1C": {
+   "category": "interface"
+  },
+  "0x06004D1D": {
+   "category": "interface"
+  },
+  "0x06004D1E": {
+   "category": "interface"
+  },
+  "0x06004D1F": {
+   "category": "interface"
+  },
+  "0x06004D20": {
+   "category": "inventory icon"
+  },
+  "0x06004D21": {
+   "category": "interface"
+  },
+  "0x06004D22": {
+   "category": "interface"
+  },
+  "0x06004D23": {
+   "category": "interface"
+  },
+  "0x06004D24": {
+   "category": "interface"
+  },
+  "0x06004D25": {
+   "category": "interface"
+  },
+  "0x06004D26": {
+   "category": "splash/loading screen"
+  },
+  "0x06004D27": {
+   "category": "splash/loading screen"
+  },
+  "0x06004D28": {
+   "category": "splash/loading screen"
+  },
+  "0x06004D29": {
+   "category": "splash/loading screen"
+  },
+  "0x06004D2A": {
+   "category": "splash/loading screen"
+  },
+  "0x06004D33": {
+   "category": "interface"
+  },
+  "0x06004D34": {
+   "category": "interface"
+  },
+  "0x06004D35": {
+   "category": "interface"
+  },
+  "0x06004D36": {
+   "category": "interface"
+  },
+  "0x06004D37": {
+   "category": "interface"
+  },
+  "0x06004D38": {
+   "category": "interface"
+  },
+  "0x06004D39": {
+   "category": "interface"
+  },
+  "0x06004D3A": {
+   "category": "interface"
+  },
+  "0x06004D3B": {
+   "category": "interface"
+  },
+  "0x06004D3C": {
+   "category": "interface"
+  },
+  "0x06004D3D": {
+   "category": "interface"
+  },
+  "0x06004D3E": {
+   "category": "interface"
+  },
+  "0x06004D3F": {
+   "category": "interface"
+  },
+  "0x06004D40": {
+   "category": "interface"
+  },
+  "0x06004D41": {
+   "category": "interface"
+  },
+  "0x06004D42": {
+   "category": "interface"
+  },
+  "0x06004D43": {
+   "category": "interface"
+  },
+  "0x06004D44": {
+   "category": "interface"
+  },
+  "0x06004D47": {
+   "category": "interface"
+  },
+  "0x06004D48": {
+   "category": "interface"
+  },
+  "0x06004D49": {
+   "category": "interface"
+  },
+  "0x06004D4A": {
+   "category": "interface"
+  },
+  "0x06004D4B": {
+   "category": "interface"
+  },
+  "0x06004D4C": {
+   "category": "interface"
+  },
+  "0x06004D4D": {
+   "category": "interface"
+  },
+  "0x06004D4E": {
+   "category": "interface"
+  },
+  "0x06004D4F": {
+   "category": "interface"
+  },
+  "0x06004D50": {
+   "category": "interface"
+  },
+  "0x06004D51": {
+   "category": "interface"
+  },
+  "0x06004D52": {
+   "category": "interface"
+  },
+  "0x06004D53": {
+   "category": "interface"
+  },
+  "0x06004D54": {
+   "category": "interface"
+  },
+  "0x06004D55": {
+   "category": "interface"
+  },
+  "0x06004D56": {
+   "category": "interface"
+  },
+  "0x06004D57": {
+   "category": "interface"
+  },
+  "0x06004D58": {
+   "category": "interface"
+  },
+  "0x06004D59": {
+   "category": "unused or test art"
+  },
+  "0x06004D5A": {
+   "category": "unused or test art"
+  },
+  "0x06004D5B": {
+   "category": "unused or test art"
+  },
+  "0x06004D5C": {
+   "category": "unused or test art"
+  },
+  "0x06004D5D": {
+   "category": "unused or test art"
+  },
+  "0x06004D5E": {
+   "category": "unused or test art"
+  },
+  "0x06004D5F": {
+   "category": "splash/loading screen"
+  },
+  "0x06004D60": {
+   "category": "interface"
+  },
+  "0x06004D61": {
+   "category": "interface"
+  },
+  "0x06004D63": {
+   "category": "splash/loading screen"
+  },
+  "0x06004D64": {
+   "category": "interface"
+  },
+  "0x06004D65": {
+   "category": "interface"
+  },
+  "0x06004D66": {
+   "category": "interface"
+  },
+  "0x06004D67": {
+   "category": "interface"
+  },
+  "0x06004EEE": {
+   "category": "character textures"
+  },
+  "0x06004EEF": {
+   "category": "character textures"
+  },
+  "0x06004EF1": {
+   "category": "character textures"
+  },
+  "0x06004EF2": {
+   "category": "character textures"
+  },
+  "0x06004EF4": {
+   "category": "character textures"
+  },
+  "0x06004EF5": {
+   "category": "character textures"
+  },
+  "0x06004EF6": {
+   "category": "character textures"
+  },
+  "0x06004EF7": {
+   "category": "character textures"
+  },
+  "0x06004EF8": {
+   "category": "character textures"
+  },
+  "0x06004EF9": {
+   "category": "character textures"
+  },
+  "0x06004EFA": {
+   "category": "character textures"
+  },
+  "0x06004EFB": {
+   "category": "character textures"
+  },
+  "0x06004EFC": {
+   "category": "character textures"
+  },
+  "0x06004EFD": {
+   "category": "character textures"
+  },
+  "0x06004EFE": {
+   "category": "character textures"
+  },
+  "0x06004F00": {
+   "category": "character textures"
+  },
+  "0x06004F01": {
+   "category": "character textures"
+  },
+  "0x06004F02": {
+   "category": "character textures"
+  },
+  "0x06004F03": {
+   "category": "character textures"
+  },
+  "0x06004F04": {
+   "category": "character textures"
+  },
+  "0x06004F05": {
+   "category": "character textures"
+  },
+  "0x06004F06": {
+   "category": "character textures"
+  },
+  "0x06004F07": {
+   "category": "character textures"
+  },
+  "0x06004F08": {
+   "category": "character textures"
+  },
+  "0x06004F09": {
+   "category": "character textures"
+  },
+  "0x06004F0A": {
+   "category": "character textures"
+  },
+  "0x06004F0B": {
+   "category": "character textures"
+  },
+  "0x06004F0C": {
+   "category": "character textures"
+  },
+  "0x06004F0D": {
+   "category": "character textures"
+  },
+  "0x06004F0E": {
+   "category": "character textures"
+  },
+  "0x06004F0F": {
+   "category": "character textures"
+  },
+  "0x06004F10": {
+   "category": "character textures"
+  },
+  "0x06004F11": {
+   "category": "character textures"
+  },
+  "0x06004F12": {
+   "category": "character textures"
+  },
+  "0x06004F13": {
+   "category": "character textures"
+  },
+  "0x06004F14": {
+   "category": "character textures"
+  },
+  "0x06004F15": {
+   "category": "character textures"
+  },
+  "0x06004F16": {
+   "category": "character textures"
+  },
+  "0x06004F17": {
+   "category": "character textures"
+  },
+  "0x06004F18": {
+   "category": "character textures"
+  },
+  "0x06004F19": {
+   "category": "character textures"
+  },
+  "0x06004F1A": {
+   "category": "character textures"
+  },
+  "0x06004F1B": {
+   "category": "character textures"
+  },
+  "0x06004F1D": {
+   "category": "character textures"
+  },
+  "0x06004F21": {
+   "category": "character textures"
+  },
+  "0x06005A46": {
+   "category": "LandScape Texture"
+  },
+  "0x06005A47": {
+   "category": "LandScape Texture"
+  },
+  "0x06005A48": {
+   "category": "LandScape Texture"
+  },
+  "0x06005AE9": {
+   "category": "weapons"
+  },
+  "0x06005B17": {
+   "category": "inventory icon"
+  },
+  "0x06005B74": {
+   "category": "Keys"
+  },
+  "0x06005B75": {
+   "category": "Keys"
+  },
+  "0x06005CDC": {
+   "category": "LandScape Texture"
+  },
+  "0x06005CDD": {
+   "category": "LandScape Texture"
+  },
+  "0x06005D39": {
+   "category": "interface"
+  },
+  "0x06005D3A": {
+   "category": "interface"
+  },
+  "0x06005D3B": {
+   "category": "interface"
+  },
+  "0x06005D3C": {
+   "category": "interface"
+  },
+  "0x06005D3D": {
+   "category": "interface"
+  },
+  "0x06005D3E": {
+   "category": "interface"
+  },
+  "0x06005D3F": {
+   "category": "splash/loading screen"
+  },
+  "0x06005D92": {
+   "category": "interface"
+  },
+  "0x06005D93": {
+   "category": "interface"
+  },
+  "0x06005D94": {
+   "category": "interface"
+  },
+  "0x06005D95": {
+   "category": "interface"
+  },
+  "0x06005D96": {
+   "category": "interface"
+  },
+  "0x06005D97": {
+   "category": "interface"
+  },
+  "0x06005D9C": {
+   "category": "interface"
+  },
+  "0x06005DA3": {
+   "category": "interface"
+  },
+  "0x06005DA4": {
+   "category": "interface"
+  },
+  "0x06005DA7": {
+   "category": "interface"
+  },
+  "0x06005DA8": {
+   "category": "interface"
+  },
+  "0x06005DC3": {
+   "category": "interface"
+  },
+  "0x06005DC6": {
+   "category": "interface"
+  },
+  "0x06005DC7": {
+   "category": "interface"
+  },
+  "0x06005DC8": {
+   "category": "interface"
+  },
+  "0x06005DDB": {
+   "category": "interface"
+  },
+  "0x06005DE0": {
+   "category": "inventory icon"
+  },
+  "0x06005E21": {
+   "category": "interface"
+  },
+  "0x06005E22": {
+   "category": "interface"
+  },
+  "0x06005E64": {
+   "category": "interface"
+  },
+  "0x06005E65": {
+   "category": "interface"
+  },
+  "0x06005E66": {
+   "category": "interface"
+  },
+  "0x06005E92": {
+   "category": "interface"
+  },
+  "0x06005EA7": {
+   "category": "interface"
+  },
+  "0x06005EA9": {
+   "category": "interface"
+  },
+  "0x06005EAB": {
+   "category": "interface"
+  },
+  "0x06005EAD": {
+   "category": "interface"
+  },
+  "0x06005EAE": {
+   "category": "interface"
+  },
+  "0x06005EAF": {
+   "category": "interface"
+  },
+  "0x06005EB4": {
+   "category": "interface"
+  },
+  "0x06005EB5": {
+   "category": "interface"
+  },
+  "0x06005EB6": {
+   "category": "interface"
+  },
+  "0x06005EB8": {
+   "category": "interface"
+  },
+  "0x06005EB9": {
+   "category": "interface"
+  },
+  "0x06005F0E": {
+   "category": "interface"
+  },
+  "0x06005F0F": {
+   "category": "interface"
+  },
+  "0x06005F10": {
+   "category": "interface"
+  },
+  "0x06005F11": {
+   "category": "interface"
+  },
+  "0x06005F12": {
+   "category": "interface"
+  },
+  "0x06005F13": {
+   "category": "interface"
+  },
+  "0x06005F14": {
+   "category": "splash/loading screen"
+  },
+  "0x06005F15": {
+   "category": "splash/loading screen"
+  },
+  "0x06005F16": {
+   "category": "splash/loading screen"
+  },
+  "0x06005F17": {
+   "category": "splash/loading screen"
+  },
+  "0x06005F18": {
+   "category": "splash/loading screen"
+  },
+  "0x06005F19": {
+   "category": "splash/loading screen"
+  },
+  "0x06005F1A": {
+   "category": "splash/loading screen"
+  },
+  "0x06005F3C": {
+   "category": "interface"
+  },
+  "0x06005F3D": {
+   "category": "interface"
+  },
+  "0x06005F3E": {
+   "category": "interface"
+  },
+  "0x06005F3F": {
+   "category": "interface"
+  },
+  "0x06005F40": {
+   "category": "interface"
+  },
+  "0x06005F41": {
+   "category": "interface"
+  },
+  "0x0600604C": {
+   "category": "interface"
+  },
+  "0x06006058": {
+   "category": "interface"
+  },
+  "0x06006067": {
+   "category": "interface"
+  },
+  "0x06006068": {
+   "category": "interface"
+  },
+  "0x06006069": {
+   "category": "interface"
+  },
+  "0x0600606A": {
+   "category": "interface"
+  },
+  "0x0600606C": {
+   "category": "interface"
+  },
+  "0x0600606D": {
+   "category": "interface"
+  },
+  "0x06006071": {
+   "category": "interface"
+  },
+  "0x06006072": {
+   "category": "interface"
+  },
+  "0x06006073": {
+   "category": "interface"
+  },
+  "0x060060F6": {
+   "category": "interface"
+  },
+  "0x060060F7": {
+   "category": "interface"
+  },
+  "0x060060F8": {
+   "category": "interface"
+  },
+  "0x060060F9": {
+   "category": "interface"
+  },
+  "0x060060FA": {
+   "category": "interface"
+  },
+  "0x060060FB": {
+   "category": "interface"
+  },
+  "0x060060FF": {
+   "category": "interface"
+  },
+  "0x06006100": {
+   "category": "interface"
+  },
+  "0x06006101": {
+   "category": "interface"
+  },
+  "0x06006102": {
+   "category": "interface"
+  },
+  "0x0600610D": {
+   "category": "splash/loading screen"
+  },
+  "0x0600610E": {
+   "category": "splash/loading screen"
+  },
+  "0x0600610F": {
+   "category": "splash/loading screen"
+  },
+  "0x06006114": {
+   "category": "interface"
+  },
+  "0x06006116": {
+   "category": "interface"
+  },
+  "0x06006117": {
+   "category": "interface"
+  },
+  "0x06006119": {
+   "category": "interface"
+  },
+  "0x06006126": {
+   "category": "interface"
+  },
+  "0x06006127": {
+   "category": "interface"
+  },
+  "0x06006128": {
+   "category": "interface"
+  },
+  "0x06006129": {
+   "category": "interface"
+  },
+  "0x0600612A": {
+   "category": "interface"
+  },
+  "0x0600612B": {
+   "category": "interface"
+  },
+  "0x0600612C": {
+   "category": "interface"
+  },
+  "0x0600612D": {
+   "category": "interface"
+  },
+  "0x06006213": {
+   "category": "Coins"
+  },
+  "0x06006214": {
+   "category": "splash/loading screen"
+  },
+  "0x06006215": {
+   "category": "interface"
+  },
+  "0x06006216": {
+   "category": "interface"
+  },
+  "0x06006217": {
+   "category": "splash/loading screen"
+  },
+  "0x06006218": {
+   "category": "interface"
+  },
+  "0x06006219": {
+   "category": "interface"
+  },
+  "0x0600621E": {
+   "category": "LandScape Texture"
+  },
+  "0x06006252": {
+   "category": "splash/loading screen"
+  },
+  "0x0600627A": {
+   "category": "splash/loading screen"
+  },
+  "0x0600627B": {
+   "category": "armor"
+  },
+  "0x0600627C": {
+   "category": "armor"
+  },
+  "0x0600627D": {
+   "category": "armor"
+  },
+  "0x06006287": {
+   "category": "Coins"
+  },
+  "0x06006289": {
+   "category": "weapons"
+  },
+  "0x06006290": {
+   "category": "splash/loading screen"
+  },
+  "0x06006292": {
+   "category": "LandScape Texture"
+  },
+  "0x06006293": {
+   "category": "LandScape Texture"
+  },
+  "0x06006294": {
+   "category": "LandScape Texture"
+  },
+  "0x06006295": {
+   "category": "LandScape Texture"
+  },
+  "0x06006297": {
+   "category": "LandScape Texture"
+  },
+  "0x06006298": {
+   "category": "LandScape Texture"
+  },
+  "0x06006299": {
+   "category": "LandScape Texture"
+  },
+  "0x0600629A": {
+   "category": "LandScape Texture"
+  },
+  "0x060062B0": {
+   "category": "weapons"
+  },
+  "0x060062B1": {
+   "category": "weapons"
+  },
+  "0x060062B9": {
+   "category": "splash/loading screen"
+  },
+  "0x060062F0": {
+   "category": "splash/loading screen"
+  },
+  "0x060063BD": {
+   "category": "splash/loading screen"
+  },
+  "0x060063C7": {
+   "category": "armor"
+  },
+  "0x060063C8": {
+   "category": "armor"
+  },
+  "0x060063C9": {
+   "category": "armor"
+  },
+  "0x060063CC": {
+   "category": "armor"
+  },
+  "0x060063CD": {
+   "category": "armor"
+  },
+  "0x060063D2": {
+   "category": "splash/loading screen"
+  },
+  "0x060063D3": {
+   "category": "inventory icon"
+  },
+  "0x060063D6": {
+   "category": "overlays"
+  },
+  "0x0600640F": {
+   "category": "overlays"
+  },
+  "0x06006410": {
+   "category": "overlays"
+  },
+  "0x06006426": {
+   "category": "splash/loading screen"
+  },
+  "0x0600643C": {
+   "category": "splash/loading screen"
+  },
+  "0x06006454": {
+   "category": "weapons"
+  },
+  "0x06006455": {
+   "category": "weapons"
+  },
+  "0x06006456": {
+   "category": "weapons"
+  },
+  "0x06006457": {
+   "category": "weapons"
+  },
+  "0x06006458": {
+   "category": "weapons"
+  },
+  "0x06006485": {
+   "category": "splash/loading screen"
+  },
+  "0x06006488": {
+   "category": "Monster Trophies"
+  },
+  "0x06006489": {
+   "category": "Monster Trophies"
+  },
+  "0x0600648A": {
+   "category": "Monster Trophies"
+  },
+  "0x0600648B": {
+   "category": "Monster Trophies"
+  },
+  "0x0600648C": {
+   "category": "Monster Trophies"
+  },
+  "0x0600648D": {
+   "category": "Monster Trophies"
+  },
+  "0x0600648E": {
+   "category": "Monster Trophies"
+  },
+  "0x06006499": {
+   "category": "Monster Trophies"
+  },
+  "0x0600649A": {
+   "category": "Monster Trophies"
+  },
+  "0x0600649B": {
+   "category": "Monster Trophies"
+  },
+  "0x060064BB": {
+   "category": "splash/loading screen"
+  },
+  "0x060064BF": {
+   "category": "Monster Trophies"
+  },
+  "0x060064C0": {
+   "category": "Monster Trophies"
+  },
+  "0x060064C1": {
+   "category": "Monster Trophies"
+  },
+  "0x060064DB": {
+   "category": "splash/loading screen"
+  },
+  "0x060064F9": {
+   "category": "Monster Trophies"
+  },
+  "0x06006512": {
+   "category": "Monster Trophies"
+  },
+  "0x06006513": {
+   "category": "Monster Trophies"
+  },
+  "0x06006514": {
+   "category": "Crafting Items"
+  },
+  "0x06006515": {
+   "category": "Crafting Items"
+  },
+  "0x06006516": {
+   "category": "Crafting Items"
+  },
+  "0x06006517": {
+   "category": "weapons"
+  },
+  "0x06006527": {
+   "category": "LandScape Texture"
+  },
+  "0x06006528": {
+   "category": "LandScape Texture"
+  },
+  "0x06006529": {
+   "category": "LandScape Texture"
+  },
+  "0x0600652A": {
+   "category": "LandScape Texture"
+  },
+  "0x0600652B": {
+   "category": "LandScape Texture"
+  },
+  "0x0600652D": {
+   "category": "LandScape Texture"
+  },
+  "0x0600652E": {
+   "category": "LandScape Texture"
+  },
+  "0x0600652F": {
+   "category": "LandScape Texture"
+  },
+  "0x06006531": {
+   "category": "splash/loading screen"
+  },
+  "0x06006565": {
+   "category": "splash/loading screen"
+  },
+  "0x06006597": {
+   "category": "splash/loading screen"
+  },
+  "0x060065A9": {
+   "category": "splash/loading screen"
+  },
+  "0x060065B5": {
+   "category": "Crafting Items"
+  },
+  "0x060065B6": {
+   "category": "Crafting Items"
+  },
+  "0x060065B7": {
+   "category": "Crafting Items"
+  },
+  "0x060065B8": {
+   "category": "Crafting Items"
+  },
+  "0x060065B9": {
+   "category": "Crafting Items"
+  },
+  "0x060065EE": {
+   "category": "splash/loading screen"
+  },
+  "0x06006634": {
+   "category": "splash/loading screen"
+  },
+  "0x0600665D": {
+   "category": "overlays"
+  },
+  "0x0600665E": {
+   "category": "overlays"
+  },
+  "0x06006667": {
+   "category": "splash/loading screen"
+  },
+  "0x06006671": {
+   "category": "splash/loading screen"
+  },
+  "0x06006690": {
+   "category": "splash/loading screen"
+  },
+  "0x06006695": {
+   "category": "splash/loading screen"
+  },
+  "0x060066AB": {
+   "category": "splash/loading screen"
+  },
+  "0x060066CE": {
+   "category": "splash/loading screen"
+  },
+  "0x060066FF": {
+   "category": "weapons"
+  },
+  "0x06006701": {
+   "category": "splash/loading screen"
+  },
+  "0x0600670A": {
+   "category": "clothing"
+  },
+  "0x0600672E": {
+   "category": "spell components"
+  },
+  "0x06006733": {
+   "category": "splash/loading screen"
+  },
+  "0x0600674C": {
+   "category": "LandScape Texture"
+  },
+  "0x0600674D": {
+   "category": "LandScape Texture"
+  },
+  "0x0600677C": {
+   "category": "splash/loading screen"
+  },
+  "0x06006793": {
+   "category": "splash/loading screen"
+  },
+  "0x060067B4": {
+   "category": "splash/loading screen"
+  },
+  "0x060067CD": {
+   "category": "splash/loading screen"
+  },
+  "0x060067CF": {
+   "category": "interface"
+  },
+  "0x060067D0": {
+   "category": "interface"
+  },
+  "0x060067D1": {
+   "category": "interface"
+  },
+  "0x060067D2": {
+   "category": "interface"
+  },
+  "0x060067D3": {
+   "category": "interface"
+  },
+  "0x060067D4": {
+   "category": "interface"
+  },
+  "0x060067D5": {
+   "category": "interface"
+  },
+  "0x060067D6": {
+   "category": "interface"
+  },
+  "0x060067D7": {
+   "category": "interface"
+  },
+  "0x060067D8": {
+   "category": "interface"
+  },
+  "0x060067F2": {
+   "category": "splash/loading screen"
+  },
+  "0x0600681C": {
+   "category": "splash/loading screen"
+  },
+  "0x06006832": {
+   "category": "splash/loading screen"
+  },
+  "0x06006876": {
+   "category": "splash/loading screen"
+  },
+  "0x0600694C": {
+   "category": "splash/loading screen"
+  },
+  "0x06006973": {
+   "category": "splash/loading screen"
+  },
+  "0x0600697B": {
+   "category": "splash/loading screen"
+  },
+  "0x0600697E": {
+   "category": "clothing"
+  },
+  "0x06006997": {
+   "category": "splash/loading screen"
+  },
+  "0x0600699E": {
+   "category": "Coins"
+  },
+  "0x0600699F": {
+   "category": "Coins"
+  },
+  "0x060069A0": {
+   "category": "Coins"
+  },
+  "0x060069A1": {
+   "category": "Coins"
+  },
+  "0x060069A2": {
+   "category": "Coins"
+  },
+  "0x060069A3": {
+   "category": "Coins"
+  },
+  "0x060069A4": {
+   "category": "Coins"
+  },
+  "0x060069A5": {
+   "category": "Coins"
+  },
+  "0x060069A7": {
+   "category": "Coins"
+  },
+  "0x060069A8": {
+   "category": "splash/loading screen"
+  },
+  "0x060069AE": {
+   "category": "interface"
+  },
+  "0x060069AF": {
+   "category": "interface"
+  },
+  "0x060069BA": {
+   "category": "splash/loading screen"
+  },
+  "0x060069CA": {
+   "category": "splash/loading screen"
+  },
+  "0x060069E3": {
+   "category": "splash/loading screen"
+  },
+  "0x060069FD": {
+   "category": "splash/loading screen"
+  },
+  "0x06006A12": {
+   "category": "splash/loading screen"
+  },
+  "0x06006A1E": {
+   "category": "weapons"
+  },
+  "0x06006A1F": {
+   "category": "weapons"
+  },
+  "0x06006A20": {
+   "category": "weapons"
+  },
+  "0x06006A21": {
+   "category": "weapons"
+  },
+  "0x06006A22": {
+   "category": "weapons"
+  },
+  "0x06006A23": {
+   "category": "weapons"
+  },
+  "0x06006A24": {
+   "category": "weapons"
+  },
+  "0x06006A25": {
+   "category": "weapons"
+  },
+  "0x06006A26": {
+   "category": "weapons"
+  },
+  "0x06006A27": {
+   "category": "weapons"
+  },
+  "0x06006A28": {
+   "category": "weapons"
+  },
+  "0x06006A29": {
+   "category": "weapons"
+  },
+  "0x06006A2A": {
+   "category": "weapons"
+  },
+  "0x06006A2B": {
+   "category": "weapons"
+  },
+  "0x06006A2C": {
+   "category": "weapons"
+  },
+  "0x06006A2D": {
+   "category": "weapons"
+  },
+  "0x06006A2E": {
+   "category": "weapons"
+  },
+  "0x06006A2F": {
+   "category": "weapons"
+  },
+  "0x06006A30": {
+   "category": "weapons"
+  },
+  "0x06006A31": {
+   "category": "weapons"
+  },
+  "0x06006A32": {
+   "category": "weapons"
+  },
+  "0x06006A33": {
+   "category": "weapons"
+  },
+  "0x06006A34": {
+   "category": "weapons"
+  },
+  "0x06006A35": {
+   "category": "weapons"
+  },
+  "0x06006A36": {
+   "category": "weapons"
+  },
+  "0x06006A37": {
+   "category": "weapons"
+  },
+  "0x06006A38": {
+   "category": "weapons"
+  },
+  "0x06006A39": {
+   "category": "weapons"
+  },
+  "0x06006A3A": {
+   "category": "weapons"
+  },
+  "0x06006A3B": {
+   "category": "weapons"
+  },
+  "0x06006A46": {
+   "category": "splash/loading screen"
+  },
+  "0x06006A6C": {
+   "category": "inventory icon"
+  },
+  "0x06006A6D": {
+   "category": "splash/loading screen"
+  },
+  "0x06006A73": {
+   "category": "splash/loading screen"
+  },
+  "0x06006A7C": {
+   "category": "Crafting Items"
+  },
+  "0x06006A8E": {
+   "category": "Crafting Items"
+  },
+  "0x06006AF7": {
+   "category": "splash/loading screen"
+  },
+  "0x06006B3C": {
+   "category": "armor"
+  },
+  "0x06006B40": {
+   "category": "weapons"
+  },
+  "0x06006B42": {
+   "category": "weapons"
+  },
+  "0x06006B43": {
+   "category": "weapons"
+  },
+  "0x06006B44": {
+   "category": "weapons"
+  },
+  "0x06006B45": {
+   "category": "weapons"
+  },
+  "0x06006B46": {
+   "category": "weapons"
+  },
+  "0x06006B49": {
+   "category": "weapons"
+  },
+  "0x06006B4A": {
+   "category": "weapons"
+  },
+  "0x06006B4B": {
+   "category": "weapons"
+  },
+  "0x06006B4C": {
+   "category": "weapons"
+  },
+  "0x06006B4D": {
+   "category": "weapons"
+  },
+  "0x06006B4E": {
+   "category": "weapons"
+  },
+  "0x06006B94": {
+   "category": "weapons"
+  },
+  "0x06006B9A": {
+   "category": "weapons"
+  },
+  "0x06006BAE": {
+   "category": "splash/loading screen"
+  },
+  "0x06006BBD": {
+   "category": "splash/loading screen"
+  },
+  "0x06006BC9": {
+   "category": "splash/loading screen"
+  },
+  "0x06006BE9": {
+   "category": "splash/loading screen"
+  },
+  "0x06006BEF": {
+   "category": "inventory icon"
+  },
+  "0x06006BF0": {
+   "category": "inventory icon"
+  },
+  "0x06006BF1": {
+   "category": "inventory icon"
+  },
+  "0x06006C19": {
+   "category": "splash/loading screen"
+  },
+  "0x06006C1F": {
+   "category": "overlays"
+  },
+  "0x06006C20": {
+   "category": "overlays"
+  },
+  "0x06006C21": {
+   "category": "overlays"
+  },
+  "0x06006C22": {
+   "category": "overlays"
+  },
+  "0x06006C23": {
+   "category": "overlays"
+  },
+  "0x06006C24": {
+   "category": "overlays"
+  },
+  "0x06006C25": {
+   "category": "overlays"
+  },
+  "0x06006C26": {
+   "category": "overlays"
+  },
+  "0x06006C27": {
+   "category": "overlays"
+  },
+  "0x06006C28": {
+   "category": "overlays"
+  },
+  "0x06006C33": {
+   "category": "overlays"
+  },
+  "0x06006C39": {
+   "category": "overlays"
+  },
+  "0x06006C3A": {
+   "category": "overlays"
+  },
+  "0x06006C3B": {
+   "category": "overlays"
+  },
+  "0x06006C3C": {
+   "category": "inventory icon"
+  },
+  "0x06006C3F": {
+   "category": "inventory icon"
+  },
+  "0x06006C40": {
+   "category": "splash/loading screen"
+  },
+  "0x06006D32": {
+   "category": "splash/loading screen"
+  },
+  "0x06006D62": {
+   "category": "splash/loading screen"
+  },
+  "0x06006D78": {
+   "category": "splash/loading screen"
+  },
+  "0x06006D79": {
+   "category": "inventory icon"
+  },
+  "0x06006D7B": {
+   "category": "inventory icon"
+  },
+  "0x06006D7D": {
+   "category": "inventory icon"
+  },
+  "0x06006D7F": {
+   "category": "inventory icon"
+  },
+  "0x06006D81": {
+   "category": "inventory icon"
+  },
+  "0x06006D83": {
+   "category": "inventory icon"
+  },
+  "0x06006D85": {
+   "category": "inventory icon"
+  },
+  "0x06006D87": {
+   "category": "inventory icon"
+  },
+  "0x06006D89": {
+   "category": "inventory icon"
+  },
+  "0x06006DF7": {
+   "category": "splash/loading screen"
+  },
+  "0x06006DFD": {
+   "category": "Crafting Items"
+  },
+  "0x06006E0C": {
+   "category": "splash/loading screen"
+  },
+  "0x06006E0F": {
+   "category": "weapons"
+  },
+  "0x06006E10": {
+   "category": "splash/loading screen"
+  },
+  "0x06006E14": {
+   "category": "spell components"
+  },
+  "0x06006E20": {
+   "category": "splash/loading screen"
+  },
+  "0x06006E21": {
+   "category": "interface"
+  },
+  "0x06006E2F": {
+   "category": "splash/loading screen"
+  },
+  "0x06006E35": {
+   "category": "interface"
+  },
+  "0x06006E36": {
+   "category": "splash/loading screen"
+  },
+  "0x06006E37": {
+   "category": "splash/loading screen"
+  },
+  "0x06006E8A": {
+   "category": "splash/loading screen"
+  },
+  "0x06006E8B": {
+   "category": "splash/loading screen"
+  },
+  "0x06006EA5": {
+   "category": "splash/loading screen"
+  },
+  "0x06006EBC": {
+   "category": "splash/loading screen"
+  },
+  "0x06007066": {
+   "category": "overlays"
+  },
+  "0x06007075": {
+   "category": "splash/loading screen"
+  },
+  "0x0600708F": {
+   "category": "inventory icon"
+  },
+  "0x0600709A": {
+   "category": "clothing"
+  },
+  "0x060070C1": {
+   "category": "splash/loading screen"
+  },
+  "0x0600712B": {
+   "category": "interface"
+  },
+  "0x0600712C": {
+   "category": "interface"
+  },
+  "0x0600712F": {
+   "category": "inventory icon"
+  },
+  "0x06007131": {
+   "category": "inventory icon"
+  },
+  "0x06007134": {
+   "category": "inventory icon"
+  },
+  "0x06007135": {
+   "category": "inventory icon"
+  },
+  "0x06007136": {
+   "category": "inventory icon"
+  },
+  "0x06007137": {
+   "category": "inventory icon"
+  },
+  "0x0600715E": {
+   "category": "interface"
+  },
+  "0x06007275": {
+   "category": "splash/loading screen"
+  },
+  "0x060073CE": {
+   "category": "weapons"
+  },
+  "0x06007474": {
+   "category": "weapons"
+  },
+  "0x06007477": {
+   "category": "Keys"
+  },
+  "0x0600747E": {
+   "category": "interface"
+  },
+  "0x0600747F": {
+   "category": "interface"
+  },
+  "0x06007480": {
+   "category": "interface"
+  },
+  "0x06007481": {
+   "category": "interface"
+  },
+  "0x06007482": {
+   "category": "interface"
+  },
+  "0x06007483": {
+   "category": "interface"
+  },
+  "0x06007484": {
+   "category": "interface"
+  },
+  "0x06007485": {
+   "category": "interface"
+  },
+  "0x06007486": {
+   "category": "interface"
+  },
+  "0x06007487": {
+   "category": "interface"
+  },
+  "0x06007488": {
+   "category": "interface"
+  },
+  "0x06007489": {
+   "category": "interface"
+  },
+  "0x0600748A": {
+   "category": "interface"
+  },
+  "0x0600748B": {
+   "category": "interface"
+  },
+  "0x0600748C": {
+   "category": "interface"
+  },
+  "0x0600748D": {
+   "category": "interface"
+  },
+  "0x0600748E": {
+   "category": "interface"
+  },
+  "0x0600748F": {
+   "category": "interface"
+  },
+  "0x06007490": {
+   "category": "interface"
+  },
+  "0x06007491": {
+   "category": "interface"
+  },
+  "0x06007492": {
+   "category": "interface"
+  },
+  "0x06007493": {
+   "category": "interface"
+  },
+  "0x06007494": {
+   "category": "interface"
+  },
+  "0x06007495": {
+   "category": "interface"
+  },
+  "0x06007498": {
+   "category": "interface"
+  },
+  "0x06007499": {
+   "category": "interface"
+  },
+  "0x0600749A": {
+   "category": "interface"
+  },
+  "0x0600749B": {
+   "category": "interface"
+  },
+  "0x0600749C": {
+   "category": "interface"
+  },
+  "0x0600749D": {
+   "category": "interface"
+  },
+  "0x0600749E": {
+   "category": "interface"
+  },
+  "0x0600749F": {
+   "category": "interface"
+  },
+  "0x060074A0": {
+   "category": "interface"
+  },
+  "0x060074A1": {
+   "category": "interface"
+  },
+  "0x060074A2": {
+   "category": "interface"
+  },
+  "0x060074A3": {
+   "category": "interface"
+  },
+  "0x060074A4": {
+   "category": "interface"
+  },
+  "0x060074A5": {
+   "category": "interface"
+  },
+  "0x060074A6": {
+   "category": "interface"
+  },
+  "0x060074A7": {
+   "category": "interface"
+  },
+  "0x060074A8": {
+   "category": "interface"
+  },
+  "0x060074A9": {
+   "category": "interface"
+  },
+  "0x060074AA": {
+   "category": "interface"
+  },
+  "0x060074AB": {
+   "category": "interface"
+  },
+  "0x060074AC": {
+   "category": "interface"
+  },
+  "0x060074AD": {
+   "category": "interface"
+  },
+  "0x060074AE": {
+   "category": "interface"
+  },
+  "0x060074AF": {
+   "category": "interface"
+  },
+  "0x060074B1": {
+   "category": "interface"
+  },
+  "0x060074B2": {
+   "category": "interface"
+  },
+  "0x060074B7": {
+   "category": "interface"
+  },
+  "0x060074B8": {
+   "category": "interface"
+  },
+  "0x060074BF": {
+   "category": "interface"
+  },
+  "0x060074C0": {
+   "category": "interface"
+  },
+  "0x060074C1": {
+   "category": "interface"
+  },
+  "0x060074C2": {
+   "category": "interface"
+  },
+  "0x060074C3": {
+   "category": "interface"
+  },
+  "0x060074C4": {
+   "category": "interface"
+  },
+  "0x060074C5": {
+   "category": "interface"
+  },
+  "0x060074C6": {
+   "category": "interface"
+  },
+  "0x060074C9": {
+   "category": "interface"
+  },
+  "0x060074CA": {
+   "category": "interface"
+  },
+  "0x060074CF": {
+   "category": "interface"
+  },
+  "0x060074D1": {
+   "category": "inventory icon"
+  },
+  "0x060074D2": {
+   "category": "inventory icon"
+  },
+  "0x060074D3": {
+   "category": "inventory icon"
+  },
+  "0x06007576": {
+   "category": "splash/loading screen"
+  }
+ }
+}

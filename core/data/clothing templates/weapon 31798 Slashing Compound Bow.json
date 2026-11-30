@@ -1,0 +1,24 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / MissileWeapons / Bow: Slashing Compound Bow (31798)",
+    "Kind": "item",
+    "ClothingBase": "0x1000062D",
+    "Setup": "0x02001488",
+    "PaletteBase": "0x04001E9C",
+    "Icon": "0x060060A9",
+    "PaletteTemplate": 21,
+    "Weenie": 31798,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

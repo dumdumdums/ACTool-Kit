@@ -1,0 +1,24 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / FinesseWeapons / Axe: Sickle of Azaxis (35630)",
+    "Kind": "item",
+    "ClothingBase": "0x100002DD",
+    "Setup": "0x02000A4B",
+    "PaletteBase": "0x04000BEF",
+    "Icon": "0x060020B6",
+    "PaletteTemplate": 20,
+    "Weenie": 35630,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

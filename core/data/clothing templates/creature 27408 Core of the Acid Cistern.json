@@ -1,0 +1,34 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Crystal: Core of the Acid Cistern (27408)",
+    "Kind": "creature",
+    "ClothingBase": "0x100003DB",
+    "Setup": "0x020010A2",
+    "PaletteBase": "0x04001394",
+    "Icon": "0x06003344",
+    "PaletteTemplate": 8,
+    "Weenie": 27408,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x0900015A"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x20000059"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x30000004"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400009D"
+      ]
+    ]
+  }
+}

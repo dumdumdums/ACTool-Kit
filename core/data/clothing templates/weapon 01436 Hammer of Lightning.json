@@ -1,0 +1,16 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / HeavyWeapons / Axe: Hammer of Lightning  (1436)",
+    "Kind": "item",
+    "Setup": "0x020003D7",
+    "Icon": "0x060010E3",
+    "Weenie": 1436,
+    "Also": [
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Virindi: Corrupt Sorcerer (51611)",
+    "Kind": "creature",
+    "ClothingBase": "0x10000854",
+    "Setup": "0x02001BCC",
+    "PaletteBase": "0x040009B2",
+    "Icon": "0x06001227",
+    "PaletteTemplate": 85,
+    "Shade": 0,
+    "Weenie": 51611,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x0900021F"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x20000012"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x3000000D"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x34000029"
+      ]
+    ]
+  }
+}

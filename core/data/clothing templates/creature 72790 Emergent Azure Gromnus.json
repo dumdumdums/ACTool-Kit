@@ -1,0 +1,37 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Gromnie: Emergent Azure Gromnus (72790)",
+    "Kind": "creature",
+    "Setup": "0x02001BA3",
+    "PaletteBase": "0x040001BB",
+    "Icon": "0x06001222",
+    "Weenie": 72790,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x0900021D"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x20000009"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x30000012"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400001C"
+      ],
+      [
+        "float",
+        39,
+        1.5
+      ]
+    ]
+  }
+}

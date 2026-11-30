@@ -1,0 +1,23 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / HeavyWeapons / Sword: Soul Bound Sword (45529)",
+    "Kind": "item",
+    "ClothingBase": "0x100003CA",
+    "Setup": "0x02001801",
+    "Icon": "0x060026B9",
+    "PaletteTemplate": 2,
+    "Weenie": 45529,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

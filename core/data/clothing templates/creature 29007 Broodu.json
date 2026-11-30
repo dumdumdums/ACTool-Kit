@@ -1,0 +1,40 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Burun: Broodu (29007)",
+    "Kind": "creature",
+    "ClothingBase": "0x1000057C",
+    "Setup": "0x02001162",
+    "PaletteBase": "0x0400195A",
+    "Icon": "0x060035A5",
+    "PaletteTemplate": 29,
+    "Shade": 0.5,
+    "Weenie": 29007,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x0900016E"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x200000B7"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x3000003E"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x340000AA"
+      ],
+      [
+        "float",
+        39,
+        1
+      ]
+    ]
+  }
+}

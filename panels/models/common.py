@@ -1,0 +1,123 @@
+"""The Appearance editor's shared words, sizes, library keys and small helpers, and
+`Elided`, the one-line status label. Moved from view.py as they were.
+"""
+import os
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtWidgets import QLabel, QSizePolicy
+from core.dat import effectlib, modjson
+from core.weenie import appearance as looks
+
+
+K = "models/"
+NO_EDITS = ({}, {}, [], {})      # ModelsPanel._edits with nothing changed
+ICON = 48
+THUMB = 96
+ROW = QSize(10, ICON + 4)
+BASE, DONOR = "base", "donor"
+THUMB_ROLE = Qt.UserRole + 1          # the id whose thumbnail a row shows
+
+# the libraries a list shows, in the order offered; the raw lists by
+# id last. A weenie row's key is its WCID with the library it came from above it.
+CREATURES, GEAR, OBJECTS = looks.CREATURES, looks.GEAR, looks.OBJECTS
+PROJECT, ANIMATED = "project", "animated"
+ALL_SETUPS, ALL_WEARABLES, ALL_MODELS = "setups", "wearables", "models"
+# the effect libraries
+FX_KINDS, FX_SCRIPTS, FX_EMITTERS = "fxkinds", "fxscripts", "fxemitters"
+# How the Donor model tab opens: the shares of its height, in percent, of the list of weenies
+# with its tools, the donor's 3D view and the parts under it. The view's least height is low enough to let it
+# be a quarter of the tab at its smallest, where it was 200 and the view took most of the tab; and the parts'
+# body diagram scrolls in its third, where it set that third's least height to 377 with a player's body shown.
+DONOR_SHARES = (45, 25, 30)
+DONOR_VIEW_LEAST = 90
+EFFECT_LIBRARIES = (FX_KINDS, FX_SCRIPTS, FX_EMITTERS)
+BASE_LIBRARIES = (CREATURES, GEAR, OBJECTS, PROJECT, ANIMATED, FX_KINDS, FX_SCRIPTS, FX_EMITTERS,
+                  ALL_SETUPS, ALL_WEARABLES)
+DONOR_LIBRARIES = (CREATURES, GEAR, OBJECTS, PROJECT, ANIMATED, ALL_SETUPS, ALL_MODELS)
+WEENIE_LIBRARIES = (CREATURES, GEAR, OBJECTS, PROJECT)
+LIBRARY_WORDS = {CREATURES: "Creatures", GEAR: "Armor/Weapons", OBJECTS: "Objects",
+                 ANIMATED: "Animated Setups", ALL_SETUPS: "All Setups (by id)",
+                 ALL_WEARABLES: "All wearables (by id)", ALL_MODELS: "All models (by id)",
+                 FX_KINDS: "Effects: kinds", FX_SCRIPTS: "All effect scripts (by id)",
+                 FX_EMITTERS: "All emitters (by id)"}
+BASE_KEY, PROJECT_KEY, KIND_KEY = 1 << 32, 2 << 32, 3 << 32     # KIND_KEY | an effect kind
+WCID_MASK = (1 << 32) - 1
+NO_PROJECT = "Project: none chosen"
+PICK_PROJECT = ("No project is chosen. Pick one in the Project menu at the top of the window: "
+                "its weenies are then listed here.")
+PLAY_RATE = 30                        # frames a second
+KINDS_LIMIT = 460                      # the widest the first column grows to for "Effects: kinds" rows
+NOTHING_CHANGED = "Nothing was changed"
+OWN_TABLE = "The model's own"          # the effect table drop-down's first entry
+NO_TABLE = ("This model has no effect table: its weenie names no PhysicsEffectTable and its Setup no "
+            "default one. Pick one under \"Effect table\" to try its effect kinds on it.")
+NO_TABLE_ALONE = ("Nothing is shown. Pick an effect table under \"Effect table\" to list its effect "
+                  "kinds: they play alone at the origin.")
+NO_SCRIPTS = "This dat has no effect scripts."
+NO_EMITTERS = "This dat has no emitters."
+NO_EFFECTS = effectlib.Index(None)     # before a dat is read
+MORE = "\x00"        # in an effect's sentence: what follows is for the tooltip, not the line
+CANNOT_NAME = ("Content cannot name an effect script or an emitter itself - only an effect kind, which "
+               "the object's effect table turns into a script.")
+
+
+def project_words(name):
+    """The project library's name on screen: it names the project shown."""
+    return f"Project: {name}" if name else NO_PROJECT
+
+
+def mod_file_ids(folder):
+    """The ids the files in the mod's json folder are named for, read or not:
+    none of them is free for a new ClothingBase. Names only; nothing is opened."""
+    out = set()
+    try:
+        names = os.listdir(modjson.json_dir(folder)) if folder else []
+    except OSError:
+        names = []
+    for name in names:
+        if name.lower().endswith(".json"):
+            try:
+                out.add(int(name[:-5], 16))
+            except ValueError:
+                pass
+    return out
+
+
+# how a staged template stands against the server's copy, as the Templates tab
+# says it: by content - a file there that differs is an old copy of this one
+SHOWN_STATE = {"differs from the server's": "changed since it was put on the server"}
+
+
+def shown_state(state):
+    return SHOWN_STATE.get(state, state)
+
+
+def is_effect(key):
+    """A row of the effect libraries: a kind, an effect script or an emitter."""
+    return key >> 32 == KIND_KEY >> 32 or (key >> 32 == 0 and key >> 24 in (0x32, 0x33))
+
+
+QUICK_SAVE = "Save as template\u2026"           # File's row
+
+class Elided(QLabel):
+    """One line cut short at its end to the width it is given, the whole of it in
+    the tip: its words never set how narrow the panel can be."""
+
+    def __init__(self, text=""):
+        super().__init__()
+        self.whole = ""
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.setMinimumWidth(1)
+        self.setFixedHeight(self.fontMetrics().lineSpacing() + 6)
+        self.say(text)
+
+    def say(self, text, tip=None):
+        self.whole = text
+        self.setToolTip(tip if tip is not None else text)
+        self._fit()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self):
+        self.setText(self.fontMetrics().elidedText(self.whole, Qt.ElideRight, max(self.width(), 1)))

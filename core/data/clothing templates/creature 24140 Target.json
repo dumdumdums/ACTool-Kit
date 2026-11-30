@@ -1,0 +1,38 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Target: Target (24140)",
+    "Kind": "creature",
+    "Setup": "0x02000F31",
+    "Icon": "0x06002AD2",
+    "PaletteTemplate": 46,
+    "Shade": 1,
+    "Weenie": 24140,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x090000FD"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x20000051"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x30000004"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400006B"
+      ],
+      [
+        "float",
+        39,
+        0.95
+      ]
+    ]
+  }
+}

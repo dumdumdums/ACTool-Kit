@@ -1,0 +1,23 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / FinesseWeapons / Staff: Soul Bound Staff (45528)",
+    "Kind": "item",
+    "ClothingBase": "0x100003C9",
+    "Setup": "0x02001800",
+    "Icon": "0x060026D9",
+    "PaletteTemplate": 2,
+    "Weenie": 45528,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

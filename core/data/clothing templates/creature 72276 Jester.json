@@ -1,0 +1,39 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Touched: Jester (72276)",
+    "Kind": "creature",
+    "ClothingBase": "0x10000729",
+    "Setup": "0x020017D6",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x06003447",
+    "PaletteTemplate": 11,
+    "Weenie": 72276,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x090001E6"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x200000CD"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x30000000"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x340000AB"
+      ],
+      [
+        "float",
+        39,
+        1.3
+      ]
+    ]
+  }
+}

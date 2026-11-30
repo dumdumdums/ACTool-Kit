@@ -1,0 +1,30 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Fiun: Fiun Rehlyun (28698)",
+    "Kind": "creature",
+    "ClothingBase": "0x100005CF",
+    "Setup": "0x02001254",
+    "PaletteBase": "0x040019CA",
+    "Icon": "0x060036F9",
+    "PaletteTemplate": 39,
+    "Shade": 1,
+    "Weenie": 28698,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x09000001"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x20000001"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x30000000"
+      ]
+    ]
+  }
+}

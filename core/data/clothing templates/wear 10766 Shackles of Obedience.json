@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / LowerArmArmor: Shackles of Obedience (10766)",
+    "Kind": "wearable",
+    "ClothingBase": "0x100002DF",
+    "Setup": "0x020000D1",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x06000FC3",
+    "PaletteTemplate": 20,
+    "Shade": 0.33,
+    "Weenie": 10766
+  }
+}

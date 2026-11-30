@@ -1,0 +1,40 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Shreth: Blood Shreth (4110)",
+    "Kind": "creature",
+    "ClothingBase": "0x10000160",
+    "Setup": "0x020005A7",
+    "PaletteBase": "0x04000DFC",
+    "Icon": "0x06001918",
+    "PaletteTemplate": 14,
+    "Shade": 0.5,
+    "Weenie": 4110,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x09000080"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x2000004A"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x3000001F"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x34000065"
+      ],
+      [
+        "float",
+        39,
+        1
+      ]
+    ]
+  }
+}

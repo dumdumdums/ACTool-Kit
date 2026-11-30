@@ -1,0 +1,40 @@
+{
+  "ACToolkit": {
+    "Name": "Creature / Armoredillo: Bronze Armoredillo (19)",
+    "Kind": "creature",
+    "ClothingBase": "0x1000005B",
+    "Setup": "0x02000004",
+    "PaletteBase": "0x040001B5",
+    "Icon": "0x0600121F",
+    "PaletteTemplate": 40,
+    "Shade": 0.5,
+    "Weenie": 19,
+    "Also": [
+      [
+        "d_i_d",
+        2,
+        "0x0900001C"
+      ],
+      [
+        "d_i_d",
+        3,
+        "0x20000003"
+      ],
+      [
+        "d_i_d",
+        4,
+        "0x3000000E"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x34000015"
+      ],
+      [
+        "float",
+        39,
+        0.95
+      ]
+    ]
+  }
+}

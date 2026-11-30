@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / AbdomenWear + UpperLegWear + LowerLegWear: Quilted Drawers (120)",
+    "Kind": "wearable",
+    "ClothingBase": "0x10000002",
+    "Setup": "0x020000DD",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x06000FE8",
+    "PaletteTemplate": 4,
+    "Shade": 0.8,
+    "Weenie": 120
+  }
+}

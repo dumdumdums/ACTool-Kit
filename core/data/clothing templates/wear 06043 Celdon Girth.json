@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / AbdomenArmor: Celdon Girth (6043)",
+    "Kind": "wearable",
+    "ClothingBase": "0x10000183",
+    "Setup": "0x020000D7",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x06001BCB",
+    "PaletteTemplate": 20,
+    "Shade": 0.33,
+    "Weenie": 6043
+  }
+}

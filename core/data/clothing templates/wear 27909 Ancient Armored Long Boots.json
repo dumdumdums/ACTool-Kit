@@ -1,0 +1,13 @@
+{
+  "ACToolkit": {
+    "Name": "Wear / LowerLegWear + FootWear: Ancient Armored Long Boots (27909)",
+    "Kind": "wearable",
+    "ClothingBase": "0x1000055D",
+    "Setup": "0x020008CB",
+    "PaletteBase": "0x0400007E",
+    "Icon": "0x060033C7",
+    "PaletteTemplate": 8,
+    "Shade": 0.66,
+    "Weenie": 27909
+  }
+}

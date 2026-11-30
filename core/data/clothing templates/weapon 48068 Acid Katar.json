@@ -1,0 +1,26 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / HeavyWeapons / Unarmed: Acid Katar (48068)",
+    "Kind": "item",
+    "Setup": "0x0200051B",
+    "Icon": "0x060015FE",
+    "Weenie": 48068,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ],
+      [
+        "float",
+        39,
+        1
+      ]
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / LightWeapons / Sword: Amateur Explorer Shamshir (45920)",
+    "Kind": "item",
+    "ClothingBase": "0x10000135",
+    "Setup": "0x0200013E",
+    "PaletteBase": "0x04000BEF",
+    "Icon": "0x06001634",
+    "PaletteTemplate": 2,
+    "Weenie": 45920,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ],
+      [
+        "float",
+        39,
+        1
+      ]
+    ]
+  }
+}

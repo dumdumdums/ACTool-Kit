@@ -1,0 +1,24 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / Older skills / Dagger: Jambiya (319)",
+    "Kind": "item",
+    "ClothingBase": "0x10000148",
+    "Setup": "0x020001C7",
+    "PaletteBase": "0x04000BEF",
+    "Icon": "0x060015D5",
+    "PaletteTemplate": 20,
+    "Weenie": 319,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / MissileWeapons / no WeaponType (launcher): Blackfire Shivering Atlan Bow (46055)",
+    "Kind": "item",
+    "ClothingBase": "0x1000083A",
+    "Setup": "0x02000CF8",
+    "PaletteBase": "0x04000BEF",
+    "Icon": "0x060025F1",
+    "PaletteTemplate": 2,
+    "Weenie": 46055,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ],
+      [
+        "float",
+        39,
+        1.1
+      ]
+    ]
+  }
+}

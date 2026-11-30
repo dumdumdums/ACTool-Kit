@@ -1,0 +1,28 @@
+{
+  "ACToolkit": {
+    "Name": "Weapon / FinesseWeapons / Spear: Tri-Blade Spear (45455)",
+    "Kind": "item",
+    "ClothingBase": "0x10000860",
+    "Setup": "0x0200135B",
+    "PaletteBase": "0x04000BEF",
+    "Icon": "0x06005BA5",
+    "Weenie": 45455,
+    "Also": [
+      [
+        "d_i_d",
+        3,
+        "0x20000014"
+      ],
+      [
+        "d_i_d",
+        22,
+        "0x3400002B"
+      ],
+      [
+        "float",
+        39,
+        1.1
+      ]
+    ]
+  }
+}
