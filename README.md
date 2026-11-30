@@ -8,6 +8,8 @@ It is meant to be used together with the
 [AC Toolkit Decal plugin](https://github.com/dumdumdums/ACTool-Kit-Decal-Plugin), which
 runs inside the game client and works with the toolkit's projects.
 
+Many thanks to Spigot and Xenocide
+
 ## What it does
 
 Each panel is one tab of the window.
