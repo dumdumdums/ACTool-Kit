@@ -34,7 +34,8 @@ from collections import ChainMap
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QTextCursor
-from PySide6.QtWidgets import QListWidget, QListWidgetItem, QPlainTextEdit, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QListWidget, QListWidgetItem, QPlainTextEdit, QSplitter, QStackedWidget,
+                               QVBoxLayout, QWidget)
 
 from core import safewrite, settings, theme
 from core.weenie.emoterules import check as check_emotes
@@ -95,6 +96,8 @@ class ScriptBox(QPlainTextEdit):
     finds them unambiguous - otherwise it goes in as it is and the script's
     problems list says the line mixes tabs and spaces (`core.weenie.emotescript.parse`).
     """
+
+    pasting = False                       # True while a paste goes in: a panel may count it as one step
 
     def keyPressEvent(self, event):
         key, mods = event.key(), event.modifiers()
@@ -157,13 +160,17 @@ class ScriptBox(QPlainTextEdit):
         self.ensureCursorVisible()
 
     def insertFromMimeData(self, source):
-        if source.hasText():
-            text = source.text().replace("\r\n", "\n").replace("\r", "\n")
-            fixed = tabs_to_spaces(text)
-            if fixed != text:
-                self.textCursor().insertText(fixed)
-                return
-        super().insertFromMimeData(source)
+        self.pasting = True
+        try:
+            if source.hasText():
+                text = source.text().replace("\r\n", "\n").replace("\r", "\n")
+                fixed = tabs_to_spaces(text)
+                if fixed != text:
+                    self.textCursor().insertText(fixed)
+                    return
+            super().insertFromMimeData(source)
+        finally:
+            self.pasting = False
 
 
 class ScriptEditor(QWidget):
@@ -173,6 +180,7 @@ class ScriptEditor(QWidget):
     def __init__(self, key=None, parent=None):
         super().__init__(parent)
         self._loading = False
+        self.last = None
         self.editor = ScriptBox()
         self.editor.setLineWrapMode(QPlainTextEdit.NoWrap)
         theme.mono(self.editor)
@@ -194,9 +202,41 @@ class ScriptEditor(QWidget):
             settings.restore_splitter(split, key)
             split.splitterMoved.connect(lambda *_a: settings.keep_splitter(split, key))
         self.split = split
+        self.code = self.stack = None           # the docked VS Code beside the text (`add_code`)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(split)
+
+    # ---- the same text in the docked VS Code (core/vscodeview.py) -----------------
+    def add_code(self, view, switch):
+        """Give the text a second side: `view` (a `core.vscodeview.CodeView`) in its place,
+        over the same problem list, when `show_code(True)`; `switch` (a
+        `core.vscodeview.Switch`) is the author's to place."""
+        self.code, self._switch = view, switch
+        self.stack = QStackedWidget()
+        self.split.replaceWidget(0, self.stack)
+        self.stack.addWidget(self.editor)
+        self.stack.addWidget(view)
+        self.stack.setMinimumSize(40, 40)
+
+    def code_shown(self):
+        return self.code is not None and self.stack.currentWidget() is self.code
+
+    def show_code(self, on):
+        if self.code is None:
+            return False
+        if on:
+            self.stack.setCurrentWidget(self.code)
+            self.code.put(self.text(), self.editor.isReadOnly())
+        else:
+            self.stack.setCurrentWidget(self.editor)
+        self._switch.sync(self.code_shown())
+        return self.code_shown()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.code is not None:
+            self._switch.shown()                # "Always": VS Code without the switch pressed
 
     def text(self):
         return self.editor.toPlainText()
@@ -208,6 +248,8 @@ class ScriptEditor(QWidget):
             self.editor.setPlainText(text)
         finally:
             self._loading = False
+        if self.code_shown():
+            self.code.put(text, self.editor.isReadOnly())
 
     def _changed(self):
         if not self._loading:
@@ -223,6 +265,7 @@ class ScriptEditor(QWidget):
         already made (`check_text`, on another thread), else made here."""
         self.problems.clear()
         script, found = checked if checked is not None else check_text(self.text(), object_id)
+        self.last = script               # what the text read as last: a weenie tab's Problems list its errors
         for err in script.errors:
             item = QListWidgetItem(f"line {err.line}: {err.detail}")
             item.setForeground(QColor(ERROR))
@@ -245,6 +288,8 @@ class ScriptEditor(QWidget):
         line = item.data(Qt.UserRole)
         if not isinstance(line, int):
             return
+        if self.code_shown():
+            return self.code.goto(line)
         cursor = self.editor.textCursor()
         cursor.movePosition(cursor.MoveOperation.Start)
         cursor.movePosition(cursor.MoveOperation.Down, cursor.MoveMode.MoveAnchor, max(0, line - 1))

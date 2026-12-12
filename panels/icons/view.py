@@ -35,7 +35,7 @@ that wants them, and the composer still draws any id typed into it. With no
 icon sort there is no telling which they are, so nothing is left out.
 
 **Groups and "what uses this".** Which group an image is in, and what points at
-it, is worked out by tools/sort_icons.py from the author's 50,000 weenies and the
+it, is worked out by tools/sort icons.py from the author's 50,000 weenies and the
 dat's own tables - the better part of a minute, and it needs his weenie folder.
 So the panel never works it out: it reads the `icon sort.json` the tool wrote
 (core.dat.iconsort), once, when a dat opens - about 0.14s for the real one - and
@@ -56,18 +56,21 @@ import json
 import os
 import time
 
-from PySide6.QtCore import (QAbstractListModel, QMetaObject, QModelIndex,
+from PySide6.QtCore import (QAbstractListModel, QBuffer, QByteArray, QIODevice, QMetaObject, QModelIndex,
                             QSize, Qt, QThread, QTimer, Signal)
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QHBoxLayout,
                                QLabel, QLineEdit, QListView, QMessageBox,
-                               QPlainTextEdit, QPushButton, QSizePolicy, QSplitter,
-                               QTabWidget, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QPushButton, QSizePolicy,
+                               QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
 from core import places as places_mod
+from core import gcwindow
 from core import safewrite, settings, theme
-from core.fileact import FileRow, offer
+from core.prompts import warn
+from core.fileact import FileRow
 from core import rightclick
+from core.roomy import enable_row
 from core.dat import iconcats, iconsort, previews as previews_mod, texture
 from core.dat.container import DatError
 from core.dat.library import BAD_FORMAT, Library
@@ -78,7 +81,11 @@ from .images import image_for
 from .worker import Decoder
 
 K = "panel.icons."
-EDITOR_TAB = "Editor"          # the composer's tab: "Compose" until the panel became the Icon Editor
+# on a weenie's tab (`ontab.py`): the right pane's two headings, as underlined words (a weenie tab's)
+LAYERS, DETAILS = "Layers", "Details"
+WORDS_SIZE = 0.92              # the headings' words against the pane's (a weenie tab's Inspector and References)
+# the status line's words that count work under way: on a tab, not said to the status bar and Activity
+PROGRESS, READING = "loading every icon:", "  -  reading formats, "
 
 CELL_SIZES = (32, 48, 64, 96)
 
@@ -110,7 +117,16 @@ def placeholder(size):
     return pix
 
 
-SAVE_PNG, SAVE_MANY = "Save icon as PNG\u2026", "Save selected icons as PNG\u2026"   # File's rows
+# on a weenie's tab and on the tab of its own (step 11, piece 2): the two picture saves are rows of File ▸
+# Export ▸ under a small heading, lit while the Icon Editor is shown and has something to save (the words
+# the coordinator's); they leave the icon's right click
+EXPORT_HEADING = "Icon Editor"
+RESULT_PNG, PICKED_PNG = "The result as a PNG\u2026", "The picked icon as a PNG\u2026"
+RESULT_TIP = "Write the result shown in Layers, at the size the game draws it, to a .png file you choose"
+NO_RESULT = "Nothing to save: put an icon in Layers first"
+PICKED_TIP = "Write the icon picked in the grid to a .png file you choose"
+PICKED_MANY_TIP = "Write the {n} icons picked in the grid to .png files in a folder you choose"
+NO_PICKED = "Nothing to save: pick an icon in the grid first"
 
 class IconModel(QAbstractListModel):
     """The icon list. Draws what it has; never decodes anything itself."""
@@ -333,14 +349,33 @@ class Preview(QFrame):
         self._label.setPixmap(shown)
 
 
+class _Said(QLabel):
+    """On a weenie's tab the panel has no status line in the pane: what it would write there is
+    said to the window's status bar and Activity instead (`IconsPanel._said`). Never shown."""
+
+    def __init__(self, said):
+        super().__init__("")
+        self._to = said
+        self.hide()
+
+    def setText(self, text):
+        super().setText(text)
+        self._to(text)
+
+
 class IconsPanel(QWidget):
     """Find the dat, list what is in it, show one at a time."""
 
     opened = Signal(str)
+    alone = False                            # the tab of its own (`icontab.py`): no weenie to read or put on
 
-    def __init__(self, services=None):
+    def __init__(self, services=None, on_tab="icons", say=None):
         super().__init__()
         self.services = services or {}
+        # on a weenie's tab (`ontab.py`): that tab's id, and where the status line's words go
+        self.on_tab = on_tab
+        self._say = say
+        self._reopen = False                 # on a tab: the dat changed while the heading was hidden
         # the dat is the Folders menu's (core/places.py)
         self.places = self.services.get("places") or places_mod.Places()
         self.dat_path = ""
@@ -409,8 +444,6 @@ class IconsPanel(QWidget):
         row.addWidget(self.cell)
         outer.addLayout(row)
 
-        self.split = QSplitter(Qt.Horizontal)
-
         self.model = IconModel(self)
         self.grid = QListView()
         self.grid.setModel(self.model)
@@ -426,7 +459,7 @@ class IconsPanel(QWidget):
         self.grid.setBatchSize(300)
         self.grid.selectionModel().selectionChanged.connect(self._selected)
         self.grid.verticalScrollBar().valueChanged.connect(self._plan)
-        self.split.addWidget(self.grid)
+        outer.addWidget(self.grid, 1)        # the grid fills the middle, the rest is the right pane's
 
         side = QWidget()
         form = QVBoxLayout(side)
@@ -454,18 +487,14 @@ class IconsPanel(QWidget):
             b.clicked.connect(fn)
             b.setEnabled(False)
             form.addWidget(b)
-        # the two picture saves are rows of File, the first Ctrl+S
-        self.save_png = FileRow(SAVE_PNG, self, self._save_one, enabled=False,
-                                tip="Write the icon picked in the grid to a .png file you choose")
-        self.save_many = FileRow(SAVE_MANY, self, self._save_selected, enabled=False,
-                                 tip="Write every icon selected in the grid to .png files in a folder you choose")
-        offer(self.services, "icons", self.file_rows)
-        # a right click on an icon: the two copy buttons, then File's two picture saves
-        # (core/rightclick.py); the copy buttons are on the Details tab beside the grid and
-        # copy the icon picked in it whichever tab is shown, so they are offered either way
+        # File ▸ Export ▸'s rows, under a small heading
+        self.export_heading = FileRow(EXPORT_HEADING, self, layout=True, heading=True)
+        self.export_result = FileRow(RESULT_PNG, self, self._save_result, enabled=False, layout=True)
+        self.export_picked = FileRow(PICKED_PNG, self, self._save_picked, enabled=False, layout=True)
+        # a right click on an icon: the two copy buttons (core/rightclick.py), on the Details heading beside
+        # the grid; the picture saves are File ▸ Export ▸'s (`export_rows`)
         rightclick.attach(self.grid, lambda hit: [rightclick.Row(self.copy_hex, shown=True),
-                                                  rightclick.Row(self.copy_dec, shown=True), None]
-                          + rightclick.from_rows(self.file_rows, self.save_png, self.save_many)
+                                                  rightclick.Row(self.copy_dec, shown=True)]
                           if hit is not None else [])
         form.addStretch(1)
         self.build_all = QPushButton("Load all icons")
@@ -481,39 +510,83 @@ class IconsPanel(QWidget):
             "They are rebuilt as you browse.")
         self.clear_cache.clicked.connect(self._clear_previews)
         self.clear_cache.setEnabled(False)
-        form.addWidget(self.clear_cache)
-        # The details and the composer share the side: both are about the
-        # icon selected in the grid, and neither needs the other on screen.
-        self.side_tabs = QTabWidget()
-        self.side_tabs.addTab(side, "Details")
-        self.composer = Composer(self)
-        self.side_tabs.addTab(self.composer, EDITOR_TAB)
-        # his: the Icon Editor opens on its editor, the details a tab away
-        self.side_tabs.setCurrentWidget(self.composer)
-        # A click on the icon already selected changes nothing, so the click
-        # itself is followed as well as the selection.
-        self.grid.selectionModel().currentChanged.connect(self.composer.follow)
-        self.grid.clicked.connect(self.composer.follow)
-        # "Load all icons" stands under both tabs, so the Editor tab shows it too
-        right = QWidget()
-        right_lay = QVBoxLayout(right)
-        right_lay.setContentsMargins(0, 0, 0, 0)
-        right_lay.addWidget(self.side_tabs, 1)
-        right_lay.addWidget(self.build_all)
-        self.split.addWidget(right)
-        self.split.setStretchFactor(0, 1)
-        handoff = self.services.get("handoff")
-        if handoff is not None:
-            handoff.accept_compose(self.compose_from_weenie)
-        outer.addWidget(self.split, 1)
+        self.composer = Composer(self, alone=self.alone)
+        self._tab_side(side, form)
+        self.status = _Said(self._said)
+        self._finish_build()
 
-        self.status = QLabel("")
-        outer.addWidget(self.status)
+    def _tab_side(self, details, form):
+        """On a weenie's tab: the right pane's part, two headings - Layers (the composer, with
+        From this weenie and Put on this weenie at its foot) and Details (the picked image, the
+        copy buttons, Used by, and at its foot Load all icons and Clear previews)."""
+        foot = QHBoxLayout()
+        foot.addWidget(self.build_all)
+        foot.addWidget(self.clear_cache)
+        form.addLayout(foot)
+        self.tab_side = QWidget()
+        lay = QVBoxLayout(self.tab_side)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        row = QWidget()
+        rl = QHBoxLayout(row)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(12)
+        self.side_tabs = QStackedWidget()
+        self.side_tabs.addWidget(self.composer)
+        self.side_tabs.addWidget(details)
+        self.side_heads = {}
+        for words, page in ((LAYERS, self.composer), (DETAILS, details)):
+            b = QToolButton()
+            b.setText(words)
+            b.setCheckable(True)
+            b.setToolButtonStyle(Qt.ToolButtonTextOnly)
+            f = b.font()
+            f.setPointSizeF(f.pointSizeF() * WORDS_SIZE)
+            b.setFont(f)
+            b.clicked.connect(lambda _c=False, p=page: self.side_tabs.setCurrentWidget(p))
+            rl.addWidget(b)
+            self.side_heads[words] = b
+        rl.addStretch(1)
+        self.head_row = row
+        row.setStyleSheet(theme.words_sheet())
+        theme.listen(self._heads_restyle)
+        lay.addWidget(row)
+        lay.addWidget(self.side_tabs, 1)
+        self.side_tabs.currentChanged.connect(lambda _i: self._heads_follow())
+        self.side_tabs.setCurrentWidget(self.composer)    # Layers first
+        self._heads_follow()
+        grid = self.grid                     # a click in the grid fills the layer picked
+        grid.selectionModel().currentChanged.connect(self.composer.follow)
+        grid.clicked.connect(self.composer.follow)
 
-        settings.restore_splitter(self.split, K + "split")
-        self.split.splitterMoved.connect(
-            lambda *_a: settings.keep_splitter(self.split, K + "split"))
+    def _heads_follow(self):
+        shown = self.side_tabs.currentWidget()
+        for words, b in self.side_heads.items():
+            b.setChecked((shown is self.composer) == (words == LAYERS))
 
+    def _heads_restyle(self):
+        if getattr(self, "head_row", None) is not None:
+            self.head_row.setStyleSheet(theme.words_sheet())
+
+    def side_heading(self, words):
+        """On a tab: show the right pane's heading `words` (Layers or Details). Whether it is there."""
+        b = getattr(self, "side_heads", {}).get(words)
+        if b is None:
+            return False
+        b.click()
+        return True
+
+    def _said(self, text):
+        """On a tab, the status line's words: the window's status bar and Activity (the frame's
+        `filemenu.say`), a line said once. A count of work under way is not said: it
+        would fill Activity while Load all icons runs."""
+        if not text or text == getattr(self, "_last_said", None) or text.startswith(PROGRESS) or READING in text:
+            return
+        self._last_said = text
+        if self._say is not None:
+            self._say(text)
+
+    def _finish_build(self):
         # One timer for "work out what is on screen and ask for it". Scrolling
         # fires a lot; asking on every pixel would be its own problem.
         self.planner = QTimer(self)
@@ -551,8 +624,7 @@ class IconsPanel(QWidget):
         """Set the drop-down from the remembered choice: "Highres" is there to pick only
         while a highres dat is set or found, and the choice is kept for when it is."""
         high = self.places.get(places_mod.HIGHDAT)
-        item = self.which.model().item(1)
-        item.setEnabled(bool(high))
+        enable_row(self.which, 1, bool(high))
         self.which.setItemData(1, "" if high else "No highres dat: " + places_mod.hint(places_mod.HIGHDAT),
                                Qt.ToolTipRole)
         was = self.which.blockSignals(True)
@@ -568,8 +640,12 @@ class IconsPanel(QWidget):
             self.open(path, quiet=True)
 
     def _place_changed(self, key):
-        """The Folders menu's dat changed: open it, as "Open dat…" did."""
+        """The Folders menu's dat changed: open it, as "Open dat…" did. On a tab whose heading
+        is hidden, once it is shown again (a tab's thread is started only while it is shown)."""
         if key not in (places_mod.DAT, places_mod.HIGHDAT) or self._shut:
+            return
+        if self.on_tab and not self.isVisible():
+            self._reopen = True
             return
         self._show_which()
         path = self._wanted()
@@ -586,7 +662,7 @@ class IconsPanel(QWidget):
         except DatError as exc:
             self.status.setText(str(exc))
             if not quiet:
-                QMessageBox.warning(self, "Not a dat", str(exc))
+                warn(self, "Not a dat", str(exc))
             return False
         self._stop_thread()
         if self.previews is not None:
@@ -679,6 +755,7 @@ class IconsPanel(QWidget):
 
     # ---- the worker thread ---------------------------------------------------
     def _start_thread(self):
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self.thread = QThread(self)
         self.decoder = Decoder(self.library.share(), self.previews)
         self.decoder.moveToThread(self.thread)
@@ -863,6 +940,8 @@ class IconsPanel(QWidget):
     def _ask_for_visible(self):
         if not self.library or not self.decoder:
             return
+        if self.on_tab and not self.grid.isVisible():
+            return                           # a tab's thread is asked only while its heading is shown
         ids = self.visible_ids()
         if ids:
             self.model.wants.emit(ids)
@@ -919,6 +998,9 @@ class IconsPanel(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
+        if self._reopen:
+            self._reopen = False
+            self._place_changed(places_mod.DAT)
         self._plan()
 
     # ---- filtering and selection --------------------------------------------
@@ -987,20 +1069,24 @@ class IconsPanel(QWidget):
             text += f"  -  {self.sort_note}"
         self.status.setText(text)
 
-    def file_rows(self):
-        """File's rows for this panel (core/filemenu.py): Save icon as PNG… (Ctrl+S) and
-        Save selected icons as PNG…; greyed until an icon is picked."""
-        if not self.save_png.isEnabled():
-            self.save_png.setToolTip("Pick an icon in the grid first")
-        else:
-            self.save_png.setToolTip("Write the icon picked in the grid to a .png file you choose")
-        return [(self.save_png, "save"), self.save_many]
+    def export_rows(self):
+        """File ▸ Export ▸ while this Icon Editor is shown (a weenie's heading or the tab of its own; step
+        11, piece 2): the small heading "Icon Editor", then The result as a PNG… and The picked icon as a
+        PNG…, each greyed with its reason while there is nothing to save."""
+        has = self.composer.image is not None
+        self.export_result.setEnabled(has)
+        self.export_result.setToolTip(RESULT_TIP if has else NO_RESULT)
+        n = len(self.selected_icons()) if self.library else 0
+        if n == 0 and self.current() is not None:
+            n = 1
+        self.export_picked.setEnabled(n > 0 and self.library is not None)
+        self.export_picked.setToolTip(PICKED_MANY_TIP.format(n=n) if n > 1 else PICKED_TIP if n else NO_PICKED)
+        return (self.export_heading, self.export_result, self.export_picked)
 
     def _selected(self, *_a):
         icon = self.current()
-        for b in (self.copy_hex, self.copy_dec, self.save_png):
+        for b in (self.copy_hex, self.copy_dec):
             b.setEnabled(icon is not None)
-        self.save_many.setEnabled(bool(self.grid.selectionModel().selectedIndexes()))
         if icon is None:
             self.preview.show_pixmap(None)
             self.detail.setText("")
@@ -1100,6 +1186,45 @@ class IconsPanel(QWidget):
             said += f"  -  {len(failed)} failed, first: {failed[0]}"
         self.status.setText(said)
 
+    def _save_picked(self):
+        """File ▸ Export ▸ The picked icon as a PNG…: the icon picked; with several picked, each into a
+        folder (today's two saves in one row; mine)."""
+        if len(self.selected_icons()) > 1:
+            return self._save_selected()
+        return self._save_one()
+
+    def _save_result(self):
+        """File ▸ Export ▸ The result as a PNG…: Layers' result, at the size the game draws it."""
+        image = self.composer.image
+        if image is None:
+            return
+        first, _bad = self.composer.chosen()
+        named = next((first.get(k) for k in ("icon", "underlay", "overlay", "secondary") if first.get(k)), None)
+        suggest = f"0x{named:08X} result.png" if named else "Icon result.png"
+        folder = settings.load_value(K + "export") or ""
+        path, _ = QFileDialog.getSaveFileName(self, "Save the result", os.path.join(folder, suggest),
+                                              "Images (*.png)")
+        if not path:
+            return
+        settings.save_value(K + "export", os.path.dirname(path))
+        self.status.setText(self.write_result(image, path))
+
+    @staticmethod
+    def write_result(image, path):
+        """The result to a .png file, the safe way. What it did, in words."""
+        data = QByteArray()
+        buf = QBuffer(data)
+        buf.open(QIODevice.WriteOnly)
+        made = image.save(buf, "PNG")
+        buf.close()
+        if not made:
+            return f"could not make a PNG of the result for {path}"
+        try:
+            safewrite.write_bytes(path, bytes(data))
+        except OSError as exc:
+            return f"could not write {path} - {exc}"
+        return f"wrote {path}"
+
     def write_icon(self, icon, path):
         """One icon to a file. (True, "") or (False, why).
 
@@ -1175,18 +1300,3 @@ class IconsPanel(QWidget):
     def closeEvent(self, event):
         self._shutdown()
         super().closeEvent(event)
-
-    def compose_from_weenie(self):
-        """The Compose tab, with the open weenie's layers in it: the Weenie
-        panel's "Icon composer" button. Says what it did."""
-        self.side_tabs.setCurrentWidget(self.composer)
-        if self.composer.load_from_weenie():
-            said = "The open weenie's icon layers are in the composer"
-        else:
-            said = self.composer.note.text()
-        self.status.setText(said)
-        return said
-
-
-def build(services):
-    return IconsPanel(services)

@@ -19,9 +19,10 @@ import hashlib
 import json
 import os
 
+from .. import safewrite
+
 VERSION = 1
 TOP = 3                               # colours kept a texture
-CLOSE = 60.0                          # a colour this near (RGB distance) counts as found
 
 
 def uses(resolver, setup_ids, cloths):
@@ -140,10 +141,7 @@ def save(where, ids, data):
         return
     try:
         os.makedirs(os.path.dirname(where), exist_ok=True)
-        tmp = where + ".part"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"ids": list(ids), "data": data}, f)
-        os.replace(tmp, where)
+        safewrite.write_text(where, json.dumps({"ids": list(ids), "data": data}))
     except OSError:
         pass
 

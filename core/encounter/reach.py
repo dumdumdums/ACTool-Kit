@@ -76,12 +76,6 @@ def shape_reach(kind, z, radius, height=0.0, body=PLAYER):
     return best
 
 
-def touch_reach(t, body=PLAYER):
-    """A `core.dat.touchshapes.Touch`'s reach (its largest shape), or None."""
-    z = t.low if t.kind == CYLINDER else t.centre_z
-    return shape_reach(t.kind, z, t.radius, t.height, body)
-
-
 def spot_reach(kind, z, radius, height=0.0, off_middle=0.0, body=PLAYER):
     """The reach about the spot's own middle, every way it may face: the shape's reach less
     how far the shape stands off the middle; None when it reaches nobody standing."""

@@ -95,6 +95,7 @@ from array import array
 from core import placeland
 from core import placephysics as PP
 from core.dat import cells as C
+from core.dat import datmath
 
 M32 = 0xFFFFFFFF
 UNIT = 2.3283064e-10                 # the double ACE multiplies a uint32 hash by
@@ -405,7 +406,7 @@ def picture(land):
                     fo, fr = frames[k]
                     off = C.rotate(t.rotation, fo)
                     po = (t.origin[0] + off[0], t.origin[1] + off[1], t.origin[2] + off[2])
-                    pr = _multiply(t.rotation, fr)
+                    pr = datmath.multiply(t.rotation, fr)
                 else:
                     continue
                 zs = sh.scales[k][2] * s if sh.scales and len(sh.scales) > k else s
@@ -417,13 +418,3 @@ def picture(land):
             c = C.rotate(t.rotation, (x * s, y * s, z * s))
             out.append((t.origin[0] + c[0], t.origin[1] + c[1], r * s))
     return out
-
-
-def _multiply(a, b):
-    """Quaternion.Multiply(a, b), (w, x, y, z)."""
-    aw, ax, ay, az = a
-    bw, bx, by, bz = b
-    return (aw * bw - ax * bx - ay * by - az * bz,
-            aw * bx + ax * bw + ay * bz - az * by,
-            aw * by - ax * bz + ay * bw + az * bx,
-            aw * bz + ax * by - ay * bx + az * bw)

@@ -9,5 +9,5 @@ PANEL = PanelSpec(
     order=5,
     entry="panels.projects.view:build",
     requires=("projects", "handoff"),
-    uses=("baseace", "filemenu", "github", "places"),
+    uses=("baseace", "filemenu", "places", "unsaved"),
 )

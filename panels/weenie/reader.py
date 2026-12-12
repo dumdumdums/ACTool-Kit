@@ -48,6 +48,7 @@ import threading
 from PySide6.QtCore import QThread, Signal
 
 from core import emotefiles
+from core import gcwindow
 from core.weenie.sqlread import SqlParseError, parse, read_text
 
 READ_ERRORS = (SqlParseError, OSError, UnicodeDecodeError)
@@ -121,6 +122,7 @@ class ReadJob(QThread):
 
     def __init__(self, req):
         super().__init__()
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         ReadJob.numbers += 1
         self.number = ReadJob.numbers
         self.req = req

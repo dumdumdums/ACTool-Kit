@@ -54,6 +54,7 @@ from core.dat import (clothing, dress, effectlib, meshes, modellib, modelnames, 
 from core.dat.container import DatError
 from core.dat.scenes import Builder
 from core.weenie import appearance
+from .common import DONOR
 
 
 
@@ -78,11 +79,12 @@ class Worker(QObject, Builder):
     facts_ready = Signal(object)      # {"uses": ..., "colours": ... or None}: Worker.facts
     facts_progress = Signal(int, int)  # textures read for their colours, of how many
     mod_read = Signal(object)         # what the clothing mod's JSON does: Worker.mod_summary
-    template_saved = Signal(object)   # {"path", "cid", "name"} or {"problem"}: Worker.save_template
+    template_saved = Signal(object)   # {"path", "cid", "name"}, {"problem"} or {"left", "req"}: Worker.save_template
     look_ready = Signal(object)       # a creature's ClothingBase as the workshop holds one: Worker.look
     animation_ready = Signal(object)  # a Setup's default animation as moves: Worker.animation
     effect_ready = Signal(object)     # an effect picked in the effect libraries: Worker.effect
     failed = Signal(str)
+    donor_failed = Signal(int, str)   # a donor asked for (its number) that cannot be drawn, and why
 
     def __init__(self):
         QObject.__init__(self)
@@ -121,6 +123,7 @@ class Worker(QObject, Builder):
         self._uses = self._colours = self._all_sets = None
         self.indexed.emit({"bodies": [(b.name, b.setup) for b in self.bodies],
                            "clothing": {cid: sorted(c.effects) for cid, c in self.cloths.items()},
+                           "dat_clothing": sorted(self.dat_cloths),
                            "mod": self.mod_summary(),
                            "setups": setups, "gfx": gfx, "textures": textures,
                            "animated": index.get("animated", []),
@@ -147,9 +150,9 @@ class Worker(QObject, Builder):
         self._uses = None             # who wears a texture changes with the mod
 
     @Slot(str)
-    def set_staging(self, folder):
-        """Read templates from this staging folder ("" for none) from now on."""
-        self.staging = folder or ""
+    def set_templates_folder(self, folder):
+        """Read templates from this folder, the mod's json folder ("" for none), from now on."""
+        self.templates_folder = folder or ""
         if self.lib is None:
             return                    # read when the dat is opened
         self._read_mod()
@@ -165,11 +168,13 @@ class Worker(QObject, Builder):
     @Slot(object)
     def save_template(self, req):
         """Make what the panel shows a ClothingBase of its own and save it, with
-        its note, into the staging folder (core.dat.tailor): req is {"folder",
-        "cid", "name", "models", "textures", "own_parts", "opened"} with "wear" (the
+        its note, into the mod's json folder (core.dat.tailor.save_live): req is {"mod",
+        "cid", "name", "models", "textures", "own_parts", "opened", "one_body", "left_ok"} with "wear" (the
         wear request) for an item on a body, or "creature" (the colours
         request, with "base" the palette shown) for a Setup. Says what it did
-        with `template_saved`, then reads the folder again."""
+        with `template_saved`, then reads the folder again. Swaps that leave bodies out (`every_body`)
+        write nothing: `template_saved` hands back {"left", "req"}, and the panel sends req again with
+        "left_ok" the list he saw."""
         try:
             cid = req["cid"]
             why = tailor.check_id(cid, self.dat_cloths)
@@ -183,10 +188,29 @@ class Worker(QObject, Builder):
                 if c is None:
                     raise tailor.TailorError("there is no item shown to save")
                 body = self.bodies[min(w.get("body", 0), len(self.bodies) - 1)]
+                own_parts = req.get("own_parts") or ()
+                on = req.get("swaps_on")
+                if on is not None and self.bodies[min(on, len(self.bodies) - 1)].setup != body.setup:
+                    # the swaps were made on another body than the one shown: the rule is from that body,
+                    # as the view draws every other body (Builder.carried)
+                    body = self.bodies[min(on, len(self.bodies) - 1)]
+                    made_on = self.resolver.setup(body.setup)
+                    own_parts = list(made_on.parts) if made_on is not None else []
+                one = bool(req.get("one_body"))
+                # swaps on every body unless "This body only": the bodies a texture swap
+                # cannot reach are asked about before anything is written, then saved as he said; with
+                # what each wears there instead and the swaps that would put the new texture there too
+                _effects, left = tailor.every_body(c, body.setup, models, textures, own_parts,
+                                                   self.model_textures, one)
+                if left and left != req.get("left_ok"):
+                    self.template_saved.emit({"left": left, "req": req, "facts": tailor.fill_ins(
+                        c, body.setup, textures, left, self.model_surfaces, own_parts)})
+                    return
                 new = tailor.made(c, cid, body.setup, w.get("template"), w.get("pieces"),
-                                  w.get("extra") or (), models, textures, req.get("own_parts") or ())
+                                  w.get("extra") or (), models, textures, own_parts,
+                                  one, self.model_textures)
                 note = tailor.Note(req["name"], "wearable", cid, dress.option_for(new, w.get("template")),
-                                   w.get("shade"), source=c.clothing_id)
+                                   w.get("shade"), source=c.clothing_id, one_body=one)
                 note = tailor.carried(opened, note, ranged=tailor.has_ranges(new))
             else:
                 col = req["creature"]
@@ -198,15 +222,18 @@ class Worker(QObject, Builder):
                 note = tailor.Note(req["name"], "creature", cid, template, col.get("shade", 0.0),
                                    setup=col["creature"], base=col.get("base") or 0)
                 note = tailor.carried(opened, note, col.get("base_by_hand", False), tailor.has_ranges(new))
-            path = tailor.save(req["folder"], new, note)
+            was = tailor.file_bytes(os.path.join(modjson.json_dir(req["mod"]), modjson.file_name(cid)))
+            path = tailor.save_live(req["mod"], new, note)
         except (tailor.TailorError, modjson.ModJsonError, OSError) as exc:
             self.template_saved.emit({"problem": str(exc)})
             return
-        self.staging = req["folder"]
+        self.templates_folder = modjson.json_dir(req["mod"])
         self._read_mod()
         self.mod_read.emit(dict(self.mod_summary(),
                                 clothing={cid: sorted(c.effects) for cid, c in self.cloths.items()}))
-        self.template_saved.emit({"path": path, "cid": cid, "name": req["name"]})
+        # the file's bytes before and after, for the weenie's Undo to put the old file back
+        self.template_saved.emit({"path": path, "cid": cid, "name": req["name"],
+                                  "before": was, "after": tailor.file_bytes(path)})
 
     def mod_summary(self):
         """{"folder", "said", "problems": [(file, what is wrong, what the server
@@ -252,7 +279,9 @@ class Worker(QObject, Builder):
         if req["number"] < self.newest.get(req.get("view"), 0) or self.resolver is None:
             return
         got = self.build(req)
-        if isinstance(got, str):
+        if isinstance(got, str) and req.get("view") == DONOR:
+            self.donor_failed.emit(req["number"], got)
+        elif isinstance(got, str):
             self.failed.emit(got)
         else:
             self.scene_ready.emit(got)

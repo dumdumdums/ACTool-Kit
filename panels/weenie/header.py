@@ -1,5 +1,5 @@
 """The identity over the tabs: the WCID, Name, class name and type boxes, the
-header line, and the list row of the file open.
+header line, and the Project menu's project.
 
 A part of `WeeniePanel` (its methods, unchanged), split out of `view.py` with no
 change in behaviour (`view.py`'s docstring says how the panel works).
@@ -146,8 +146,12 @@ class Header:
             return True
         self._typed = False
         ok = True
-        for apply in (self.apply_wcid, self.apply_name, self.apply_class_name):
-            ok = apply() is not False and ok
+        self._committing = True
+        try:
+            for apply in (self.apply_wcid, self.apply_name, self.apply_class_name):
+                ok = apply() is not False and ok
+        finally:
+            self._committing = False
         if ok and not self.dirty:
             self.save.setEnabled(False)       # typed, then put back as it was: nothing to save
         return ok
@@ -155,8 +159,7 @@ class Header:
     def apply_wcid(self):
         """Renumber the weenie, re-keying every child row and the class name - in
         memory only. Nothing is written and the file list keeps saying what the
-        file on disk holds: Save then asks whether this is a new weenie beside the
-        file or the file renumbered (`save_current`)."""
+        file on disk holds: Save then renames the file for the new number (`save_current`)."""
         if self.weenie is None or self._loading:
             return False
         n = _as_number(self.e_wcid.text())
@@ -166,6 +169,9 @@ class Header:
             return False
         if n == self.weenie.class_id:
             return True
+        renumber = getattr(self, "npc_renumber", None)
+        if renumber is not None and getattr(self, "npc", None) is not None and self.path:
+            return renumber(n, getattr(self, "_committing", False))     # a saved NPC: Rename… (npcheads.py)
         old = self.weenie.retarget(n)
         notes = [f"WCID {old} → {n}"]
         moved = retarget_class_name(self.weenie.class_name, n)
@@ -180,8 +186,8 @@ class Header:
         # The DELETE at the top of the file follows the new id, so loading this file
         # no longer clears the old weenie. Said once, here, rather than discovered.
         if n != self._saved_wcid:
-            notes.append(f"not saved: File \u25b8 Save weenie asks whether this is a new weenie {n} beside "
-                         f"the file, or the file renumbered")
+            notes.append(f"not saved: File \u25b8 Save weenie renames the file for {n} ({self._saved_wcid} no longer "
+                         f"exists); Save weenie as… makes a new weenie and keeps the old one")
         self._fill_tabs()
         self._sync_header()
         self._touch()
@@ -193,7 +199,12 @@ class Header:
         if self.weenie is None or self._loading:
             return False
         text = trim_name(self.e_name.text())          # typed or pasted: no padding
-        if text != self.e_name.text():
+        # applied through `commit_header` (a save, Undo, or the window's line of unsaved
+        # work, which asks every second while he is still typing): the weenie takes the
+        # trimmed name and the box keeps what he typed, so a space before the next word
+        # stays; the box is
+        # trimmed when it is left or Return is pressed (editingFinished)
+        if text != self.e_name.text() and not getattr(self, "_committing", False):
             self.e_name.setText(text)
         if text == (self.weenie.name or ""):
             return True
@@ -279,14 +290,6 @@ class Header:
             f"Type → {enum_get_name('WeenieType', data) or data} - not saved")
         return True
 
-    def _update_file_row(self):
-        """The list's row for the open file says what the file now holds: done
-        when it is written, never for an unsaved edit (a WCID typed and thrown
-        away left the list showing a number no file had)."""
-        if not (self.weenie and self.path):
-            return
-        self._put_row(self.path, self.weenie.class_id, self.weenie.name or "")
-
     def _key(self, path):
         """One file's key however its path is spelled - case and separators on
         Windows (a save dialog gives forward slashes, a folder walk backslashes),
@@ -296,51 +299,53 @@ class Header:
             k = self._norms[path] = norm(path)
         return k
 
-    def _put_row(self, path, wcid, name, drop=()):
-        """List `path` once, as (path, wcid, name), in place of any row for the
-        same file under any spelling, and of the rows for the files in `drop` (a
-        file renumbered away); the list is refilled keeping the open weenie picked."""
-        gone = {self._key(p) for p in (path, *drop) if p}
-        self._rows = [r for r in self._rows if self._key(r[0]) not in gone]
-        if path:
-            self._rows.append((path, wcid, name))
-        self._rows.sort(key=lambda r: (r[1], r[2]))
-        keep = self.files.blockSignals(True)
-        try:
-            self._apply_filter(self.filter.text())
-        finally:
-            self.files.blockSignals(keep)
-        # the line over the list follows: a weenie made into an empty list left
-        # "Nothing listed yet: …" over its one row
-        self._say_listed()
+    def _current_project(self):
+        """The Project menu's project, or None (also with no Project service)."""
+        getter = getattr(self.projects, "current_project", None)
+        return getter() if getter is not None else None
 
     def name_library(self):
         """Every weenie name the program knows, built once and kept.
 
-        ACE's own data, the open folder, and any folder the user has added. The
-        open folder is passed as a callable rather than copied in, so renaming a
-        weenie shows up here without anything having to be told.
+        The current project's weenies first (`_project_names`), then any folder the
+        user has added, then ACE's own data.
         """
         lib = getattr(self, "_namelib", None)
         if lib is None:
             lib = NameLibrary(
                 self.lookups,
                 path=os.path.join(settings.cache_dir("names"), "library.json"),
-                folder_names=self.names_by_wcid,
-                cache_root=settings.cache_dir("folder-index"))
+                folder_names=self._project_names,
+                cache_root=settings.cache_dir("folder-index"),
+                folder_label=self._project_label)
             self._namelib = lib
         return lib
 
-    def names_by_wcid(self):
-        """{wcid: name} for the folder that is open, for showing what a row spawns
-        (the Generator tab's Name column). Kept against the rows' version, which
-        every change moves on - a rename leaves their count the same."""
-        cached = getattr(self, "_names_cache", None)
-        stamp = self._rows_ver
-        if cached is None or cached[0] != stamp:
-            cached = (stamp, {r[1]: r[2] for r in self._rows if r[2]})
-            self._names_cache = cached
-        return cached[1]
+    def _project_names(self):
+        """{WCID: name} of the current project's weenies, from what the Project service
+        has already read (`Projects.survey`: its scans, kept up to date by every save's
+        `wrote`), never the folder read again. Made once a survey and project, so a
+        name looked up per cell costs a dictionary lookup. Its reference files name
+        too, its own weenies win over them; and they win over Base ACE's name for the
+        same WCID, as the open folder always did (`NameLibrary`)."""
+        project = self._current_project()
+        survey = getattr(self.projects, "survey", None) if project is not None else None
+        if survey is None or not hasattr(survey, "by_project"):
+            return {}
+        kept = getattr(self, "_project_names_kept", None)
+        if kept is not None and kept[0] is survey and kept[1] == project.name:
+            return kept[2]
+        names = {}
+        for item in list(survey.refs.get(project.name, ())) + list(survey.by_project.get(project.name, ())):
+            if item.found.name:
+                names[item.found.wcid] = item.found.name
+        self._project_names_kept = (survey, project.name, names)
+        return names
+
+    def _project_label(self):
+        """Where a name from `_project_names` came from, as the Weenie library says it."""
+        project = self._current_project()
+        return f"project {project.name}" if project is not None else "open folder"
 
     # ---- model access --------------------------------------------------------
     def rows_for(self, table):

@@ -85,7 +85,7 @@ class Worker(QObject):
             self.plating_facts(cat)
             kept_key = npcpics.key_of(req["dat"])
             kept = npcpics.load(req.get("cache"), req["dat"], kept_key)   # the finished pictures kept
-            self.read.emit(dict(out, kept=kept, kept_key=kept_key, catalogue=cat, names=names, cloths=self.cloth_facts(cat),
+            self.read.emit(dict(out, kept=kept, kept_key=kept_key, catalogue=cat, names=names, cloths=self.cloth_facts(cat), cloth_shades=self.cloth_shades(),
                                 palettes=palettelist.palette_ids(b.lib.dat),
                                 textures=sorted(f for f in b.lib.dat.files if f >> 24 == 0x05)))
         except (CharGenError, DatError, OSError) as err:
@@ -108,6 +108,15 @@ class Worker(QObject):
         for sex in (race or {}).get("sexes", {}).values():
             setup = res.setup(sex["setup"])
             sex["plating"] = npcplating.plating_of(list(setup.parts), textures_of) if setup is not None else []
+
+    def cloth_shades(self):
+        """{ClothingBase id: {PaletteTemplate: (whether a Shade changes anything on it, whether it
+        has a colour range)}} for every ClothingBase the dat has, by the rule the Appearance
+        editor's Shade slider uses (core.dat.dress.option_moves)."""
+        from core.dat import dress
+        pset = self.builder.palette_set
+        return {cid: {o: dress.option_moves(pset, c, o) for o in c.subpalettes}
+                for cid, c in self.builder.cloths.items()}
 
     def cloth_facts(self, cat):
         """{ClothingBase id: (its PaletteTemplates, {body Setup: [the parts it puts on]})}

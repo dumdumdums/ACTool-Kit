@@ -19,20 +19,28 @@ the human's seventeen invisible attachments do not bury it.
 (the panel's `icon_of`); a part shows a blank until it arrives, and `refresh`
 puts it in. Nothing is drawn here.
 
+**Fitted** (`fit=True`, the Appearance editor's tab): the body sits in a room of its own and its tiles are sized so every
+row and column it shows is in view, growing and shrinking with the room in both directions, "Show
+unused slots" counted in (`fit`, on every resize and fill). Never under LEAST_TILE (24 pixels): with
+less room it scrolls; never over MOST_TILE. A picture is drawn at most as large as its thumbnail. The
+whole panel's diagrams are not fitted: 48-pixel pictures, as before.
+
 **In core**, though only the Appearance editor's parts pane uses it now (it began in
 panels/models): the NPC Builder's Plating step used it for a while, and picks its parts
 from a list as the Gear Knight Creator does. `icon_of` is given whatever
 the panel's "gfx" stands for.
 """
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (QCheckBox, QGridLayout, QListWidget,
-                               QListWidgetItem, QSizePolicy, QToolButton,
+from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QListWidget,
+                               QListWidgetItem, QScrollArea, QSizePolicy, QToolButton,
                                QVBoxLayout, QWidget)
 
 from core.dat import slots
 
 PICTURE = 48
+LEAST_TILE = 24                       # fitted, a tile is never smaller: the body scrolls instead
+MOST_TILE = 128                       # nor larger
 SWAPPED = "QToolButton { border: 2px solid #d08020; }"   # a part swapped on the base
 
 
@@ -50,8 +58,10 @@ def picture_button(name):
 class PartMap(QWidget):
     picked = Signal(int)
 
-    def __init__(self, icon_of=None, parent=None):
+    def __init__(self, icon_of=None, parent=None, fit=False):
         super().__init__(parent)
+        self.area = None              # fitted: the scroll area the body sits in
+        self.tile = PICTURE + 6       # a tile's size now, its picture 6 pixels less
         self.icon_of = icon_of or (lambda _gfx: QIcon())
         self.texts = {}               # part index -> its full description
         self.entries = []             # (index, holds, swapped, gfx, empty)
@@ -81,7 +91,21 @@ class PartMap(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.addWidget(self.unused)
-        v.addWidget(self.grid, 1, Qt.AlignCenter)
+        if fit:                           # the whole body in view at any size: its tiles fitted to the room
+            self.area = QScrollArea()
+            self.area.setFrameShape(QFrame.NoFrame)
+            self.area.setWidgetResizable(True)
+            self.area.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+            holder = QWidget()
+            hl = QVBoxLayout(holder)
+            hl.setContentsMargins(0, 0, 0, 0)
+            hl.addWidget(self.grid, 1, Qt.AlignCenter)
+            self.area.setWidget(holder)
+            self.area.installEventFilter(self)
+            self.area.hide()
+            v.addWidget(self.area, 1)
+        else:
+            v.addWidget(self.grid, 1, Qt.AlignCenter)
         v.addWidget(self.others, 1)       # every part of a Setup that is no body
         v.addStretch(0)                   # with neither shown, the tick box stays at the top, not mid-pane
         self._quiet = False
@@ -113,6 +137,8 @@ class PartMap(QWidget):
             b.deleteLater()
         self.extras = {}
         self.grid.setVisible(self.body is not None)
+        if self.area is not None:
+            self.area.setVisible(self.body is not None)
         for b in self.buttons.values():
             b.setVisible(False)
         show_unused = self.unused.isChecked()
@@ -131,6 +157,8 @@ class PartMap(QWidget):
                 self._dress(self.buttons[self.body[index]], index, text, gfx, swapped, shown)
             elif index in cells:
                 b = picture_button(slots.slot_name(index, self.body))
+                if self.area is not None:
+                    self._size(b)
                 b.clicked.connect(lambda _c=False, i=index: self._click_part(i))
                 row, col = cells[index]
                 self.layout_.addWidget(b, row + slots.AROUND, col + slots.AROUND, Qt.AlignCenter)
@@ -143,6 +171,48 @@ class PartMap(QWidget):
         self.others.setVisible(self.others.count() > 0)
         self._quiet = False
         self.select(self.current)
+        self.fit()
+
+    # ---- fitted: the whole body in view ------------------------------------------------------
+    def eventFilter(self, obj, event):
+        if obj is self.area and event.type() in (QEvent.Resize, QEvent.Show):
+            self.fit()
+        return False
+
+    def extent(self):
+        """The rows and columns the body's shown tiles take: what must be in view."""
+        g, rows, cols = self.layout_, set(), set()
+        for i in range(g.count()):
+            w = g.itemAt(i).widget()
+            if w is not None and not w.isHidden():
+                r, c, _rs, _cs = g.getItemPosition(i)
+                rows.add(r)
+                cols.add(c)
+        return len(rows), len(cols)
+
+    def fit(self):
+        """Fitted (`fit`): each tile as large as lets every shown row and column of the body into
+        the room it has, growing and shrinking with it, "Show unused slots" counted in; never
+        under LEAST_TILE (the room then scrolls) nor over MOST_TILE. The size it took."""
+        if self.area is None or self.body is None:
+            return self.tile
+        rows, cols = self.extent()
+        if not rows:
+            return self.tile
+        sp = self.layout_.spacing()
+        room_w, room_h = self.area.width(), self.area.height()
+        tile = min((room_w - (cols - 1) * sp) // cols, (room_h - (rows - 1) * sp) // rows)
+        tile = max(LEAST_TILE, min(MOST_TILE, tile))
+        if tile != self.tile:
+            self.tile = tile
+            for b in list(self.buttons.values()) + list(self.extras.values()):
+                self._size(b)
+            self.layout_.activate()   # the grid's least size now, so the room's scroll bars follow at once
+        return tile
+
+    def _size(self, b):
+        b.setFixedSize(self.tile, self.tile)
+        b.setIconSize(QSize(self.tile - 6, self.tile - 6))
 
     def _dress(self, b, index, text, gfx, swapped, shown):
         """Show a part on its button. Only a button in the grid is shown:

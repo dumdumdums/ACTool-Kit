@@ -10,6 +10,11 @@ whitespace-separated word of the query to appear somewhere. Ranking puts whole-n
 matches first and initials ("dr") last, and ties keep the list's own order, which is
 ascending property id.
 
+A list of properties is the exception: there the matches keep the list's own order,
+property number, whatever matched better (`ordered`; a tester's note 21, of "dea" on
+the Int tab giving 139, 194, 43, 231, 232: "should probably stay numerical"). The
+same rows match; only their order differs.
+
 In `core` rather than `panels/` because every panel that offers a list - properties,
 values, icons, spells - has the same problem.
 """
@@ -106,7 +111,7 @@ class Haystack:
 
     Working the forms out costs about one such keystroke (201 ms for those 50,334),
     so whoever holds a Haystack builds it when it is first searched, keeps it while
-    its labels stay the same, and throws it away - or extends it - when they change.
+    its labels stay the same, and throws it away when they change.
 
     The forms are the same ones `score` works out, so the ranking is identical;
     they are just not recomputed. A test checks that against the whole list rather
@@ -119,12 +124,6 @@ class Haystack:
 
     def __len__(self):
         return len(self.labels)
-
-    def extend(self, labels):
-        """Add labels to the end, as if they had been there from the start."""
-        labels = list(labels)
-        self.labels.extend(labels)
-        self._rows.extend(_forms(label) for label in labels)
 
     def score_at(self, index, q, parts):
         """`score` for one row, from the forms worked out in __init__."""
@@ -143,8 +142,9 @@ class Haystack:
             return 4
         return None
 
-    def search(self, query, limit=None):
-        """[(index, label)] matching, best first; ties keep the list's own order."""
+    def search(self, query, limit=None, ordered=False):
+        """[(index, label)] matching, best first and ties in the list's own order - or,
+        `ordered`, every match in the list's own order."""
         q = norm(query)
         parts = [p for p in (norm(p) for p in str(query).split()) if p]
         hits = []
@@ -152,19 +152,16 @@ class Haystack:
             s = self.score_at(i, q, parts)
             if s is not None:
                 hits.append((s, i))
-        hits.sort(key=lambda h: (h[0], h[1]))
+        hits.sort(key=(lambda h: h[1]) if ordered else (lambda h: (h[0], h[1])))
         if limit:
             hits = hits[:limit]
         return [(i, self.labels[i]) for _s, i in hits]
 
-    def matching(self, query, start=0):
-        """The set of indexes that match - for showing and hiding rows in place.
-
-        `start` skips the rows before it, for rows just added with `extend`.
-        """
+    def matching(self, query):
+        """The set of indexes that match - for showing and hiding rows in place."""
         q = norm(query)
         parts = [p for p in (norm(p) for p in str(query).split()) if p]
-        return {i for i in range(start, len(self._rows))
+        return {i for i in range(len(self._rows))
                 if self.score_at(i, q, parts) is not None}
 
 
@@ -215,9 +212,10 @@ class SearchCompleter(QCompleter):
     the first, which builds it, about what one keystroke used to.
     """
 
-    def __init__(self, labels=(), parent=None, limit=LIMIT):
+    def __init__(self, labels=(), parent=None, limit=LIMIT, ordered=False):
         self._labels = list(labels)
         self._limit = limit
+        self._ordered = ordered
         self._hay = None
         self._model = QStringListModel(self._labels[:limit])
         super().__init__(self._model, parent)
@@ -240,7 +238,7 @@ class SearchCompleter(QCompleter):
             if self._hay is None:
                 self._hay = Haystack(self._labels)
             self._model.setStringList(
-                [lab for _i, lab in self._hay.search(text, self._limit)])
+                [lab for _i, lab in self._hay.search(text, self._limit, self._ordered)])
         return [""]
 
 
@@ -254,15 +252,17 @@ class _SelectAllOnFocus(QObject):
         return False
 
 
-def attach_search(combo, placeholder="Type to search"):
+def attach_search(combo, placeholder="Type to search", ordered=False):
     """Make an editable combo box searchable. Returns its completer.
 
-    Reads the combo's current items, so call it after they are added.
+    Reads the combo's current items, so call it after they are added. `ordered`: the
+    matches stay in the combo's own order (a list of properties, by number) instead
+    of best first.
     """
     combo.setEditable(True)
     combo.setInsertPolicy(QComboBox.NoInsert)
     labels = [combo.itemText(i) for i in range(combo.count())]
-    comp = SearchCompleter(labels, combo)
+    comp = SearchCompleter(labels, combo, ordered=ordered)
     combo.setCompleter(comp)
     line = combo.lineEdit()
     if line is not None:

@@ -1,7 +1,7 @@
-"""Generated from ACE's C# source by tools/gen_sqlmaps.py. Do not edit."""
+"""Generated from ACE's C# source by tools/gen sqlmaps.py. Do not edit."""
 
-# source : /tmp/claude-0/-home-claude/10e21ac2-dac0-500a-a7ef-9ad83ff82edf/scratchpad/acesrc/Source
-# written: 2026-10-30 02:46:47Z
+# source : /home/claude/ACEmulator/ACE @ aadedb3/Source
+# written: 2026-12-02 06:09:38Z
 
 # SQLWriter.GetValueEnumName - tried FIRST. 'tostring' decomposes flags.
 PRIMARY = {
@@ -121,8 +121,8 @@ FALLBACK = {
     ('PropertyInt', 'Gender'): ('Gender', 'getname'),
     ('PropertyInt', 'GeneratorDestructionType'): ('GeneratorDestruct', 'getname'),
     ('PropertyInt', 'GeneratorEndDestructionType'): ('GeneratorDestruct', 'getname'),
-    ('PropertyInt', 'GeneratorEndTime'): ('ArmorType', 'getname'),
-    ('PropertyInt', 'GeneratorStartTime'): ('ArmorType', 'getname'),
+    ('PropertyInt', 'GeneratorEndTime'): (None, 'unixtime'),
+    ('PropertyInt', 'GeneratorStartTime'): (None, 'unixtime'),
     ('PropertyInt', 'GeneratorTimeType'): ('GeneratorTimeType', 'getname'),
     ('PropertyInt', 'GeneratorType'): ('GeneratorType', 'getname'),
     ('PropertyInt', 'Hatred1Bits'): ('FactionBits', 'getname'),

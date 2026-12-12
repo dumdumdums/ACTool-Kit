@@ -36,7 +36,7 @@ Decisions:
     never takes a recolour for typing. The colouring of text as it is typed or set
     sends nothing beyond the change itself.
   - Two colour sets, light and night, picked with `theme.is_dark` and chosen against
-    each theme's base colour (night's is #15181d). Comments use `theme.DIM`'s kind of
+    each theme's base colour (night's is #0f0a18). Comments use `theme.DIM`'s kind of
     grey. A theme switched while a window is open reaches the highlighter as a
     palette-change event on its edit (Qt sends one to every widget when the
     application's palette is set, at once to a box on screen and at the next turn of

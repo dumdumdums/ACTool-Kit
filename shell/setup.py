@@ -2,12 +2,11 @@
 clothing mod are, in one small window (`core/places.py`, "The first-run prompt").
 
 Three rows, each a folder with Browse and what was found by itself already filled in,
-a short grey line under each saying what the folder is (`NOTES`), and one tick for the
-template staging folder. "Skip for now" is always there. It only gathers what he chose: `Places.apply_setup` sets it, and nothing here touches the disk.
+and a short grey line under each saying what the folder is (`NOTES`). "Skip for now" is always there. It only gathers what he chose: `Places.apply_setup` sets it, and nothing here touches the disk.
 Part of the shell, so no panel's code is imported for it.
 """
 from PySide6.QtCore import QStandardPaths
-from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QGridLayout, QLabel,
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QGridLayout, QLabel,
                                QLineEdit, QPushButton, QVBoxLayout)
 
 from core import theme
@@ -30,7 +29,7 @@ ROWS = (("dats", "Client dat folder",
          "setting), for example C:\\ACE\\Server\\Content. Projects are made inside it. "
          "In game, /fetchstring content_folder shows it."),
         ("mod", "Clothing mod folder (optional)",
-         "The CustomClothingBase mod's folder. Only read; leave it empty if you do not use the mod."))
+         "The CustomClothingBase mod's folder: read, and a look you save is written into it. Leave it empty if you do not use the mod."))
 
 
 class SetupDialog(QDialog):
@@ -67,18 +66,19 @@ class SetupDialog(QDialog):
             self.edits[key] = edit
             self.notes[key] = note
         lay.addLayout(grid)
-        self.staging = suggested.get("staging", "")
-        self.keep = QCheckBox("Keep templates in " + _documents_name(self.staging))
-        self.keep.setToolTip("Templates you save wait in this folder until you put them on the "
-                             f"server. Made now, on OK: {self.staging}")
-        self.keep.setChecked(True)
-        lay.addWidget(self.keep)
         box = QDialogButtonBox()
         self.ok = box.addButton(QDialogButtonBox.Ok)
         self.skip = box.addButton("Skip for now", QDialogButtonBox.RejectRole)
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
         lay.addWidget(box)
+
+    def showEvent(self, event):
+        """It comes to the front and takes focus when it opens: at the
+        first start it had opened behind the main window."""
+        super().showEvent(event)
+        self.raise_()
+        self.activateWindow()
 
     def _browse(self, key, title):
         # opens where the box points, else in the user's Documents (not the toolkit's folder)
@@ -91,11 +91,5 @@ class SetupDialog(QDialog):
     def values(self):
         """What he chose: the keyword arguments of `Places.apply_setup`."""
         out = {k: e.text().strip() for k, e in self.edits.items()}
-        out["staging"] = self.staging if self.keep.isChecked() else ""
         return out
 
-
-def _documents_name(path):
-    """"Documents\\ACToolkit\\staging" from the whole path, for the tick's words."""
-    parts = [p for p in path.replace("\\", "/").split("/") if p]
-    return "\\".join(["Documents"] + parts[-2:]) if len(parts) >= 2 else path

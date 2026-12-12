@@ -9,33 +9,29 @@ import os
 
 from core import emotefiles, projectfolders, templateproject
 from core.pathsay import said as path_said
-from core.projects import check_wcid, shown as kind_shown, unread_folders
-from core.weenie.identity import filename_for, split_class_name, suggest_class_name
+from core.projects import check_wcid, norm, unread_folders
+from core.weenie.identity import filename_for, split_class_name, suggest_class_name, wcid_in_filename
 from core.weenie.drafts import stamp
 
+from . import holding
 from .common import STRING_TABLE, TEMPLATE_TYPE
 
 
 class Saving:
-    def _lent_index(self):
-        """(folders, rows) this list holds whole, for the registry (`Projects.lend_index`):
-        nothing while it is still reading, so a half-read folder is not taken as read."""
-        return ((), ()) if getattr(self, "_indexing", True) else (self.folders, self._rows)
-
-    def wcid_gate(self, target, weenie=None):
-        """Ask the registry and the open list about writing a weenie's WCID (the
+    def wcid_gate(self, target, weenie=None, leaving=""):
+        """Ask the registry about writing a weenie's WCID (the
         open one's, or `weenie`'s) to `target`; True to go ahead. Every real problem
         is put in one question (`self.confirm`: save anyway, or go back) - never a
         refusal, and nothing is changed. A deliberate stock replacement is only
         said, in the status line once the file is written, and so is a clean
         answer given with the folders no scan has read. With no registry there is
-        nothing to ask."""
+        nothing to ask. `leaving` is the file a rename moves it out of (`check_wcid`)."""
         self._gate_notes = []
         if self.projects is None:
             return True
         w = weenie if weenie is not None else self.weenie
-        found = check_wcid(self.projects, w.class_id, w.name or "", target, self._rows, self.folders,
-                           class_name=w.class_name or "")
+        found = check_wcid(self.projects, w.class_id, w.name or "", target, (), (),
+                           class_name=w.class_name or "", leaving=leaving)
         asked, self._pre_gate = self._pre_gate, None
         if found.problems and asked == (self._key(os.path.dirname(target)), w.class_id, tuple(found.problems)):
             pass                          # asked before the file chooser, and the answer was to go on
@@ -59,7 +55,7 @@ class Saving:
             return True
         w = weenie
         wcid = new_id or w.class_id
-        found = check_wcid(self.projects, wcid, w.name or "", start, self._rows, self.folders,
+        found = check_wcid(self.projects, wcid, w.name or "", start, (), (),
                            class_name=w.class_name or "")
         if not found.problems:
             return True
@@ -74,10 +70,17 @@ class Saving:
         notes, self._gate_notes = self._gate_notes, []
         return "".join(f"  - {n}" for n in notes)
 
+    def save_row(self):
+        """What the Save row (File ▸ Save, Ctrl+S) does: Save. A weenie's tab with the Icon Editor shown
+        puts the icon on first (`iconheads.py`)."""
+        return self.save_current()
+
     def save_current(self):
-        """Save the open weenie into its own file. A WCID changed since the file
-        was opened or last saved is never written over the file under the old
-        number by itself: Save asks first (`_save_renumbered`)."""
+        """Save the open weenie into its own file. The file follows the weenie:
+        a WCID changed since the file was opened or last saved, or a Name changed while the file
+        had the toolkit's own name for the old one, saves under the new name and the old file
+        goes to the bin (`_save_renamed`); nothing is asked. Save as… is how a second weenie is
+        made beside the first."""
         if not (self.weenie and self.path):
             return False
         if self._reading_refuses():
@@ -89,30 +92,50 @@ class Saving:
             return True                       # typed and put back: the file is left as it is
         if self._sql_blocks():
             return False
-        if self.weenie.class_id != self._saved_wcid:
-            return self._save_renumbered()
+        target = self._renamed_to()
+        if target is not None:
+            return self._save_renamed(target)
         return self._write()
 
-    def _save_renumbered(self):
-        """Save a weenie whose WCID was changed: asked once (`self.ask_renumber`) -
-        a new weenie in a new file beside the old one, which stays as it is (the
-        default), or the old file renumbered: written under its new name and the
-        old file removed. Either way the file is named for the WCID inside it."""
+    def _renamed_to(self):
+        """The file Save moves this weenie's file to, or None when it stays where it is. A changed
+        WCID always moves it: the file is named for the WCID inside it. A changed Name moves any
+        file whose name starts with the weenie's WCID ("00263 Fish.sql", the old unpadded
+        "263 Fish.sql", and one still named for a Name the weenie had before: his "12105008 Yoroi
+        Sleeves.sql" holding Stonemail Sleeves, which a Name typed to make it follow left behind).
+        Only a file that does not start with its WCID is one he named his own way, and keeps its
+        name."""
+        w, was = self.weenie, self.path
+        target = os.path.join(os.path.dirname(was), filename_for(w.class_id, w.name))
+        if w.class_id != self._saved_wcid:
+            return target
+        if (w.name or "") == self._saved_name or self._key(target) == self._key(was):
+            return None
+        if wcid_in_filename(was) == self._saved_wcid:
+            return target
+        return None
+
+    def _save_renamed(self, target):
+        """Save a weenie whose WCID or Name was changed under its new file name: written there,
+        its EmoteScript copy carried with it, and the old file moved to the bin. Never over
+        another file of the new name: a changed WCID is then not saved (two weenies would share
+        the file), a changed Name alone is saved where it is and the line says why."""
         old, new = self._saved_wcid, self.weenie.class_id
+        renumbered = new != old
         was = self.path
-        target = os.path.join(os.path.dirname(was), filename_for(new, self.weenie.name))
-        choice = self.ask_renumber(old, new, os.path.basename(was), os.path.basename(target))
-        if choice not in ("new", "renumber"):
-            self.status.setText("Not saved")
-            return False
         same = self._key(target) == self._key(was)
         if not same and os.path.exists(target):
-            self.status.setText(f"Not saved: {os.path.basename(target)} is already there - "
-                                "File \u25b8 Save weenie as… to choose another name")
+            if renumbered:
+                self.status.setText(f"Not saved: {os.path.basename(target)} is already there - "
+                                    "File \u25b8 Save weenie as… to choose another name")
+                return False
+            done = self._write()
+            if done:
+                self.status.setText(self.status.text() + f": {os.path.basename(target)} is already there")
+            return done
+        if renumbered and not self.wcid_gate(target, leaving=was):
             return False
-        if choice == "new" and not same:
-            return self._save_as(target)
-        if not self.wcid_gate(target):
+        if not same and self._overtaken_refuses(was):
             return False
         # The EmoteScript copy follows the weenie to its new name before it is written
         # there, so one he wrote by hand goes with it (core/emotefiles.py, `carry`).
@@ -130,22 +153,21 @@ class Saving:
                     pass
             return False
         gone = es_gone = ""
+        binned = False
         if not same:
+            holding.moved(self, was, target)       # another holder of the old file follows it
             self._drop_draft(was)
-            try:
-                os.remove(was)
-            except OSError as exc:
-                gone = (f"; {os.path.basename(was)} could not be removed ({exc.strerror or exc}): "
-                        f"both files now hold {new}")
-            else:
+            if self.bin(was) and not os.path.exists(was):
                 self._told(was)
                 es_gone = self._es_left(was)
-        self._put_row(target, new, self.weenie.name or "", drop=(was,) if not gone else ())
-        if gone:
-            self._put_row(was, old, self.weenie.name or "")
+                binned = True
+            else:
+                gone = (f"; the old file {was} could not be moved to the bin and was kept: "
+                        f"both files now hold {new}")
         self._sync_header()
-        self.status.setText(f"Renumbered {old} → {new}: saved as {os.path.basename(target)}"
-                            + (f", {os.path.basename(was)} removed" if not same and not gone else "")
+        self.status.setText((f"Renumbered {old} → {new}: saved as {os.path.basename(target)}" if renumbered
+                             else f"Saved as {os.path.basename(target)}")
+                            + (f", {os.path.basename(was)} moved to the bin" if binned else "")
                             + self._es_said + es_gone + gone + self._gate_text())
         return True
 
@@ -194,6 +216,7 @@ class Saving:
             return (f"Save failed - {os.path.basename(path)} could not be "
                     f"written: {exc.strerror or exc}")
         self._told(path)
+        holding.wrote(self, path)          # the same file open elsewhere follows it, or asks at its Save
         self._es_said = (f"; {os.path.join(emotefiles.FOLDER, os.path.basename(p.path))} could "
                          f"not be written: {p.error}" if p.error else
                          ("; " + p.said()) if p.said() else "")
@@ -206,13 +229,31 @@ class Saving:
         if self.projects is not None and hasattr(self.projects, "wrote"):
             self.projects.wrote(*paths)
 
+    def _overtaken_refuses(self, path):
+        """The file at `path` was saved from another tab, or the whole panel, since it was opened
+        here: one question naming it, and True when he says not to go over it. Asked before a
+        save that renames the file too (`_save_renamed`), which would else move the other's
+        save to the bin unasked."""
+        over = getattr(self, "_overtaken", None)
+        if over and path and over[0] == norm(path):
+            if not self.confirm(holding.OVERTAKEN_TITLE, holding.OVERTAKEN.format(
+                    file=os.path.basename(path), where=over[1])):
+                self.status.setText(f"Not saved: {os.path.basename(path)} was left as it was saved there")
+                return True
+        return False
+
     def _write(self, quiet=False):
-        """Write the open weenie to its file; the list's row follows the file."""
+        """Write the open weenie to its file; the list's row follows the file. A file saved
+        from another tab, or the whole panel, since it was opened here is not gone over
+        without one question naming it (`holding.py`)."""
+        if self._overtaken_refuses(self.path):
+            return False
         why = self._put_file(self.weenie, self.path)
         if why is not None:
             self.status.setText(why)          # the edits stay unsaved, and the draft is kept
             return False
         before = self._saved_name
+        self._overtaken = None
         self._drop_draft(self.path)
         self._source = stamp(self.path)
         self._saved_wcid = self.weenie.class_id
@@ -220,7 +261,6 @@ class Saving:
         self.recover.hide()
         self.dirty = False
         self.save.setEnabled(False)
-        self._update_file_row()
         if not quiet:
             note = (f"  ({self.writer.unrendered} comment(s) kept as-is)"
                     if self.writer.unrendered else "")
@@ -234,18 +274,17 @@ class Saving:
         conventional one for the weenie's name `before` and the Name has changed since."""
         base = os.path.basename(self.path)
         w = self.weenie
-        if (w.name or "") == before or base not in (filename_for(w.class_id, before),
-                                                    filename_for(w.class_id, before, pad=False)):
+        if (w.name or "") == before or wcid_in_filename(base) != w.class_id:
             return ""
         return f"  The file keeps its name: {base} (File \u25b8 Save weenie as… to rename it)"
 
     def suggested_path(self):
         """Where a Save as… should start: this weenie's conventional filename."""
         base = filename_for(self.weenie.class_id, self.weenie.name)
-        where = os.path.dirname(self.path) if self.path else (self.folder or "")
+        where = os.path.dirname(self.path) if self.path else ""
         return os.path.join(where, base)
 
-    def save_as(self, path=None, direct=False):
+    def save_as(self, path=None, direct=False, answer=None):
         """Save a copy in another file, defaulting to "<WCID> <Name>.sql". With a
         current project (the Project menu's) the copy goes into its Weenies folder
         of the kind picked and takes the project's next free WCID for that kind,
@@ -256,7 +295,10 @@ class Saving:
         project the file is written straight into its folder for the kind, named
         "<WCID> <Name>.sql", with no file chooser - asked first only when that file
         is already there - and the status names the whole path. With no current
-        project the chooser is asked as for "Save as…", which is unchanged."""
+        project the chooser is asked as for "Save as…", which is unchanged.
+
+        `answer` is the New weenie window's (piece 4): (kind, write the label, WCID), the
+        Kind question's answer given already, so it is not asked."""
         if self._reading_refuses():
             return False
         if not self.commit_header():
@@ -266,7 +308,7 @@ class Saving:
         made, label, new_id, over, into = [], None, None, False, None
         if path is None:
             start = self.suggested_path()
-            into = self._kind_start(self.weenie, renumber=True)
+            into = self._kind_start(self.weenie, renumber=True, answer=answer)
             if into is False:
                 return False
             if into:
@@ -319,22 +361,21 @@ class Saving:
 
     def _next_for_kind(self, kind):
         """(WCID, words) the current project offers a new weenie of `kind`: its next
-        free number for that kind's band, skipping every WCID in the open list; or
-        (None, why not)."""
+        free number for that kind's band; or (None, why not)."""
         project = self.projects.current_project() if self.projects is not None else None
         if project is None:
             return None, ""
         if not project.ranges:
             return None, f"Project {project.name} has no WCID ranges: the copy keeps this WCID"
-        free = self.projects.next_free(project.name, {r[1] for r in self._rows}, kind)
-        if free is None:
-            return None, f"Project {project.name}'s ranges are full for {kind_shown(kind)}"
-        hint = f"Next free {kind_shown(kind)} WCID in {project.name}"
-        if unread_folders(self.projects, self.folders):
-            hint += " - not every project folder has been read this session"
+        # the sentence says which band or range the number came from, and when the
+        # kind's band is full or a range broken (a tester's note 14: "Next free Items
+        # WCID in augs" read as a label with its number missing)
+        free, hint = self.projects.next_free_said(project.name, set(), kind)
+        if unread_folders(self.projects, ()):
+            hint += " Not every project folder has been read this session, so it may be taken."
         return free, hint
 
-    def _kind_start(self, weenie, renumber=False):
+    def _kind_start(self, weenie, renumber=False, answer=None):
         """Where a weenie saved as a new file starts, with a current project (the
         Project menu's) that has a folder: the project's Weenies folder of the kind
         he picks (`ask_kind`: the kinds, the one its properties tell preselected,
@@ -346,22 +387,20 @@ class Saving:
         into_name, root = projectfolders.for_current(self.projects, projectfolders.WEENIES)
         if not root:
             return None
-        # the question names the project the file goes into - always the current one, whichever
-        # project the list shows
-        listed = self._view_project() if self._which() == "project" else None
-        elsewhere = listed.name if listed is not None and listed.name != into_name else None
+        # the question names the project the file goes into - always the current one
         guess, why = projectfolders.kind_of_sql_why(self.writer.write(weenie), weenie.type)
         now = next((str(r.get("value") or "") for r in weenie.tables.get(STRING_TABLE, ())
                     if r.get("type") == TEMPLATE_TYPE), "")
-        if renumber:
+        if answer is not None:
+            got = answer                     # the New weenie window answered it (piece 4)
+        elif renumber:
             # a copy of ACE's own may keep ACE's WCID, by a tick box off by default
             stock = (self.stock["wcid"], self.stock["name"]) \
                 if self.stock is not None and not self.stock.get("template") else None
             got = self.ask_kind(guess, now, wcid_for=lambda k: self._next_for_kind(k),
-                                keep=weenie.class_id, stock=stock, project=into_name, listed=elsewhere,
-                                why=why)
+                                keep=weenie.class_id, stock=stock, project=into_name, why=why)
         else:
-            got = self.ask_kind(guess, now, project=into_name, listed=elsewhere, why=why)
+            got = self.ask_kind(guess, now, project=into_name, why=why)
         if got is None:
             self.status.setText("Not saved")
             return False
@@ -415,12 +454,9 @@ class Saving:
         self._source = stamp(path)
         self._saved_wcid = w.class_id
         self._saved_name = w.name or ""
-        self.pick_hint.hide()            # the copy is made: the choice is over
         self.recover.hide()
         self.dirty = False
         self.save.setEnabled(False)
-        self._put_row(path, w.class_id, w.name or "")
-        self._say_listed()
         self._sync_header()
         self._fill_identity()
         self._fill_tabs()

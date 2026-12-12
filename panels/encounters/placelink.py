@@ -14,7 +14,8 @@ import os
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
 
 from core import handoff as handoff_mod
-from core import dungeonnames, landblockfiles, toplace
+from core import dungeonnames, toplace
+from core.landblock import landblockfiles
 from core.placedreader import PlacedReader
 
 BUTTON = "Place in the Landblock editor…"
@@ -132,10 +133,6 @@ class PlaceLink:
         self.line_head = head
         self.read()
         self.update()
-
-    def drop_line(self):
-        self.line_head = ""
-        self.line.hide()
 
     def send(self):
         """The button: with work not written, ask to write it first and place once the files

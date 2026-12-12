@@ -5,18 +5,20 @@ A mixin of `NpcBuilder` (view.py), moved from it as it was.
 import time
 from core.filemenu import hint
 from core.pathsay import said as native
-from core import npc, npcanekshay, npcaction, npcclothes, npcplating, npcsplit, npcsql
+from core import npc, places, npcanekshay, npcaction, npcclothes, npcplating, npcsplit, npcsql
 from core.look3d import LookView
 from core.dat import dress, modjson
 from core.enums._generated import ENUMS
 from core.weenie.identity import clean_class_name, suggest_class_name
 from .plating import PLATING_BLOCKS
-from .common import (NO_DAT, READING, SQL_HINT, SQL_READ_ONLY, REPLACED, SAVE_NPC, PUT_NPC, _words, _no_time,
+from .common import (WCID_TIP_NEW, WCID_TIP_SAVED, NO_DAT, READING, SQL_HINT, REPLACED, SAVE_NPC, _words, _no_time,
                      _listed)
 
 
 class Showing:
     """The NPC shown and made."""
+    # a saved stock NPC's own outfit, {cid, template, shade}: a ClothingBase of the dat's (savedtab.py)
+    own_outfit = None
 
     # ---- showing ---------------------------------------------------------------------
     def say(self, text):
@@ -33,9 +35,10 @@ class Showing:
             _p, _f, why = npc.where_to(self.projects)
             self.say(why or f"Pick a race and a face; {hint(SAVE_NPC)} saves the NPC.")
         for w in (self.body_page, self.look_page):
-            w.setEnabled(ready and self.editing is None)     # an NPC open for editing: greyed (npcaction.py)
+            w.setEnabled(ready)
         self._roll_refresh()                                 # the Roll block's ticks, greyed or not (roll.py)
         if not ready:
+            self.warning_lines = []
             self.spawn.setText("")
             self.warn.setText("")
             self._refresh_who()
@@ -50,6 +53,7 @@ class Showing:
         self.spawn.setText(npcanekshay.spawn_words(self.face) if creature else npc.spawn_words(self.face))
         ws = [] if creature else npc.warnings(self.frace, self.fsex, self.face if not self.donor() else
                                               dict(self.face, body=self.fsex["setup"]))
+        self.warning_lines = ws                   # real warnings: the tabs' Inspector shows these unasked
         self.warn.setText("\n".join(ws))
         self.warn.setToolTip("\n".join(ws))
         words = f"{self.race['name']} {self.sex['name'].lower()}"
@@ -78,6 +82,12 @@ class Showing:
             built = dict(npcplating.look(self.race, self.sex, self.frace, self.fsex, self.many_view_face(),
                                          self.plate_used(),
                                          self.plating_swaps()), worn=worn)
+            own = self.own_outfit
+            if own and not on and self.dressed():
+                # its own outfit, as the server sends a creature wearing nothing over a part
+                # (Creature_Networking.cs:239-240, WorldObject_Networking.cs:918-971 at 7aab12b; open item 18)
+                built["worn"] = [(own["cid"], own["template"], float(own["shade"] or 0.0))]
+                words += f", in its own outfit 0x{own['cid']:08X}"
             # the split's palettes go over the face's, as ACE sends them (core.npcsplit)
             built["layers"] = list(built["layers"]) + self.split_layers()
             self._fill_split()
@@ -110,18 +120,27 @@ class Showing:
 
     def _refresh_who(self):
         kept = self.saved_wcid()
-        wcid = kept or npc.next_wcid(self.projects)
+        typed = self.typed_wcid
+        wcid = self.wcid_now()
         self.shown_wcid = wcid             # the number on screen: Save says so when it cannot take it
         project, _folder, why = npc.where_to(self.projects)
         if kept:
             self.wcid.setText(f"{kept}: saved in project {project.name}'s NPCs; \"Save\" writes it again")
-            self.wcid_short.setText(f"WCID {kept}")
+        elif typed:
+            self.wcid.setText(f"{typed}: typed by hand" + (f"; Save writes it into project {project.name}'s NPCs"
+                                                           if project is not None else f"; {why}"))
         elif wcid is None:
             self.wcid.setText(why or "No free WCID in the current project's ranges.")
-            self.wcid_short.setText("No WCID yet")
         else:
             self.wcid.setText(f"{wcid}: the next free in project {project.name}'s NPCs")
-            self.wcid_short.setText(f"WCID {wcid}")
+        if not self.wcid_edit.hasFocus() or not self.wcid_edit.isModified():
+            self.wcid_edit.setText(str(wcid) if wcid else "")
+            self.wcid_edit.setModified(False)
+        self.wcid_edit.setToolTip((WCID_TIP_SAVED if kept else WCID_TIP_NEW).format(now=self.wcid.text()))
+        warn = " ".join(npc.wcid_warnings(self.projects, typed)) if typed else ""
+        self.wcid_warn.setText(warn)
+        self.wcid_warn.setToolTip(warn)
+        self.wcid_warn.setVisible(bool(warn))
         self.wcid_short.setToolTip(self.wcid.text())
         if not self.class_typed:
             self.filling = True
@@ -213,17 +232,15 @@ class Showing:
                       if total > 1 else f"None written: Base ACE has only one stock {self.race['name']} NPC")
 
     def _refresh_save(self):
-        self._refresh_put()
         ok = self.face is not None and self.cat is not None
         ed = self.sql_edit
         project, _folder, why = npc.where_to(self.projects)
-        may = ok and project is not None and bool(self.name.text().strip()) and self.editing is None \
-            and ed.broken is None
+        may = ok and project is not None and bool(self.name.text().strip()) and ed.broken is None
         self.save_btn.setEnabled(may)
         self.again_btn.setEnabled(may)
-        # typed into only while there is an NPC, and not while another is open for editing
-        ed.set_editable(ok and self.editing is None)
-        ed.hint = SQL_HINT if self.editing is None else SQL_READ_ONLY.format(label=self.editing.label)
+        # typed into only while there is an NPC
+        ed.set_editable(ok)
+        ed.hint = SQL_HINT
         if not ok:
             if not self._sql_applying:
                 ed.put("")
@@ -232,13 +249,15 @@ class Showing:
         if self._new_base is None:
             self._new_base = self._new_key()      # the NPC as it begins: what a typed name is measured from
         self.give_name.setVisible(not self.name.text().strip())    # a name is there: the reminder goes
-        wcid = self.saved_wcid() or npc.next_wcid(self.projects) or 0
+        wcid = self.wcid_now() or 0
         cid = self.look_file_id() if self.has_look_file() else 0
         self.look_line.setVisible(bool(cid))
         if cid:
-            said = (f"The split colours and plating textures are written as a look file, {modjson.file_name(cid)}, staged in "
-                    f"{native(self.staging())} - not on the server: it gets there with {hint(PUT_NPC)}, "
-                    f"after the NPC is saved.")
+            mod = self.mod_folder()
+            said = (f"The split colours and plating textures are written as a look file, {modjson.file_name(cid)}, "
+                    + (f"into {native(modjson.json_dir(mod))}, where the server reads it, once the NPC is saved."
+                       if mod else f"into the clothing mod's folder, which is not set: {places.hint(places.MOD)}. "
+                       "The NPC is not saved without it."))
             self.look_line.setText(said)
             self.look_line.setToolTip(said)
         try:
@@ -261,8 +280,6 @@ class Showing:
                 self._sql_key = None
                 if text != ed.text():
                     ed.put(text)
-        if self.editing is not None:
-            ed.say(ed.hint)
         self._show_typed()
         does = self.action_result()
         self._action_refresh_save(does)

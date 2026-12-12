@@ -1,34 +1,28 @@
-"""The Encounters panel: a folder of weenies read as one encounter.
+"""`EncountersPanel`: what every Encounters tab is made of - the Scripted fight tab (`fighttab.py`, its
+Complex Encounter page), the Quest tab (`questtab.py`, its Quest builder page), Events and signals
+(`eventstab.py`, its Events and Signals pages) and Test levers (`levertool.py`, its lever page). A folder
+of weenies read as one encounter: the logic is in `core/encounter/` (the model, the wiring check, the
+levers); this is the window on it.
 
-All the logic is in `core/encounter/` (the model, the wiring check, the levers);
-this is the window on it.
-
-* Left, the spawn tree: each root (a generator nothing in the folder spawns) and
-  what it spawns, with how many, the event it follows, what it hears and what it
-  sends; then the weenies nothing here spawns (levers, mostly).
-* Right, in pages: Details of the weenie picked, Signals, Events, Problems (the
-  wiring check, and a note for each placeholder still to make), Levers (the lever
-  maker), and Build (`build.py`: an encounter built node by node as boxes joined
-  by lines, over a draft of new and changed weenies). While a draft is open,
-  every page shows the folder with the draft applied, and the tree marks what is
-  new or changed. The tab row runs across the panel's whole width and never moves
-  (`_Tabs`); under it the folder pages sit beside the tree list, and the Complex
-  Encounter page has the whole width to itself, as another layer of one stack. The
-  tree list is not filled while that page is shown: its canvas is the tree there,
-  and the list is filled again only when next shown.
-  **The panel opens on the Quest builder page**, every time: no page is remembered between runs.
+**One page a tab** (step 14 of the window's rebuild, piece 9, took out the whole panel: his (a), Dec 6).
+The pages are a stack (`pages`), with no row of tabs over them: a tab shows the one it is for, Events and
+signals switches between its two with headings of its own. The Complex Encounter page (`build.py`: an
+encounter built node by node as boxes joined by lines, over a draft of new and changed weenies) is always
+built, the Quest builder page only for a Quest tab (`QUEST_TAB`; else `_Absent`). The whole panel's spawn
+tree list, its Details and Problems pages, its status and Base ACE lines, its buttons and the folders it
+read last time went with it (`README.md`, "Encounters", "No whole panel").
 
 **Where the work happens.** Reading the folder runs on a worker thread (`_Reader`,
 posted to a named slot with `QMetaObject.invokeMethod`: a plain call would run on
 the thread drawing the window). The window gets the finished Encounter and fills
-the tree and tables from it; a table's `data()` only returns what it holds, every
-row with a fixed size hint. Making a lever's SQL is small and done when asked.
+the tables from it; a table's `data()` only returns what it holds, every row with
+a fixed size hint. Making a lever's SQL is small and done when asked.
 
 **Nothing is fixed for him.** Problems are listed; the only things that write are
-File ▸ "Generate the test levers" on the Levers page, after he has seen every file with its whole
+File ▸ "Generate the test levers" on Test levers, after he has seen every file with its whole
 path and said yes, never replacing a file that is there but the stop-all lever's own
 when he chooses "One lever to stop all events", and "Write the files…" on the Build
-page, after he has seen every file and said yes. "Open in the Weenie panel" goes through the handoff.
+page, after he has seen every file and said yes.
 
 Every question the user is asked goes through one of five methods (`ask_folder`,
 `ask_yes`, `ask_text`, `ask_choice`, `ask_lever_fill`), so a test can replace them.
@@ -38,50 +32,36 @@ import threading
 
 from PySide6.QtCore import (QAbstractTableModel, QMetaObject, QModelIndex, QObject, QSize, Qt,
                             QThread, Signal, Slot)
-from PySide6.QtGui import QAction, QBrush, QColor, QCursor, QFont, QFontMetrics, QPalette, QStandardItem, QStandardItemModel
+from PySide6.QtGui import QAction, QCursor
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout,
                                QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit,
-                               QProgressBar, QPushButton, QSplitter, QStyle, QStyledItemDelegate, QStyleOptionViewItem,
-                               QTableView, QTabBar, QTreeView,
-                               QVBoxLayout, QWidget)
+                               QProgressBar, QPushButton, QStyle, QTableView, QVBoxLayout, QWidget)
 
-from core.fileact import RELOAD, FileRow, changed, offer
+from core.fileact import RELOAD, FileRow
+from core import gcwindow
 from core import baseace as baseace_mod, places as places_mod, projectfolders, rightclick, settings, sqlcolour, weenielist
+from core import librarytree
 from core import projects as pj
+from core.encounter import canvas as cv
 from core.encounter import quests as eq
 from core.encounter import levers as lv
 from core.encounter import model as em
 from core.encounter import wiring
-from core.projects import LEVERS, NO_PROJECT
+from core.projects import LEVERS
 from core.weenie.index import names_said
 from core.weenie.sqlread import SqlParseError
-from core.elidedlines import LinesLabel
 from core.roomy import Flow, Stack, loose, narrow
 
 from .build import Builder
-from .patterns import PATTERNS_TAB, PatternPage
-from .quests import QUESTS_TAB, QuestPage
+from .quests import QuestPage
 
 K = "panel.encounters."
-BUILD_TAB, LEVERS_TAB = "Complex Encounter", "Test levers"
-WHOLE = Qt.UserRole + 7             # a list row's first item: the whole row in words (`row_words`)
-SIDE_MOST = 0.4                     # the most of the width the list is widened to for its names
-TREE_WHOLE_HINT = "Select a row: all of it is shown here."
-
-
-FACTS = Qt.UserRole + 8             # a list row's first item: its facts in one short line (`facts_line`), "" for none
-ROW2_LEAST = 38                     # the least height of a row with a line of facts under its name
-
-
-def two_lines(metrics):
-    """The height of a row that holds a name and a line of facts in a font of these metrics."""
-    return max(ROW2_LEAST, 2 * metrics.lineSpacing() + 6)
+LEVERS_TAB = "Test levers"
 
 
 def facts_line(how, event, hears, sends):
-    """A row's other facts in one short line for under its name: only those it has,
-    in the columns' order, "" for none. `hears` and `sends` are the words to show, shortened
-    already; the whole of them is on hover and in the box under the list."""
+    """A spawn's facts in one short line, a Scripted fight tab's spawn box's tip: only those it has, in this order,
+    "" for none. `hears` and `sends` are the words to show, shortened already (`_short`)."""
     bits = [how] if how else []
     for words, value in (("event", event), ("hears", hears), ("sends", sends)):
         if value:
@@ -89,59 +69,16 @@ def facts_line(how, event, hears, sends):
     return " \u00b7 ".join(bits)
 
 
-class _TwoLines(QStyledItemDelegate):
-    """Draws a row of the list: its name and, under it, dimmer, its line of facts."""
-
-    def sizeHint(self, option, index):
-        return index.data(Qt.SizeHintRole) or ROW
-
-    def paint(self, painter, option, index):
-        facts = index.data(FACTS)
-        if not facts:
-            return super().paint(painter, option, index)
-        opt = QStyleOptionViewItem(option)
-        self.initStyleOption(opt, index)
-        name, opt.text = opt.text, ""
-        style = opt.widget.style() if opt.widget is not None else QApplication.style()
-        style.drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)   # the row's ground and selection
-        chosen = bool(opt.state & QStyle.State_Selected)
-        pal = opt.palette
-        r = opt.rect.adjusted(4, 1, -2, -1)
-        half = r.height() // 2
-        painter.save()
-        try:
-            painter.setFont(opt.font)
-            painter.setPen(pal.color(QPalette.HighlightedText if chosen else QPalette.Text))
-            painter.drawText(r.x(), r.y(), r.width(), half, Qt.AlignLeft | Qt.AlignVCenter,
-                             opt.fontMetrics.elidedText(name, Qt.ElideRight, r.width()))
-            base = QFont(opt.widget.font() if opt.widget is not None else opt.font)
-            painter.setFont(base)
-            painter.setPen(pal.color(QPalette.HighlightedText if chosen else QPalette.PlaceholderText))
-            painter.drawText(r.x(), r.y() + half, r.width(), r.height() - half, Qt.AlignLeft | Qt.AlignVCenter,
-                             QFontMetrics(base).elidedText(facts, Qt.ElideRight, r.width()))
-        finally:
-            painter.restore()
-
-
-def row_words(label, how, event, hears, sends):
-    """A row of the list on the left in whole words, a line a fact, empty ones left out."""
-    lines = [label.strip()]
-    for words, value in (("How many", how), ("Event", event), ("Hears", ", ".join(hears)),
-                         ("Sends", ", ".join(sends))):
-        if value:
-            lines.append(f"{words}: {value}")
-    return "\n".join(lines)
 LEVERS_BUTTON = "Generate Test Levers for Project"
 LEVERS_WRITE = "Generate the test levers"     # Test levers' row of File
 # a right click on a row of Events or Signals (R85, R86): the proposals' words
 LEVER_FOR_EVENT = LEVERS_BUTTON + " (for this event)"
 LEVER_FOR_SIGNAL = LEVERS_BUTTON + " (for this signal)"
-# rows of File while a page of the folder is shown
-OPEN_FOLDER, OPEN_PROJECT = "Open folder\u2026", "Open the current project's folders"
+# a Scripted fight tab's row of File
+OPEN_FOLDER = "Open folder\u2026"
 ROW = QSize(120, 22)
 LIST_MOST = 30              # lines of files a question lists; the tab lists all
 WIDE_ROWS = 2000            # rows measured for a column that fits its names
-HIGHLIGHT = QColor(255, 214, 102)
 
 # the Levers page's "One lever for" choices; the three "new" ones and the stop-all lever his
 TYPED, EVERY_SIGNAL, EVERY_EVENT = "the names typed", "every signal in the folder", "every event in the folder"
@@ -162,6 +99,9 @@ KINDS_FOR = {TYPED: (lv.SIGNAL, lv.START, lv.STOP, lv.STOP_SEVERAL),
              EVERY_SIGNAL: (lv.SIGNAL,), NEW_SIGNAL: (lv.SIGNAL,),
              EVERY_EVENT: (lv.START, lv.STOP, lv.STOP_SEVERAL), NEW_EVENT: (lv.START, lv.STOP),
              STOP_ALL: (lv.STOP_SEVERAL,)}
+FIGHT_NONE = "The fight under {name} names no events or signals."
+FIGHT_FILLED = "The names are the ones the fight under {name} names. Preview to see the levers."
+FIGHT_NO_KIND = "The fight under {name} names no {what}."
 KIND_GREYED = "Choose what the lever is for under \"One lever for\" first."
 KIND_TIP = ("What using the lever does: its Use emote sends a signal (LocalSignal), starts an event "
             "(StartEvent) or stops one (StopEvent).")
@@ -174,14 +114,10 @@ class Rows(QAbstractTableModel):
         super().__init__(parent)
         self.headers = list(headers)
         self.rows, self.keys = [], []
-        self.tips = None
 
-    def set_rows(self, rows, keys, tips=None):
-        """`tips`: a hover for each row where it is not the cell's own words (the ACE words of a
-        problem said plainly), else None."""
+    def set_rows(self, rows, keys):
         self.beginResetModel()
         self.rows, self.keys = [tuple(r) for r in rows], list(keys)
-        self.tips = list(tips) if tips is not None else None
         self.endResetModel()
 
     def rowCount(self, parent=QModelIndex()):
@@ -198,8 +134,6 @@ class Rows(QAbstractTableModel):
     def data(self, index, role=Qt.DisplayRole):
         if not index.isValid():
             return None
-        if role == Qt.ToolTipRole and self.tips is not None and self.tips[index.row()]:
-            return self.tips[index.row()]
         if role in (Qt.DisplayRole, Qt.ToolTipRole):
             return self.rows[index.row()][index.column()]
         if role == Qt.SizeHintRole:
@@ -307,45 +241,35 @@ def _short(names, most=3):
     return ", ".join(names[:most]) + f" +{len(names) - most}"
 
 
-class _Tabs(QTabBar):
-    """The panel's one row of tabs. It holds no pages: each tab names a page, and the
-    panel (`on_show`) says where that page is shown. It answers what a QTabWidget
-    does (`addTab(page, label)`, `setCurrentWidget`, `currentWidget`, `indexOf`,
-    `currentChanged`), so the panel and its suites are as they were, but it sits
-    across the panel's whole width above everything the pages are shown in, so it
-    stays where it is when the page changes."""
+class _Absent(QWidget):
+    """The Quest builder page where a tab does not build it (all but a Quest tab): it answers what the
+    shared code asks of the page, holding nothing."""
+    reading = None
+    stale = dirty = False
+    said = ""
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setExpanding(False)
-        self.on_show = None
-        self._pages = []                  # the pages, in tab order
-        self.currentChanged.connect(self._changed)
+    def __init__(self):
+        super().__init__()
+        self.place = self
+        self.write_button = None
 
-    def addTab(self, page, label):
-        self._pages.append(page)
-        return super().addTab(label)
-
-    def indexOf(self, page):
-        return self._pages.index(page) if page in self._pages else -1
-
-    def currentWidget(self):
-        i = self.currentIndex()
-        return self._pages[i] if 0 <= i < len(self._pages) else None
-
-    def setCurrentWidget(self, page):
-        self.setCurrentIndex(self.indexOf(page))
-
-    def _changed(self, index):
-        if self.on_show is not None and 0 <= index < len(self._pages):
-            self.on_show(self._pages[index])
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return lambda *a, **k: [] if name == "unsaved_work" else None
 
 
 class EncountersPanel(QWidget):
-    def __init__(self, services):
+    QUEST_TAB = False                   # a Quest tab (`questtab.py`): its Quest builder page is built
+    def __init__(self, services, tab_id):
         super().__init__()
+        # every tab made of this (`fighttab.py`, `questtab.py`, `eventstab.py`, `levertool.py`) shows one of its
+        # pages; its unsaved work, File rows and held WCIDs are under its own tab id
+        self.tab_id = tab_id
+        self.hold_key = f"encounters.build:{tab_id}"
         self.handoff = services.get("handoff")
         self.projects = services.get("projects")
+        self.unsaved = services.get("unsaved")     # the Quest builder's Save asks of a weenie tab holding its NPC (item 33)
         self.baseace = services.get("baseace")     # base ACE's weenie folders: what a copy is made from
         # the portal dat, for the Patterns page's touch shapes: the Folders menu's (core/places.py)
         self.places = services.get("places") or places_mod.Places(self.baseace)
@@ -371,6 +295,7 @@ class EncountersPanel(QWidget):
         self._shelving = False
         self._telling = None                # while this panel tells of its own save: which page wrote it
         self.stale = False                  # a folder read here changed since (`_folder_told`)
+        self._since = {}                    # norm(folder) -> `told` when the read began, for a folder with no scan then
         self.follow_due = False             # the current project changed and its folders are not read yet (`follow_project`)
         self.following = False              # the read under way is the new project's (the Build page's label says so)
         self._restart = False               # the read under way is for a project no longer current: drop it, read again
@@ -378,190 +303,65 @@ class EncountersPanel(QWidget):
         self._lfolder = ""                  # a folder for the levers picked by hand ("Another folder…")
         self._lever_extra = []              # levers written since the folder was read, read back
         self._lever_set = None              # (One lever for, Names) as a right click last set them
+        self._lever_fight = None            # (top generator's WCID, its name, {kind: names}) while the form is for that fight
         if self.projects is not None:
             self.projects.listen(self._project_changed)     # before the Build page's: it names what this has read
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(6, 6, 6, 6)
-        bar = QWidget()
-        flow = Flow(bar)
+        # Open folder… and Reload from disk: rows of a Scripted fight tab's File (`fighttab.py`)
         self.buttons = {}
-        # Open folder…, the current project's folders and Reload from disk are rows of File
-        # while a page of the folder is shown; "Build…" is gone (his)
         for key, label, tip, slot in (
                 ("folder", OPEN_FOLDER, "Read every weenie and event file under a folder", self.choose_folder),
-                ("project", OPEN_PROJECT, "Read every folder of the current project (the Project menu's)",
-                 self.read_project),
                 ("again", RELOAD, "Read the same folders again, and the Quest builder's project with them",
                  self.read_again)):
             self.buttons[key] = FileRow(label, self, slot, tip=tip, section="open")
-        for key, label, tip, slot in (
-                ("open", "Open in the Weenie panel", "Open the picked weenie in the Weenie panel",
-                 self.open_in_weenie_panel),
-                ("levers", LEVERS_BUTTON, "Make test levers for a signal or an event, or for every "
-                 "signal in the folder", self.show_levers)):
-            b = QPushButton(label)
-            b.setToolTip(tip)
-            b.clicked.connect(lambda _=False, s=slot: s())
-            flow.addWidget(b)
-            self.buttons[key] = b
-        outer.addWidget(bar)
-        # two whole lines at most, then "…", the whole text in its tooltip (core/elidedlines.py)
-        self.status = LinesLabel("Choose a folder of weenies to read it as one encounter.", 2)
-        outer.addWidget(self.status)
-        # where ACE's own weenies come from, always shown: the library or a Base ACE folder
-        self.base_line = loose(QLabel(""))
-        self.base_line.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        outer.addWidget(self.base_line)
-        self._base_changed()
-        if self.baseace is not None:
-            self.baseace.listen(self._base_changed)
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
         self.progress.setFixedHeight(8)
         self.progress.hide()
         outer.addWidget(self.progress)
 
-        below = QVBoxLayout()               # the tab row and what it shows, touching as a tab widget's do
-        below.setSpacing(0)
-        outer.addLayout(below, 1)
-        self.pages = _Tabs()
-        below.addWidget(self.pages)
-        self.stack = Stack()                # layer 0: the tree list and the folder pages; 1: Complex Encounter
-        below.addWidget(self.stack, 1)
-        self.split = QSplitter(Qt.Horizontal)
-        self.folder_pages = Stack()
-        self.tmodel = QStandardItemModel(0, 5, self)
-        self.tmodel.setHorizontalHeaderLabels(["Weenie", "How many", "Event", "Hears", "Sends"])
-        self.tree = QTreeView()
-        self.tree.setModel(self.tmodel)
-        # a right click on the weenie tree: Open in the Weenie panel on a row, Reload from disk
-        # (File's row, with its key) on a row or empty space (core/rightclick.py)
-        # a lever's row also offers the events and signals it works
-        self._jump_acts = {}
-        rightclick.attach(self.tree, lambda hit: ([self.buttons["open"]] if hit is not None else [])
-                          + self._lever_jumps(hit)
-                          + rightclick.from_rows(self.file_rows, self.buttons["again"]))
-        # one narrow column: each row's other facts are a dim line under its name, so the list
-        # needs no sideways scroll. The model keeps its five columns; four are not shown.
-        self.tree.setItemDelegateForColumn(0, _TwoLines(self.tree))
-        # two lines of the list's own font, however tall the system draws it
-        self.row2 = QSize(ROW.width(), two_lines(self.tree.fontMetrics()))
-        for col in range(1, 5):
-            self.tree.setColumnHidden(col, True)
-        self.tree.header().setStretchLastSection(False)
-        self.tree.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.tree.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.tree.selectionModel().currentChanged.connect(lambda cur, _p: self._tree_picked(cur))
-        # the list and, under it, the selected row in whole words: the list is a narrow side
-        # pane, and its five columns do not fit in it
-        self.tree_whole = QPlainTextEdit()
-        self.tree_whole.setReadOnly(True)
-        self.tree_whole.setLineWrapMode(QPlainTextEdit.WidgetWidth)
-        self.tree_whole.setPlaceholderText(TREE_WHOLE_HINT)
-        self.tree_whole.setFixedHeight(self.tree_whole.fontMetrics().lineSpacing() * 6 + 12)
-        self.tree_whole.setToolTip("Everything the list says of the row selected, whatever its width cuts off")
-        side = QWidget()
-        sl = QVBoxLayout(side)
-        sl.setContentsMargins(0, 0, 0, 0)
-        sl.addWidget(self.tree, 1)
-        sl.addWidget(self.tree_whole)
-        self.split.addWidget(side)
-
-        self._beside = []               # (label, page) of the pages shown beside the tree list
-        # details
-        page = QWidget()
-        pl = QVBoxLayout(page)
-        self.details = QPlainTextEdit()
-        self.details.setReadOnly(True)
-        self.details.setLineWrapMode(QPlainTextEdit.WidgetWidth)
-        self.details.setPlaceholderText("Pick a box to see its details")
-        pl.addWidget(self.details)
-        self._folder_tab(page, "Details")
+        # the pages: a tab shows one, or a heading switches between two (Events and signals)
+        self.pages = Stack()
+        outer.addWidget(self.pages, 1)
         # signals
         page = QWidget()
         pl = QVBoxLayout(page)
         self.smodel = Rows(["Signal", "Sent by", "Heard by"])
         self.sview = _table(self.smodel)
-        self.sview.selectionModel().currentChanged.connect(lambda cur, _p: self._signal_picked(cur))
         # a right click on a signal: a test lever for it (R86; core/rightclick.py); empty space, no menu
         self.lever_for_signal = QAction(LEVER_FOR_SIGNAL, self)
         self.lever_for_signal.triggered.connect(lambda _c=False: self.lever_for_row(self.sview, lv.SIGNAL))
         rightclick.attach(self.sview, lambda hit: self._lever_row(self.sview, lv.SIGNAL, hit))
         pl.addWidget(self.sview)
-        self._folder_tab(page, "Signals")
+        self.pages.addWidget(page)
         # events
         page = QWidget()
         pl = QVBoxLayout(page)
         self.emodel = Rows(["Event", "Started by", "Stopped by", "Generators following it",
                             "Asked by", "Event file"])
         self.eview = _table(self.emodel)
-        self.eview.selectionModel().currentChanged.connect(lambda cur, _p: self._event_picked(cur))
         # a right click on an event: a test lever for it (R85)
         self.lever_for_event = QAction(LEVER_FOR_EVENT, self)
         self.lever_for_event.triggered.connect(lambda _c=False: self.lever_for_row(self.eview, lv.START))
         rightclick.attach(self.eview, lambda hit: self._lever_row(self.eview, lv.START, hit))
         pl.addWidget(self.eview)
-        self._folder_tab(page, "Events")
-        # problems
-        page = QWidget()
-        pl = QVBoxLayout(page)
-        # notes (facts that are often meant) are hidden until ticked, remembered
+        self.pages.addWidget(page)
+        # the wiring check's notes (facts that are often meant) are hidden until ticked, remembered; Events and signals shows the tick
         self.show_notes = QCheckBox("Show notes")
         self.show_notes.setToolTip("Notes are facts that are often meant (a generator that waits to be told, "
                                    "rows that only fill when others are gone). Errors and warnings are always shown.")
         self.show_notes.setChecked(bool(settings.load_value(K + "show notes", False, cast=bool)))
         self.show_notes.toggled.connect(self._notes_toggled)
-        pl.addWidget(self.show_notes)
-        self.pmodel = Rows(["Level", "Kind", "What"])
-        self.pview = _table(self.pmodel, whole=(0, 1))   # Level and Kind whole ("signal nobody here hears")
-        self.pview.doubleClicked.connect(self._problem_opened)
-        rightclick.attach(self.pview, self._problem_rows)
-        self.pview.selectionModel().currentChanged.connect(lambda cur, _p: self._problem_picked(cur))
-        pl.addWidget(self.pview)
-        self._folder_tab(page, "Problems")
         # levers
         self.lever_page = self._lever_page()
-        self._folder_tab(self.lever_page, LEVERS_TAB)
+        self.pages.addWidget(self.lever_page)
         self.builder = Builder(self, Rows, _table)
-        self.quests = QuestPage(self, Rows, _table)
-        self.patterns = PatternPage(self)
-        # the row of tabs, left to right: the three builders, then the folder's
-        # pages. Test levers, which he did not name, is last.
-        beside = dict(self._beside)
-        for label, tab_page in ((QUESTS_TAB, self.quests), (BUILD_TAB, self.builder), (PATTERNS_TAB, self.patterns),
-                                ("Events", beside["Events"]), ("Signals", beside["Signals"]),
-                                ("Problems", beside["Problems"]), ("Details", beside["Details"]),
-                                (LEVERS_TAB, beside[LEVERS_TAB])):
-            self.pages.addTab(tab_page, label)
-        # closing the window asks about the draft with every panel's work (core/unsaved.py)
-        if services.get("unsaved") is not None:
-            services["unsaved"].register("Encounters", self.unsaved_work, self.save_unsaved,
-                                         self.discard_unsaved)
-        # File's rows follow the page shown (core/filemenu.py)
-        self._lever_tab = beside[LEVERS_TAB]
-        offer(services, "encounters", self.file_rows, self.unsaved_work, self.edit_rows)
-        self.split.addWidget(self.folder_pages)
-        self.split.setStretchFactor(1, 1)
-        self.stack.addWidget(self.split)
-        self.stack.addWidget(self.builder)
-        self.stack.addWidget(self.quests)
-        self.stack.addWidget(self.patterns)
-        self.pages.on_show = self._show_page
-        self.pages.currentChanged.connect(lambda *_: self._page_changed())
-        self.pages.currentChanged.connect(lambda *_: changed(services, "encounters"))
-        # the panel opens on the Quest builder: it is the first tab, so the row
-        # shows it already, and only its layer needs showing (its read starts when shown)
-        self._show_page(self.quests)                    # the Quest builder's layer at the start
-        settings.restore_splitter(self.split, K + "split")
-        self.split.splitterMoved.connect(lambda *_: settings.keep_splitter(self.split, K + "split"))
-
-        last = settings.load_value(K + "folders", [])
-        if isinstance(last, str):
-            last = [last]
-        last = [f for f in (last or []) if f and os.path.isdir(f)]
-        if last:
-            self.read(last)
+        self.pages.addWidget(self.builder)
+        # a Quest tab (`questtab.py`) builds the Quest builder page, a Scripted fight tab none
+        self.quests = QuestPage(self, Rows, _table) if self.QUEST_TAB else _Absent()
+        self.pages.addWidget(self.quests)
         if self.projects is not None and hasattr(self.projects, "watch_scans"):
             self.projects.watch_scans(self._folder_told)    # a save in any panel (`Projects.wrote`)
 
@@ -622,28 +422,15 @@ class EncountersPanel(QWidget):
         got = menu.exec(QCursor.pos())
         return acts.index(got) if got in acts else None
 
-    def _base_changed(self):
-        """Say where Base ACE's weenies are read from (the built-in library, or the
-        Base ACE folder set in Folders \u25b8 Other folders). The whole line is the tooltip:
-        a folder's path can be longer than the panel is wide."""
-        if self.baseace is None:
-            text = "Base ACE: not available here"
-        else:
-            said = self.baseace.said(baseace_mod.WEENIES)
-            text = "Base ACE" + said[len("Base ACE"):] if said.startswith("Base ACE") else said
-        self.base_line.setText(text)
-        self.base_line.setToolTip(text)
-
     def say(self, text):
         self.said = text
-        self.status.setText(text)
 
     # ---- reading -----------------------------------------------------------
     def choose_folder(self):
         start = self.folders[0] if self.folders else ""
         folder = self.ask_folder("Folder of the encounter's weenies", start)
-        if folder:
-            self.read([folder])
+        if folder and self.read([folder]) is not False:
+            librarytree.remember_opened(folder)     # the Library's Folders opened
 
     def read_again(self):
         """File ▸ Reload from disk: the folders read here, and the Quest builder's project with them -
@@ -691,8 +478,22 @@ class EncountersPanel(QWidget):
             self.quests.folder_told(scan)
         if self._telling == "build" or not any(_overlaps(scan.folder, f) for f in self.folders):
             return
+        if self._own_scan(scan.folder):
+            return                          # the Weenies' first scan of a folder read here: no save, nothing new
         self.stale = True
         self.catch_up()
+
+    def _own_scan(self, folder):
+        """Whether this is the first scan kept of a folder that had none when the read began, with no save
+        told it since: the Weenies' own read of the folder, not a save, so nothing is read again (the same
+        guard as `core/scriptedfights.py`'s; a save, a Rescan of a folder already scanned and a project switch
+        all differ: `told` moved, the folder was in `scans`, or the read starts afresh)."""
+        key = pj.norm(folder)
+        since = self._since.get(key)
+        if since is None or self.projects.told(folder) != since:
+            return False
+        del self._since[key]
+        return True
 
     def catch_up(self):
         """Read the folders again when they changed since they were read, the panel is shown,
@@ -717,20 +518,11 @@ class EncountersPanel(QWidget):
         super().showEvent(event)
         self.catch_up()
 
-    def read_project(self):
-        """Read every folder of the current project, the Project menu's."""
-        name = self.projects.current() if self.projects is not None else None
-        if not name:
-            return self.say(NO_PROJECT + " to read its folders.")
-        folders = list(self.projects.registry.get(name).folders)
-        if not folders:
-            return self.say(f"The project \"{name}\" has no folders yet.")
-        self.read(folders)
-
     def _ensure_worker(self):
         if self._thread is not None:
             return
         self._reader = self._live = _Reader()
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self._thread = QThread(self)
         self._reader.moveToThread(self._thread)
         self._reader.progress.connect(self._progress)
@@ -765,9 +557,10 @@ class EncountersPanel(QWidget):
         self.folders = list(folders)
         self.stale = False
         self.follow_due = False
+        told, scans = getattr(self.projects, "told", None), getattr(self.projects, "scans", None)
+        self._since = {} if told is None or scans is None else {pj.norm(f): told(f) for f in folders if pj.norm(f) not in scans}
         if not self._rebasing:
             self.builder.blank = False          # a folder read shows its tree again
-        settings.save_value(K + "folders", self.folders)
         self._ensure_worker()
         self._busy = True
         self._reader.folders = list(folders)
@@ -784,19 +577,6 @@ class EncountersPanel(QWidget):
             return
         self.follow_due = True
         self.follow_project()
-        if getattr(self, "patterns", None) is not None and self.patterns.isVisible():
-            self.patterns.refresh()     # its project line and WCIDs: the page works them out when shown
-
-    def figures_note(self):
-        """What the Build page's project label adds so that it never names one project over
-        another's figures: reading the new project's folders, or not yet read."""
-        if getattr(self, "builder", None) is None or self.builder.draft is not None:
-            return ""                       # the draft's own project is named, and its folders are what is shown
-        if self.following and self._busy:
-            return " (reading its folders…)"
-        if self.follow_due:
-            return " (its folders are not read yet)"
-        return ""
 
     def follow_project(self):
         """Read the current project's folders at once, on the worker thread, and show nothing of
@@ -806,20 +586,17 @@ class EncountersPanel(QWidget):
         read does). "No project" reads nothing. A panel not shown reads it when next shown. A read under way for the last project is stopped and dropped."""
         if not self.follow_due or self.projects is None:
             return False
-        self.builder._name_project()
         if not self.isVisible():
             return False
         name = self.projects.current()
         if not name:                        # "No project" names none, so nothing is shown under a name
             self.follow_due = False
-            self.builder._name_project()
             return False
         project = self.projects.registry.find(name)
         folders = list(project.folders) if project is not None else []
         d = self.builder.draft
         if d is not None and d.own_project == name:     # back to the draft's own project: what is shown is its
             self.follow_due = False
-            self.builder._name_project()
             return False
         if not self._forget_draft():
             return False
@@ -848,12 +625,9 @@ class EncountersPanel(QWidget):
         self.base = self.enc = None
         self.findings = []
         self.folders = []
-        self.items, self.lit, self._listed = {}, [], None
-        self.tmodel.removeRows(0, self.tmodel.rowCount())
-        for m in (self.smodel, self.emodel, self.pmodel):
+        for m in (self.smodel, self.emodel):
             m.set_rows([], [])
-        self.details.setPlainText("")
-        self._fill_problems()
+        self._problems_title()
         self.builder.root, self.builder.opened = None, set()
         self.builder.blank = False
         self.builder._draw()
@@ -903,7 +677,6 @@ class EncountersPanel(QWidget):
         self.weenies = rows
         self.builder.weenies_arrived(rows)
         self.quests.weenies_arrived(rows)
-        self.patterns.weenies_arrived(rows)
 
     def read_quests(self, token, folders, quest_folders):
         """Read a project's quests on the reader's thread (the Quest builder page's);
@@ -935,7 +708,6 @@ class EncountersPanel(QWidget):
         a new thread that nothing stopped. Safe to call again; a later read starts a new one."""
         self.builder.stop()
         self.quests.place.finish()
-        self.patterns.stop_reading()
         if self._reader is not None:
             self._reader.cancel = True
             self._reader.quest_cancel = True
@@ -952,12 +724,8 @@ class EncountersPanel(QWidget):
         self.enc = enc
         self.findings = (wiring.check(enc, self.stock, unread=True) + self.builder.placeholder_findings(enc)
                          + self.builder.counter_findings())
-        if self.pages.currentWidget() is not self.builder:
-            self._show_list()            # hidden behind the canvas, the list is filled when next shown
         self._fill_signals()
         self._fill_events()
-        self._fill_problems()
-        self.details.setPlainText("")
         c = em.counts(enc)
         bad = sum(1 for f in self.findings if f.level != wiring.NOTE)
         self.say(f"{c['weenies']:,} weenies, {c['generators']:,} generators in {c['roots']:,} "
@@ -974,103 +742,48 @@ class EncountersPanel(QWidget):
         self._lever_defaults()
         self._stop_all_line()
 
-    def _row(self, node):
-        enc = self.enc
-        p = enc.part(node.wcid)
-        if p is None:
-            label = f"{node.wcid} (not in this folder)"
-        else:
-            label = f"{node.wcid} {p.name}"
-        d = self.builder.draft
-        mark = None
-        if d is not None and node.wcid in d.weenies:
-            mark = "new" if node.wcid in d.new else "changed"
-            label += f"  ({mark})"
-        if node.cycle:
-            label += "  (spawns its own ancestor: not followed)"
-        if node.cut:
-            label += "  (tree too large: not shown)"
-        first = QStandardItem(label)
-        first.setData(node.wcid, Qt.UserRole)
-        first.setData(ROW, Qt.SizeHintRole)
-        if node.missing or node.cycle or mark:
-            f = QFont()
-            f.setItalic(node.missing or node.cycle)
-            f.setBold(bool(mark))
-            first.setFont(f)
+    def node_facts(self, node):
+        """(how many as written, event, names it hears, names it sends) of a spawn tree node: the
+        facts a row of the list shows, and a box of a Scripted fight tab tells (`box_tip`)."""
+        p = self.enc.part(node.wcid)
         how = node.spawn.count_text if node.spawn is not None else ""
-        event = hears = sends = ""
-        if p is not None:
-            if p.event:
-                event = p.event if p.bound else f"{p.event} (not followed)"
-            hears = _short([u.name for u in p.hears if u.name])
-            sends = _short([u.name for u in p.sends])
-        row = [first] + [QStandardItem(t) for t in (how, event, hears, sends)]
-        # the whole row in words, whatever the list's width cuts off: on hover, and under the
-        # list for the row selected (`row_words`)
-        facts = facts_line(how, event, hears, sends)
-        first.setData(facts, FACTS)
-        if facts:
-            first.setData(self.row2, Qt.SizeHintRole)
-        whole = row_words(label, how, event, [u.name for u in p.hears if u.name] if p is not None else [],
-                          [u.name for u in p.sends] if p is not None else [])
-        first.setData(whole, WHOLE)
-        for it in row:
-            it.setToolTip(whole)
-        self.items.setdefault(node.wcid, []).append(first)
-        for child in node.children:
-            first.appendRow(self._row(child))
-        return row
+        if p is None:
+            return how, "", [], []
+        event = (p.event if p.bound else f"{p.event} (not followed)") if p.event else ""
+        return how, event, [u.name for u in p.hears if u.name], [u.name for u in p.sends]
 
-    def _fill_tree(self):
-        self.items, self.lit = {}, []
-        self.tree_whole.setPlainText("")
-        self.tmodel.removeRows(0, self.tmodel.rowCount())
-        root = self.tmodel.invisibleRootItem()
-        for node in self.enc.roots:
-            root.appendRow(self._row(node))
-        if self.enc.loose:
-            group = QStandardItem(f"Not spawned by anything here ({len(self.enc.loose)})")
-            group.setData(None, Qt.UserRole)
-            group.setData(ROW, Qt.SizeHintRole)
-            for w in self.enc.loose:
-                group.appendRow(self._row(em.Node(w)))
-            root.appendRow([group] + [QStandardItem("") for _ in range(4)])
-            # the group's words across the whole list, not cut at its first column
-            self.tree.setFirstColumnSpanned(self.tmodel.rowCount() - 1, QModelIndex(), True)
-        self.tree.expandToDepth(1)
-        self.tree.setColumnWidth(0, self.names_width())
-        self.fit_side()
+    def node_of_box(self, box):
+        """The spawn tree node a canvas box stands for: down the tree by each box's spawn row, else the
+        first node of its WCID, else None (the draft has moved on from what was read)."""
+        enc = self.enc
+        if enc is None or box.wcid is None:
+            return None
+        trail = []
+        b = box
+        while b.parent is not None:
+            trail.append(b)
+            b = b.parent
+        nodes = [n for n in enc.roots if n.wcid == b.wcid]
+        node = nodes[0] if nodes else None
+        for step in reversed(trail):
+            if node is None:
+                break
+            node = next((c for c in node.children if c.wcid == step.wcid and c.spawn is not None
+                         and c.spawn.row == step.row), None)
+        if node is not None:
+            return node
+        return next((n for n in em.walk(enc.roots) if n.wcid == box.wcid), None)
 
-    def fit_side(self):
-        """Widen the list's side of the divider to its names when they would be cut, to at
-        most `SIDE_MOST` of the width: never narrower than he left it."""
-        sizes = self.split.sizes()
-        total = sum(sizes)
-        want = min(self.names_width() + self.tree.verticalScrollBar().sizeHint().width() + 8,
-                   int(total * SIDE_MOST))
-        if total > 0 and sizes[0] < want:
-            self.split.setSizes([want, total - want])
-
-    def names_width(self):
-        """The Weenie column's width: its widest name, or line of facts, with its indent, so
-        neither is cut. Worked out from the
-        words, since every row's size hint is fixed (`ROW`, `row2`) and Qt's own fit reads
-        that; the box under the list says the row whole."""
-        fm, indent = self.tree.fontMetrics(), self.tree.indentation()
-        bold = QFont(self.tree.font())
-        bold.setBold(True)
-        bm = QFontMetrics(bold)
-        widest = fm.horizontalAdvance(self.tmodel.horizontalHeaderItem(0).text()) + 16
-        for items in self.items.values():
-            for it in items:
-                depth, up = 1, it.parent()
-                while up is not None:
-                    depth, up = depth + 1, up.parent()
-                m = bm if it.font().bold() else fm
-                words = max(m.horizontalAdvance(it.text()), fm.horizontalAdvance(it.data(FACTS) or ""))
-                widest = max(widest, depth * indent + words + 12)
-        return widest
+    def box_tip(self, box):
+        """A spawn box's one line of facts (`facts_line`: how many, event, hears, sends), "" for any
+        other box or one with none."""
+        if box.link != cv.SPAWN or box.kind == cv.MORE:
+            return ""
+        node = self.node_of_box(box)
+        if node is None:
+            return ""
+        how, event, hears, sends = self.node_facts(node)
+        return facts_line(how, event, _short(hears), _short(sends))
 
     def _fill_signals(self):
         enc = self.enc
@@ -1097,36 +810,15 @@ class EncountersPanel(QWidget):
             rows.append((e.name, who(e.starts), who(e.stops), gens, who(e.asks), defined))
         self.emodel.set_rows(rows, [e.key for e in evs])
 
-    def _fill_problems(self):
-        """The Problems list: errors and warnings, and the notes only while "Show notes" is
-        ticked; the keys are places in `findings`, whatever is hidden."""
-        show = self.show_notes.isChecked()
-        keep = [i for i, f in enumerate(self.findings) if show or f.level != wiring.NOTE]
-        self.pmodel.set_rows([(self.findings[i].level, self.findings[i].kind, self.findings[i].text) for i in keep],
-                             keep, [self.findings[i].tip for i in keep])
-        self._problems_title()
-
     def _problems_title(self):
-        """"Problems (N)" counts errors and warnings only, as the line over the panel does;
-        the tick says how many notes there are."""
+        """The tick says how many notes the wiring check has."""
         notes = sum(1 for f in self.findings if f.level == wiring.NOTE)
-        bad = len(self.findings) - notes
         self.show_notes.setText(f"Show notes ({notes:,})" if notes else "Show notes")
-        self.pages.setTabText(self.pages.indexOf(self.pview.parentWidget()),
-                              f"Problems ({bad:,})" if bad else "Problems")
 
     def _notes_toggled(self, on):
         settings.save_value(K + "show notes", bool(on))
-        self._fill_problems()
 
     # ---- picking -------------------------------------------------------------
-    def current_wcid(self):
-        idx = self.tree.currentIndex()
-        if not idx.isValid():
-            return None
-        w = self.tmodel.itemFromIndex(idx.siblingAtColumn(0)).data(Qt.UserRole)
-        return w if isinstance(w, int) else None
-
     def label(self, wcid):
         if self.enc is not None and wcid in self.enc.parts:
             return self.enc.label(wcid)
@@ -1140,39 +832,6 @@ class EncountersPanel(QWidget):
     def show_build(self):
         self.pages.setCurrentWidget(self.builder)
 
-    def _folder_tab(self, page, label):
-        """A page that is shown beside the tree list; its tab is added with the rest, in the
-        row's order, once every page is made."""
-        self.folder_pages.addWidget(page)
-        self._beside.append((label, page))
-
-    def _show_page(self, page):
-        """Show the page a tab names: the Complex Encounter page and the Quest builder
-        each in a layer of its own, any other beside the tree list. The tab row is in
-        none of them, so it does not move."""
-        if page is self.quests or page is self.patterns:
-            self.stack.setCurrentWidget(page)
-            return
-        if page is self.builder:
-            self.stack.setCurrentWidget(self.builder)
-        else:
-            self.folder_pages.setCurrentWidget(page)
-            self.stack.setCurrentWidget(self.split)
-
-    def _page_changed(self):
-        """The tree list is filled when it is shown, and not while the Complex Encounter
-        page, whose canvas is the tree there, covers it."""
-        if self.pages.currentWidget() is not self.builder:
-            self._show_list()
-
-    def _show_list(self):
-        """Fill the tree list from what is shown now, unless it already is: on a
-        large folder that is the slow part of a refresh, and while the Build page
-        hides the list every edit there would pay for it unseen."""
-        if self.enc is not None and self._listed is not self.enc:
-            self._fill_tree()
-            self._listed = self.enc
-
     def after_write(self, text):
         """The draft was written: read the folders again, as they are now."""
         if self.follow_due:                 # the project changed under the draft: its folders, not the draft's
@@ -1181,91 +840,7 @@ class EncountersPanel(QWidget):
             self.read(self.folders)
         self.say(text)
 
-    def _tree_picked(self, idx):
-        if self.enc is None or not idx.isValid():
-            return
-        first = self.tmodel.itemFromIndex(idx.siblingAtColumn(0))
-        self.tree_whole.setPlainText(first.data(WHOLE) or first.text())
-        w = first.data(Qt.UserRole)
-        if isinstance(w, int):
-            self.details.setPlainText(self.describe(w))
-
-    def select_wcid(self, wcid):
-        """Make the first place this weenie appears in the tree the current one."""
-        items = self.items.get(wcid)
-        if not items:
-            return False
-        idx = items[0].index()
-        self.tree.scrollTo(idx)
-        self.tree.setCurrentIndex(idx)
-        return True
-
-    def highlight(self, wcids):
-        """Mark every place these weenies appear in the tree."""
-        for it in self.lit:
-            it.setData(None, Qt.BackgroundRole)
-        self.lit = []
-        brush = QBrush(HIGHLIGHT)
-        for w in wcids:
-            for it in self.items.get(w, ()):
-                it.setData(brush, Qt.BackgroundRole)
-                self.lit.append(it)
-                parent = it.parent()
-                while parent is not None:
-                    self.tree.expand(parent.index())
-                    parent = parent.parent()
-        if self.lit:
-            self.tree.scrollTo(self.lit[0].index())
-
-    def _signal_picked(self, idx):
-        if not idx.isValid():
-            return
-        s = self.enc.signals[self.smodel.keys[idx.row()]]
-        self.highlight([u.wcid for u in s.senders + s.hearers])
-
-    def _event_picked(self, idx):
-        if not idx.isValid():
-            return
-        e = self.enc.events[self.emodel.keys[idx.row()]]
-        self.highlight(e.bound + [u.wcid for u in e.starts + e.stops + e.asks])
-
-    # ---- a lever's row in the weenie tree: show the event or signal it works ----
-    def _lever_targets(self, wcid):
-        """[(is_signal, name)] a lever's Use sets start or stop (events) or send (signals),
-        in that order, one each; [] for a weenie that is not a lever or works none."""
-        part = self.enc.parts.get(wcid) if self.enc is not None else None
-        if part is None or not lv.is_lever(part):
-            return []
-        out, seen = [], set()
-        for uses, is_signal in ((part.starts, False), (part.stops, False), (part.sends, True)):
-            for u in lv._on_use(uses):
-                key = (is_signal, (em.signal_key if is_signal else em.event_key)(u.name))
-                if key not in seen:
-                    seen.add(key)
-                    out.append((is_signal, u.name))
-        return out
-
-    def _lever_jumps(self, hit):
-        """The right click on a lever's row of the weenie tree: "Show this event" or "Show this
-        signal", or, for a lever with several targets, one row each ("Show event X"). Only for the
-        row clicked; nothing on empty space or on a weenie that is not a lever."""
-        if hit is None or not hit.isValid():
-            return []
-        w = self.tmodel.itemFromIndex(hit.siblingAtColumn(0)).data(Qt.UserRole)
-        targets = self._lever_targets(w) if isinstance(w, int) else []
-        rows = []
-        for is_signal, name in targets:
-            kind = "signal" if is_signal else "event"
-            words = f"Show this {kind}" if len(targets) == 1 else f"Show {kind} \"{name}\""
-            act = self._jump_acts.get((is_signal, name))
-            if act is None:
-                act = self._jump_acts[(is_signal, name)] = QAction(self)
-                act.triggered.connect(lambda _c=False, s=is_signal, n=name: self.show_thing(s, n))
-            act.setText(words)
-            act.setToolTip(f"Show the {kind} \"{name}\" on the {'Signals' if is_signal else 'Events'} page.")
-            rows.append(act)
-        return rows
-
+    # ---- an event or signal shown ---------------------------------------------------------
     def show_thing(self, is_signal, name):
         """Show the Signals or Events page with that signal or event picked."""
         if self.enc is None:
@@ -1366,6 +941,7 @@ class EncountersPanel(QWidget):
                 action = cur if source == TYPED else plain
             else:
                 names, action = [name], plain
+        self._lever_fight = None                          # a row's lever ends "for that fight"
         self.lfor.setCurrentIndex(FOR_CHOICES.index(TYPED))
         self.lkind.setCurrentIndex(max(0, self.lkind.findData(action)))
         self.lnames.setText(", ".join(names))
@@ -1375,44 +951,50 @@ class EncountersPanel(QWidget):
         self.preview_levers()
         return True
 
-    def _problem_picked(self, idx):
-        if not idx.isValid():
-            return
-        f = self.findings[self.pmodel.keys[idx.row()]]
-        self.highlight(f.wcids)
-        if f.wcids:
-            self.select_wcid(f.wcids[0])
+    def lever_for_fight(self, wcid):
+        """A top generator's right click ▸ Test levers: the form for the
+        first kind in "When used, it will"'s order that the fight names anything for (signals, else
+        events), holding the fight's own names of that kind, previewed; the kind box then shows the
+        fight's names of the kind chosen (`_fight_kind`) until "One lever for" is changed or a row's
+        lever or Tools sets the form (`lever_fight_end`). A fight that names nothing leaves the form
+        as it is and says so. Names typed already are replaced."""
+        part = self.enc.part(wcid) if self.enc is not None else None
+        signals, events = lv.fight_names(self.enc, wcid) if self.enc is not None else ([], [])
+        name = part.name if part is not None else str(wcid)
+        self._lever_fight = None
+        if not signals and not events:
+            self.show_levers()
+            self._lever_say(FIGHT_NONE.format(name=name))
+            return False
+        by = {lv.SIGNAL: signals, lv.START: events, lv.STOP: events, lv.STOP_SEVERAL: events}
+        first = lv.SIGNAL if signals else lv.START
+        self.lfor.setCurrentIndex(self.lfor.findText(TYPED))
+        self.lkind.setCurrentIndex(max(0, self.lkind.findData(first)))
+        self._lever_fight = (wcid, name, by)
+        self.lnames.setText(", ".join(by[first]))
+        self._lever_defaults()
+        self.preview_levers()
+        self.show_levers()
+        return True
 
-    def _problem_rows(self, hit):
-        """The Problems table's right click (core/rightclick.py): on a row about a weenie,
-        "Open in the Weenie panel" (the button's own: the click picked the weenie in the tree);
-        on a row about a file that could not be read, the same words for what a double click
-        does, opening that file. Nothing on empty space or on any other row."""
-        if hit is None or not 0 <= hit.row() < len(self.pmodel.keys):
-            return []
-        f = self.findings[self.pmodel.keys[hit.row()]]
-        if f.wcids:
-            return [self.buttons["open"]]
-        if f.files:
-            return [(self.buttons["open"].text(), self._open_problem_file)]
-        return []
-
-    def _open_problem_file(self):
-        """The right click's row for a file that could not be read: a double click's action on the
-        row the click picked."""
-        self._problem_opened(self.pview.currentIndex())
-
-    def _problem_opened(self, idx):
-        """Double-click on a row about a file that could not be read opens that file in the
-        Weenie panel, where its text can be fixed; any other row is only picked."""
-        if not idx.isValid():
+    def _fight_kind(self):
+        """"When used, it will" changed while the form is for a fight: that kind's names are the
+        fight's again (a kind it names nothing for shows empty, and the note says so)."""
+        fight = self._lever_fight
+        kind = self.lkind.currentData()
+        if fight is None or kind is None:
             return
-        f = self.findings[self.pmodel.keys[idx.row()]]
-        if f.wcids or not f.files:
-            return
-        if self.handoff is None:
-            return self.say("The Weenie panel cannot be reached from here.")
-        self.say(self.handoff.send_open_file(f.files[0]) or f"Opened {os.path.basename(f.files[0])} in the Weenie panel.")
+        _wcid, name, by = fight
+        names = by.get(kind, [])
+        self.lnames.setText(", ".join(names))
+        if names:
+            self._lever_say(FIGHT_FILLED.format(name=name))
+        else:
+            self._lever_say(FIGHT_NO_KIND.format(name=name, what="signals" if kind == lv.SIGNAL else "events"))
+
+    def lever_fight_end(self):
+        """The form is no longer for a fight (Tools or View opened the pane, a row set it)."""
+        self._lever_fight = None
 
     def describe(self, wcid):
         """The Details page for one weenie: plain text, made when it is picked."""
@@ -1464,40 +1046,7 @@ class EncountersPanel(QWidget):
             out += [f"  [{f.level}] {f.text}" for f in mine]
         return "\n".join(out)
 
-    # ---- the window closing: asked by the shell with every panel's work ---------
-    def file_rows(self):
-        """File's rows for the page shown (core/filemenu.py): the Complex Encounter page's,
-        the Quest builder's or the AoE Hot Spots Generators page's; on the folder's pages
-        (Events, Signals, Problems, Details, Test levers) Open folder… (Ctrl+O), Open the
-        current project's folders and Reload from disk (F5), and on Test levers its
-        Generate the test levers (Ctrl+S)."""
-        page = self.pages.currentWidget()
-        if page is self.builder or page is self.quests:
-            return page.file_rows()
-        if page is self.patterns:
-            w = self.patterns.write_button
-            return [(w, "save")]
-        b = self.buttons
-        b["again"].setEnabled(bool(self.folders))
-        b["again"].setToolTip("Read the same folders again, and the Quest builder's project with them"
-                              if self.folders else "Open a folder first")
-        rows = [(b["folder"], "open"), b["project"], (b["again"], "reload")]
-        if page is self._lever_tab:
-            if not self.lwrite.isEnabled():
-                self.lwrite.setToolTip("Nothing to write yet: Preview the levers first")
-            else:
-                self.lwrite.setToolTip("Write the levers previewed into their folder (\"Another folder…\" picks another)")
-            rows.append((self.lwrite, "save"))
-        return rows
-
-    def edit_rows(self):
-        """Edit's rows for the page shown: the Complex Encounter page's Undo
-        and Discard changes…, the Quest builder's Discard changes…; none elsewhere."""
-        page = self.pages.currentWidget()
-        if page is self.builder or page is self.quests:
-            return page.edit_rows()
-        return []
-
+    # ---- the window closing: a Scripted fight tab's unsaved work (a Quest tab has its own) ---------
     def unsaved_work(self):
         """The Build page's draft, by how many files it would write, and typing in
         its script pane not applied (which Save all cannot apply for him)."""
@@ -1515,8 +1064,6 @@ class EncountersPanel(QWidget):
         if sql.dirty and sql.wcid is not None:
             out.append(f"SQL typed for {sql.label or sql.wcid}, not applied "
                        "(Save all skips it)")
-        out += self.quests.unsaved_work()
-        out += self.patterns.unsaved_work()
         return out
 
     def save_unsaved(self):
@@ -1535,10 +1082,6 @@ class EncountersPanel(QWidget):
         sql = self.builder.sqlpane
         if sql.dirty and sql.wcid is not None:
             out.append(f"SQL typed for {sql.label or sql.wcid} not applied: mend it on the Build page's SQL tab")
-        if self.quests.dirty and not self.quests.save():
-            out.append("the quest was not saved: " + (self.quests.said or "see the Quest builder page"))
-        if self.patterns.dirty and not self.patterns.write():
-            out.append("the pattern was not written: " + (self.patterns.said or "see the AoE Hot Spots Generators page"))
         return out
 
     def discard_unsaved(self):
@@ -1546,17 +1089,6 @@ class EncountersPanel(QWidget):
         self.builder.draft = None
         self.builder.script.dirty = False
         self.builder.sqlpane.drop_typing()
-        self.quests.discard(ask=False)
-        self.patterns.discard()
-
-    def open_in_weenie_panel(self):
-        wcid = self.current_wcid()
-        if wcid is None:
-            return self.say("Pick a weenie in the tree first.")
-        if self.handoff is None:
-            return self.say("The Weenie panel cannot be reached from here.")
-        said = self.handoff.send_open_weenie(wcid)
-        self.say(said or f"Opened {wcid} in the Weenie panel.")
 
     # ---- levers --------------------------------------------------------------
     def _lever_page(self):
@@ -1629,6 +1161,7 @@ class EncountersPanel(QWidget):
         self.ladmin.toggled.connect(lambda *_: self._forget_plan())
         self._lever_for_chosen()
         self.lfor.currentIndexChanged.connect(lambda *_: self._lever_for_chosen())
+        self.lkind.currentIndexChanged.connect(lambda *_: self._fight_kind())
         self.lprefix.textChanged.connect(lambda *_: self._stop_all_line())
         return page
 
@@ -1637,6 +1170,8 @@ class EncountersPanel(QWidget):
         until a choice is made; then only the actions that fit it, its default first
         (a typed name keeps the action chosen when it can)."""
         source = self.lfor.currentText() if self.lfor.currentIndex() >= 0 else None
+        if source != TYPED:
+            self._lever_fight = None
         was = self.lkind.currentData()
         self.lkind.blockSignals(True)
         self.lkind.clear()
@@ -1853,6 +1388,3 @@ def _overlaps(a, b):
     a, b = pj.norm(a).rstrip(os.sep), pj.norm(b).rstrip(os.sep)
     return a == b or a.startswith(b + os.sep) or b.startswith(a + os.sep)
 
-
-def build(services):
-    return EncountersPanel(services)

@@ -361,10 +361,11 @@ def _drop_prop(w, table, type_id):
         w.tables[table] = [r for r in w.tables[table] if r.get("type") != type_id]
 
 
-def make_copy(src, k, spec, hits=None):
-    """Copy number k (0-based) of `src` under the spec: a new Weenie, `src` untouched."""
+def make_copy(src, k, spec, hits=None, wcid=None):
+    """Copy number k (0-based) of `src` under the spec: a new Weenie, `src` untouched. `wcid` is the
+    number the plan gave the copy (`wcids`, which passes over taken ones); without it, first + k * step."""
     w = copy.deepcopy(src)
-    wcid, n = spec.wcid(k), spec.number(k)
+    wcid, n = (spec.wcid(k) if wcid is None else wcid), spec.number(k)
     w.retarget(wcid)
     rules = spec.rules
     hits = hits if hits is not None else [0] * len(rules)
@@ -400,8 +401,18 @@ def make_copy(src, k, spec, hits=None):
 
 @dataclass
 class Warn:
-    kind: str       # invalid, used, stock, name, class, range, exists, body, long, quest
+    kind: str       # invalid, used, stock, name, class, range, alias, exists, body, long, quest
     text: str
+
+
+def _alias(wcid):
+    from ..projects import recipe_alias         # core.projects reads core.weenie.index: not at import
+    return recipe_alias(wcid) is not None
+
+
+def _alias_warning(wcid):
+    from ..projects import alias_warning        # core.projects reads core.weenie.index: not at import
+    return alias_warning(wcid)
 
 
 @dataclass
@@ -441,6 +452,23 @@ class Plan:
         return [r for r in self.rows if r.overwrites]
 
 
+def wcids(spec, lk):
+    """The WCID of each copy: first + k * step, but a number that is taken (a file in an assigned
+    folder, ACE-World's own weenie, a range of another project) or that
+    ACE's recipes read as a stock item (`core.projects.recipe_alias`) is passed over, a step at a
+    time, as "next free" does. A number outside 1 to MAX_WCID, or a
+    step of 0, is left as it is (`check` says so). the first copy skips as well."""
+    out, step = [], spec.step
+    for k in range(max(0, spec.count)):
+        c = spec.wcid(k) if not out or step == 0 else out[-1] + step
+        guard = 0
+        while step and 0 < c <= MAX_WCID and lk.taken(c) and guard < 100000:
+            c += step
+            guard += 1
+        out.append(c)
+    return out
+
+
 def plan(src, spec, folder="", lookup=None):
     """The rows a batch would write, cheaply: no copy of the weenie is made. Text
     rules are run over the string values alone (`text_slots`), once per copy.
@@ -455,8 +483,9 @@ def plan(src, spec, folder="", lookup=None):
     rules = spec.rules
     hits = [0] * len(rules)
     rows = []
-    for k in range(max(0, spec.count)):
-        wcid, n = spec.wcid(k), spec.number(k)
+    wcids_ = wcids(spec, lookup if lookup is not None else Lookup())
+    for k in range(len(wcids_)):
+        wcid, n = wcids_[k], spec.number(k)
         name = name_row["value"] if name_row is not None else ""
         quests = []
         for (text, is_name, is_quest) in texts:
@@ -531,6 +560,14 @@ class Lookup:
         self.class_names = class_names or {}
         self.exists = exists or os.path.exists
 
+    def taken(self, wcid):
+        """Whether a copy passes over this number: a file in an assigned folder has it, it is
+        ACE-World's own, it is in another project's range, or ACE's recipes read it as a stock item.
+        The target folder's own files (`in_folder`) are not passed over: a copy there is warned of
+        and asks "Replace files?" as before."""
+        return bool(self.who_has(wcid) or self.stock_name(wcid) is not None
+                    or self.other_range(wcid) or _alias(wcid))
+
 
 def check(src, spec, rows, lk):
     """Put each row's warnings in place; returns the sentences about the whole batch."""
@@ -559,6 +596,9 @@ def check(src, spec, rows, lk):
                                    f"\"{lk.project}\""))
         for other in lk.other_range(r.wcid):
             w.append(Warn("range", f"WCID {r.wcid} is inside a range of project \"{other}\""))
+        alias = _alias_warning(r.wcid)
+        if alias:
+            w.append(Warn("alias", alias))
         if len(names[r.name]) > 1:
             first = names[r.name][0]
             if first is not r:

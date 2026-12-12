@@ -1,6 +1,11 @@
 """The models panel: a base Setup (0x02) or model (0x01) from the portal dat in
 3D, free-floating, and a donor beside it to take parts from.
 
+**Only the Appearance editor's tab is made of it** (`apptab.py`; step 14 took out the whole panel:
+its row in the Panels list, its `build`, "Apply to <weenie>", the right column moved under the view
+when narrow, and its own claim on the hand-off's look). `__init__` (its `_build_*` methods) still lays the parts out as the
+panel stood; the tab takes them out of that layout and places them in the window's panes.
+
 **Base and donor.** The base is what is being built. The donor is any other
 Setup or model, shown in its own view; clicking one of its parts puts that
 part's model on the base at once, with no button, as a texture goes on when it
@@ -23,11 +28,10 @@ by a line that is dragged, and remembered, for the base and the donor.
 **Swaps are a preview held in the panel**; the list under the view says what is
 swapped. They are written only when what is shown is saved as a template
 (the Templates tab, templates.py): made a ClothingBase of its own by the worker
-(core.dat.tailor) and staged in a folder of the author's, which the server does
-not read. "Put on server" copies one staged file into the CustomClothingBase
-mod's folder, after asking - the only thing here that writes there. Pointing
-the staging folder at the mod's own is asked about first, since every Save
-would then be live. A model swap puts another GfxObj at a part index, as a
+(core.dat.tailor) and written straight into the CustomClothingBase mod's json
+folder, where the server reads it, live at once. A save asks first only
+when it would go over a file that is not the look open in the editor, and is greyed
+with no mod folder set. A look left in the old staging folder is not read. A model swap puts another GfxObj at a part index, as a
 ClothingBase's object effect does. A texture swap replaces one SurfaceTexture
 (0x05) with another on one part, as its texture effects do: it is keyed by the
 part and the texture it replaces, so the same texture elsewhere is left alone.
@@ -35,21 +39,16 @@ part and the texture it replaces, so the same texture elsewhere is left alone.
 **A weenie's look, and back.** The Weenie panel's "Edit appearance" sends the
 open weenie's look through the handoff (`wear_item`): something worn goes on a
 body, anything else is shown as its own Setup dressed in its ClothingBase, and
-the weenie is remembered (`source`). "Apply to <weenie>" sets the properties
-alone when nothing a ClothingBase holds was changed (`_edits` against `asis`),
-else saves a ClothingBase of the weenie's own, gives it to the weenie, offers
-it to the server, and shows the Weenie panel again. Applied again - straight
-away, or after the weenie is saved and sent again wearing it - it goes over
-that same file (`_own_cid`), and the server is offered it whenever its copy
-is missing or differs: a staged row is told against the server's by content
-("changed since it was put on the server"), never by the file being there.
-The line says what was written where, since the Weenie panel's own reply to
-a second Apply is "already has the look" (the weenie's rows do not change).
+the weenie is remembered (`source`). The tab's Save puts the look back on it
+(`apptab.py`, `save_to_weenie`): the properties alone when nothing a ClothingBase
+holds was changed (`_edits` against `asis`, `_plain_note`), else a ClothingBase of
+the weenie's own saved into the mod's folder, over the one made for it before
+(`_own_cid`), with no question.
 
 **The dat and the folders are the Folders menu's** (`core/places.py`, the
 `places` service): the portal dat, the highres dat (the larger pictures; with none
 set, the one beside the portal dat), the weenie folder names come from, the clothing
-mod's folder and the template staging folder are set there, once, and this panel
+mod's folder are set there, once, and this panel
 listens and reacts to a change as it did to its own buttons before. The top row is
 one status line, cut short with all of it in its tip, so no path or sentence sets
 how narrow the panel can be: what is loaded, and which Folders entry sets what is
@@ -128,8 +127,8 @@ unsaved, as "Apply to weenie" would, and refuses where that does.
 make something, when it is framed on where they go and the line says it shows
 only its effects. One with a default script that makes nothing says that too.
 
-**A look applied with no weenie to take it**: "Apply to <weenie>" and the Templates tab's "Use on the
-open weenie" ask the Weenie panel what is open (the handoff's
+**A look applied with no weenie to take it**: the Templates tab's "Use on the open weenie" and "Use
+this table on the weenie" ask the Weenie panel what is open (the handoff's
 `fetch_weenie_state`) before anything is written. With nothing open, or one of
 ACE's own, a PCAP weenie or a template opened read-only, a warning window says
 that nothing was changed and what to do (`warn_nothing_changed`). It has no
@@ -138,24 +137,24 @@ time.
 
 **Where the code is** (the Landblock editor's split, #446, the Weenie panel's, #458,
 and the Project panel's, #459, the pattern). This file holds `ModelsPanel` - its
-signals, `__init__` (every widget built, every hook a test replaces: `warn`,
-`confirm`, `ask_name`), the Folders menu's places and the dat read (`_place_changed`,
-`open`, `_indexed`), the right column moved under the view when the panel is narrow
-(`_arrange`, `_stack`), closing - the dialogs behind its hooks (`warn_nothing_changed`,
-`ask_name`, `ask`) and `build`. The panel's other methods are in mixins beside it, each
+signals, `__init__` (every hook a test replaces: `warn`, `confirm`, `ask_save`) and the
+`_build_*` methods it calls in turn, one a part of the tab (every widget built), the Folders menu's places and the dat read (`_place_changed`,
+`open`, `_indexed`), closing - and the dialogs behind its hooks (`warn_nothing_changed`,
+`ask_save`, `ask`). The panel's other methods are in mixins beside it, each
 one job, moved whole and unchanged: `staging.py` (`Staging`: the clothing mod's folder,
-the staging folder, the Templates tab, a template saved, opened, used or put on the
-server), `libraries.py` (`Libraries`: names, thumbnails, the Library and Donor model
+the Templates tab, a template saved into it, opened or used), `libraries.py` (`Libraries`: names, thumbnails, the Library and Donor model
 drop-downs and lists, the project's rows, a row picked), `playing.py` (`Playing`: an
 animation, a Setup's own effects and an effect picked from the effect libraries,
 played, stepped and stopped, hiding and showing the panel), `weenielook.py`
-(`WeenieLook`: `wear_item`, File's rows, Reload from disk, the unsaved look, "Apply to
-<weenie>", "Use this table on the weenie", the server offered the weenie's file),
+(`WeenieLook`: `wear_item`, File's rows, Reload from disk, the unsaved look, "Use this
+table on the weenie", the server offered the weenie's file),
 `shown.py` (`Shown`: the base and donor asked for and shown, the pose, the parts, a
 model swapped or a donor's part taken) and `surfaces.py` (`Surfaces`: a part's
 textures read out, the Textures tab, a texture swapped and put back). The words,
 sizes, library keys, small helpers and `Elided` are `common.py`; the id list model
-`Ids`, `id_list` and `FavouriteTools` are `lists.py`. Every name they define is
+`Ids`, `id_list` and `FavouriteTools` are `lists.py`. The Appearance editor's tab of its own is
+`apptab.py` (`AppearanceTab`, this panel made with a `tab_id`, its parts placed in the window's
+panes), with the cleaner Textures and Colours of `cleaner.py` (`texture_class`, `wear_class`). Every name they define is
 imported here too, so `panels.models.view` still answers for each.
 
 **Where the work happens.** Reading and decoding is on the worker's thread
@@ -164,38 +163,34 @@ worker's index, with fixed row sizes, never by reading in a model's data().
 """
 import os
 
-from PySide6.QtCore import (QAbstractListModel, QEvent, QModelIndex, QSize, Qt, QThread,
-                            QTimer, Signal)
-from PySide6.QtGui import QGuiApplication, QIcon, QImage, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QCompleter, QDoubleSpinBox, QHBoxLayout,
-                               QInputDialog, QLabel, QLineEdit, QListView, QMenu, QMessageBox, QPushButton,
+from PySide6.QtCore import QModelIndex, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QGuiApplication, QIcon, QPixmap
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QCompleter, QDialog, QDialogButtonBox, QDoubleSpinBox,
+                               QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton,
                                QSizePolicy, QSplitter, QVBoxLayout, QWidget)
 
-from core import handoff as handoff_names
+from core import gcwindow
+from core.prompts import warn, warning_box
 from core.fileact import RELOAD, FileRow, changed, may_reload, offer
 from core.favourites import Favourites, SETUPS as FAVOURITE_SETUPS
-from core import pathsay, places, projectfolders, rightclick, safewrite, settings, templateproject
+from core import places, rightclick, safewrite, settings
 from core.roomy import Flow, Pages, loose, narrow, scrolling
-from core.dat import dress, effectlib, modelnames, modjson, particles, slots, tailor, texfacts
+from core.dat import dress, modelnames, modjson, particles, slots, tailor, texfacts
 from core.weenie import appearance as looks
 
 from core.view3d import GLView, Thumbnailer
 from core.partmap import PartMap
-from .templates import TemplatePane, filed
-from . import textures as textures_mod
+from .templates import TemplatePane
 from .textures import CELL, TexturePane
 from .wearing import WearPane
-from .worker import Shelf, Worker, begin as begin_effect
+from .worker import Shelf, Worker
 
 # The panel's other modules (this docstring says which holds what). Every name they
 # define, and every name imported above, is still answered for by `panels.models.view`.
-from .common import (ALL_MODELS, ALL_SETUPS, ALL_WEARABLES, ANIMATED, BASE, BASE_KEY, BASE_LIBRARIES,
-                     CANNOT_NAME, CREATURES, DONOR, DONOR_LIBRARIES, DONOR_SHARES, DONOR_VIEW_LEAST,
-                     EFFECT_LIBRARIES, Elided, FX_EMITTERS, FX_KINDS, FX_SCRIPTS, GEAR, ICON, is_effect, K,
-                     KIND_KEY, KINDS_LIMIT, LIBRARY_WORDS, mod_file_ids, MORE, NO_EDITS, NO_EFFECTS,
-                     NO_EMITTERS, NO_PROJECT, NO_SCRIPTS, NO_TABLE, NO_TABLE_ALONE, NOTHING_CHANGED, OBJECTS,
-                     OWN_TABLE, PICK_PROJECT, PLAY_RATE, PROJECT, PROJECT_KEY, project_words, QUICK_SAVE,
-                     ROW, SHOWN_STATE, shown_state, THUMB, THUMB_ROLE, WCID_MASK, WEENIE_LIBRARIES)
+from .common import (ALL_MODELS, ALL_SETUPS, ANIMATED, BASE, BASE_KEY, BASE_LIBRARIES, CANNOT_NAME, CREATURES,
+                     DONOR_LIBRARIES, DONOR_SHARES, DONOR_VIEW_LEAST, Elided, GEAR, ICON, K, KIND_KEY, mod_file_ids,
+                     MORE, NO_EDITS, NO_PROJECT, NO_TABLE, NO_TABLE_ALONE, NOTHING_CHANGED, OBJECTS, OWN_TABLE,
+                     PICK_PROJECT, PLAY_RATE, PROJECT, PROJECT_KEY, QUICK_SAVE, ROW, THUMB, WEENIE_LIBRARIES)
 from .lists import FavouriteTools, id_list, Ids
 from .libraries import Libraries
 from .playing import Playing
@@ -208,13 +203,34 @@ from .weenielook import WeenieLook
 def warn_nothing_changed(parent, text):
     """The warning when a look has no weenie to go on: a plain window with OK,
     no tick box, never turned off (his)."""
-    QMessageBox.warning(parent, NOTHING_CHANGED, text)
+    warn(parent, NOTHING_CHANGED, text)
 
 
-def ask_name(parent, start):
-    """A name for the template being saved, or None when he backs out."""
-    name, ok = QInputDialog.getText(parent, "Save as a template", "A name for what is shown:", text=start)
-    return name.strip() if ok else None
+def ask_save(parent, name, cid, free):
+    """What the template being saved is called and the ClothingBase id it is saved as, or None
+    when he backs out. Starts with `name` and `cid` (0 for none); a changed name takes
+    the next free id `free` in the id's place until he types in the id himself."""
+    box = QDialog(parent)
+    box.setWindowTitle("Save as a template")
+    form = QFormLayout(box)
+    name_box, id_box = QLineEdit(name, box), QLineEdit(f"0x{cid:08X}" if cid else "", box)
+    form.addRow("A name for what is shown:", name_box)
+    form.addRow("ClothingBase id it is saved as:", id_box)
+    hand = []
+
+    def renamed(text):
+        if not hand:
+            take = cid if text.strip() == name else free
+            id_box.setText(f"0x{take:08X}" if take else "")
+    name_box.textEdited.connect(renamed)
+    id_box.textEdited.connect(lambda _t: hand.append(1))
+    buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, box)
+    buttons.accepted.connect(box.accept)
+    buttons.rejected.connect(box.reject)
+    form.addRow(buttons)
+    if not box.exec():
+        return None
+    return name_box.text().strip(), id_box.text().strip()
 
 
 def ask(parent, title, text):
@@ -223,28 +239,23 @@ def ask(parent, title, text):
                                 QMessageBox.No) == QMessageBox.Yes
 
 
-def ask_or_cancel(parent, title, text):
-    """True for Yes, False for No, None when the window is closed (its X or Escape):
-    a third button, Cancel, is what Escape presses (Qt gives Escape to a Yes/No
-    box's No, which would make closing the window an answer)."""
-    box = QMessageBox(QMessageBox.Question, title, text,
-                      QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel, parent)
-    box.setDefaultButton(QMessageBox.No)
-    box.setEscapeButton(QMessageBox.Cancel)
+def ask_left(parent, title, text, whole, fix=""):
+    """Save or Cancel, the default Cancel, before a save that leaves bodies out of its swaps, and with
+    `fix` a button of those words that puts the new textures on them too: True (Save), False (Cancel)
+    or "fix". The whole list under Show Details only when the text holds part of it: a list shown
+    whole twice was copied twice (`core.prompts.warning_box`)."""
+    box = warning_box(parent, title, text, QMessageBox.Save | QMessageBox.Cancel)
+    box.setDefaultButton(QMessageBox.Cancel)
+    fixing = box.addButton(fix, QMessageBox.AcceptRole) if fix else None
+    if whole:
+        box.setDetailedText(whole)
     got = box.exec()
-    return True if got == QMessageBox.Yes else False if got == QMessageBox.No else None
+    if fixing is not None and box.clickedButton() is fixing:
+        return "fix"
+    return got == QMessageBox.Save
 
 
 class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWidget):
-    def _real_confirm(self, title, text):
-        """The question as he sees it. "Put on server" has a Cancel (Escape, the X): that
-        is neither yes nor no, so `cancelled_ask` is set and the answer is False."""
-        if title != "Put on server":
-            return ask(self, title, text)
-        got = ask_or_cancel(self, title, text)
-        self.cancelled_ask = got is None
-        return bool(got)
-
     open_dat = Signal(str, str)       # the portal dat, and the highres dat to read beside it ("" for none)
     want_names = Signal(str)
     want_thumbs = Signal(list)
@@ -252,24 +263,35 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
     want = Signal(object)
     want_strips = Signal(object)
     want_mod = Signal(str)            # the clothing mod's folder to dress with, "" for none
-    want_staging = Signal(str)        # the folder templates are read from, "" for none
-    want_save = Signal(object)        # a template to make and stage: Worker.save_template
+    want_templates_folder = Signal(str)   # the folder templates are read from (the mod's json folder), "" for none
+    want_save = Signal(object)        # a template to make and save: Worker.save_template
     want_look = Signal(object)        # a creature's dat ClothingBase, to show it dressed: Worker.look
     want_animation = Signal(object)   # a Setup's default animation, to play: Worker.animation
     want_shelf = Signal(object)       # a library of weenies' rows: Shelf.read
     want_effect = Signal(object)      # an effect picked in the effect libraries: Worker.effect
     stop = Signal()
+    # what the Textures and Colours pages are made from: the Appearance editor's tab (`apptab.py`) makes
+    # the cleaner ones (step 10)
+    texture_class, wear_class = TexturePane, WearPane
+    templates_class = TemplatePane
+    fit_parts = False                 # the body diagrams' tiles fitted to their room (the tab's, `apptab.py`)
 
-    def __init__(self, services=None):
+    def __init__(self, services=None, tab_id=None):
         super().__init__()
         self.services = services or {}
+        self.tab_id = tab_id           # the Appearance editor's tab (`apptab.py`), or None: built alone (a suite's)
+        self.pid = tab_id or "models"  # what File, Edit and Modified know it by
         self.index = None
         self.number = 0                # the base view's newest request
+        self.quiet_number = -1          # a request nobody made (the mod read again): its line gives way
+        self.scene_said = ""            # the last line a scene wrote in the status line
         self.unframed = False          # a new base asked for and not yet shown: frame it when it is
         self.awaited = None            # a creature template whose ClothingBase the worker is asked for
-        self.editing = None            # (what is shown, id): the staged template a save goes over
+        self.save_shown = []           # what was shown when each save still under way was asked, oldest first
+        self.editing = None            # (what is shown, id): the template a save goes over
         self.mine = None               # that template, as last listed; None when a save makes a new one
         self.opened = None             # (what is shown, note): the template it was opened from, kept by a save
+        self.one_body_for = {}         # ("wear", ClothingBase) -> "This body only" as that look has it
         self.free_id = 0               # the next id nothing has, for a new one
         self.named_for = None          # the template the name box was last filled from
         self.scene = None
@@ -299,9 +321,11 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         self.shown_row = None          # the weenie row the model shown came from, for its effect table
         self.fx_listed = None          # the effect table whose kinds are listed
         self.warn = lambda text: warn_nothing_changed(self, text)   # a test answers in his place
-        self.templates_staged = []     # the staging folder's templates, as last listed
+        self.templates_staged = []     # the mod folder's templates, as last listed
         self.models_over = {}          # part index -> gfx id
-        self.textures_over = {}        # (part index, old 0x05) -> new 0x05
+        self.textures_over = {}        # (part index, old 0x05) -> new 0x05; (part, old, body Setup): that body alone
+        self.swaps_on = None           # the body's index the swaps by hand were last made on (`Shown._ask`)
+        self.worn_setup = None         # the Setup of the weenie whose look is worn: its model on the ground
         self.placement = 0
         self.part = None               # the selected part's index
         self.hand_pick = None          # a base part clicked by hand: donor parts go there while it holds
@@ -328,13 +352,75 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         self.weenie_folder = self.places.get(places.WEENIES)
         self.mod_folder = self.places.get(places.MOD)
         self.mod = {"folder": "", "said": "", "problems": [], "ids": [], "new": [], "staged": []}
-        self.staging = self.places.get(places.STAGING)
-        self.put_cancelled = False     # the last "Put on server" question was closed, not answered
-        self.cancelled_ask = False     # set by the real question when he closed it: neither a yes nor a no
-        self.confirm = self._real_confirm   # a test answers for him
-        self.ask_name = lambda start: ask_name(self, start)
+        self.confirm = lambda title, text: ask(self, title, text)   # a test answers for him
+        self.confirm_left = lambda title, text, whole, fix="": ask_left(self, title, text, whole, fix)   # a test answers too
+        self.ask_save = lambda name, cid, free: ask_save(self, name, cid, free)
 
+        self._build_workers()
+
+        top = self._build_top()
+
+        left = self._build_left()
+
+        centre = self._build_centre()
+
+        right = self._build_donor()
+
+        self._build_tabs(right)
+
+        split = QSplitter()
+        split.addWidget(left)
+        split.addWidget(centre)
+        split.addWidget(self.tabs)
+        split.setStretchFactor(1, 4)
+        split.setStretchFactor(2, 2)
+        self.split = split
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        loose(self.status)
+        self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        v = QVBoxLayout(self)
+        v.addLayout(top)
+        v.addWidget(split, 1)
+        # Two lines' room, always, and a bar when it says more. A wrapped label
+        # laid straight in made the window's least height follow its width: it
+        # could be made wider but not taller, until it was made narrower.
+        self.status_box = scrolling(self.status)
+        self.status_box.setFixedHeight(2 * self.status.fontMetrics().lineSpacing() + 6)
+        self.status.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        v.addWidget(self.status_box)
+        # how the room is shared until he drags a line: nothing's least size
+        # decides it now, so it is said (Qt keeps the proportions at any width)
+        # the two lists' columns are given room for a name by the font's own
+        # measure (their picture, and a name of about 26 letters), not a fixed 150
+        names = ICON + 20 + self.fontMetrics().horizontalAdvance("1234 Olthoi Warrior Scarab")
+        split.setSizes([names, 700, max(350, names)])
+        centre.setSizes([420, 280])
+        for sp, key in ((split, "split2"), (centre, "centre"), (right, "donor"),
+                        (self.part_side, "parts")):
+            sp.setHandleWidth(7)          # wide enough to find and grab
+            settings.restore_splitter(sp, K + key)
+            sp.splitterMoved.connect(lambda *_a, sp=sp, key=key: settings.keep_splitter(sp, K + key))
+        app = QGuiApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self._shutdown, Qt.UniqueConnection)
+
+        if self.services.get("unsaved") is not None:       # swaps and added colours not yet a template
+            self.services["unsaved"].register("Appearance editor", self.unsaved_work, self.save_unsaved,
+                                              self.discard_unsaved)
+        # File's rows; the Templates tab's own while it is shown
+        offer(self.services, self.pid, self.file_rows, self.unsaved_work, self.edit_rows)
+        self.tabs.currentChanged.connect(lambda _i: changed(self.services, self.pid))
+        dat = self.places.get(places.DAT)
+        if dat:
+            self.open(dat)
+        else:
+            self.status.setText("Set the client's portal dat to begin: Folders ▸ Client portal dat")
+
+    def _build_workers(self):
+        """The dat's worker and the library shelf, each on a thread of its own, and the timers."""
         self.worker = Worker()
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self.thread = QThread(self)
         self.worker.moveToThread(self.thread)
         self.open_dat.connect(self.worker.open)
@@ -346,7 +432,7 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         self.want_facts.connect(self.worker.facts)
         self.want_mod.connect(self.worker.set_mod)
         self.worker.mod_read.connect(self._mod_read)
-        self.want_staging.connect(self.worker.set_staging)
+        self.want_templates_folder.connect(self.worker.set_templates_folder)
         self.want_save.connect(self.worker.save_template)
         self.worker.template_saved.connect(self._template_saved)
         self.want_look.connect(self.worker.look)
@@ -357,6 +443,7 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         self.worker.indexed.connect(self._indexed)
         self.worker.scene_ready.connect(self._scene)
         self.worker.failed.connect(self._failed)
+        self.worker.donor_failed.connect(self._donor_failed)
         self.want_animation.connect(self.worker.animation)
         self.worker.animation_ready.connect(self._animation)
         self.want_effect.connect(self.worker.effect)
@@ -381,6 +468,8 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         self.thumb_timer.timeout.connect(self.want_visible)
         self.thumb_timer.start()
 
+    def _build_top(self):
+        """The line along the top: the clothing mod, This body only, what is loaded."""
         # top: what is loaded, in one line cut short; the dat and the folders
         # are set in the Folders menu (core/places.py)
         top = QHBoxLayout()
@@ -394,11 +483,19 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         self.use_mod.setChecked(settings.load_value(K + "usemod", True, cast=bool))
         self.use_mod.toggled.connect(self._use_mod)
         top.addWidget(self.use_mod)
+        # swaps by hand on every body the look has, or on the body shown alone: the
+        # look's own, saved in its file (`Staging._one_body_shown`)
+        self.one_body = QCheckBox("This body only")
+        self.one_body.toggled.connect(self._one_body_ticked)
+        top.addWidget(self.one_body)
         top.addWidget(self.loaded, 1)
         self.mod_tip = ""             # what the mod's files said, for the line's tip
         self._say_where()
         self.places.listen(self._place_changed)
+        return top
 
+    def _build_left(self):
+        """The left column: the library, its search and list, the effect libraries' controls."""
         # the current project, whose weenies are a library
         self.projects = self.services.get("projects")
         # left: the base to build on, from a library
@@ -496,7 +593,10 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         lv.addLayout(self.fav_tools)
         self.left_column = lv          # the wearables' body goes here, once made
         lv.addWidget(self.list, 1)
+        return left
 
+    def _build_centre(self):
+        """The centre: the base in 3D with its tools, its parts, and what is swapped."""
         # centre: the base in 3D, its parts, and what is swapped
         self.view = GLView()
         self.view.reach = GLView.FITTING    # the whole model in the picture, head and feet too
@@ -530,10 +630,13 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
                                     "model alone")
         self.effects_box.setChecked(settings.load_value(K + "effects", True, cast=bool))
         self.effects_box.toggled.connect(self._effects_toggled)
-        for w in (QLabel("Pose:"), self.pose, reset_view, reset_all, self.high, self.highlight,
+        self.pose_label = QLabel("Pose:")
+        self.pose_label.setVisible(False)     # shown only for a Setup with several poses
+        self.pose.setVisible(False)
+        for w in (self.pose_label, self.pose, reset_view, reset_all, self.high, self.highlight,
                   self.effects_box):
             row.addWidget(w)
-        self.parts = PartMap(self.icon_of)
+        self.parts = PartMap(self.icon_of, fit=self.fit_parts)
         self.parts.picked.connect(self.pick_part)
         tex_b = QPushButton("Textures")
         tex_b.setToolTip("Every texture, to try on the picked surface")
@@ -558,6 +661,11 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         self.part_side = below
         self.changes = QLabel("")
         self.changes.setWordWrap(True)
+        # the body shown is not the one the swaps were made on: how Save gives them to it (`Shown._body_note`)
+        self.body_note = QLabel("")
+        self.body_note.setWordWrap(True)
+        self.body_note.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.body_note.hide()
         self.changes.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.list_swaps = QCheckBox("List swaps")
         self.list_swaps.setToolTip("Below the parts, every model and texture swapped on the base")
@@ -567,18 +675,10 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         if not self.list_swaps.isChecked():     # hidden only: shown, it comes with its layout, not as a window
             self.changes.hide()
         row.addWidget(self.list_swaps)
-        # Save as template… and Apply to weenie are rows of File; `file_rows`
+        # Save as template… is a row of File; `file_rows`
         self.save_b = FileRow(QUICK_SAVE, self, self.quick_save,
-                              tip="Save what is shown as a template in the staging folder, under a name you give "
+                              tip="Save what is shown as a template into the mod's folder, under a name you give "
                               "and the next free ClothingBase id - the Templates tab's Save template, from here")
-        self.apply_b = FileRow("Apply to weenie", self, lambda: self.apply_to_weenie(),
-                               tip="Put what is shown on the weenie it was opened from with the Weenie "
-                               "panel's \"Edit appearance\": a changed look is saved as a ClothingBase of "
-                               "its own in the staging folder and the weenie given it, you are asked "
-                               "whether to put it on the server, and the Weenie panel shows the weenie, "
-                               "not yet saved. A look that only picks another colouring or Shade "
-                               "sets those and makes no ClothingBase")
-        self.apply_b.setVisible(False)          # only for a look opened from a weenie; hidden, it is greyed
         # Reload from disk (F5) reads the file the look came from again; `file_rows` says
         # when there is none
         self.reload_row = FileRow(RELOAD, self, lambda: self.reload())
@@ -590,6 +690,7 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         lv2 = QVBoxLayout(lower)
         lv2.setContentsMargins(0, 0, 0, 0)
         lv2.addWidget(below, 1)
+        lv2.addWidget(self.body_note)
         lv2.addWidget(self.changes)
         lower = scrolling(lower)          # a body's diagram is scrolled to, not made room for
         self.lower_scroll = lower
@@ -624,11 +725,14 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         centre.setStretchFactor(0, 3)
         centre.setStretchFactor(1, 2)
         self.centre_split = centre
+        return centre
 
+    def _build_donor(self):
+        """The Donor model tab: the donor library, its view and parts."""
         # right: the donor to take parts from, from a library
         self.donor_mode = self._library_choice(DONOR_LIBRARIES, "donorlibrary")
-        self.donor_mode.setToolTip("Which library the donors are listed from: a weenie gives its Setup "
-                                   "as the donor")
+        self.donor_mode.setToolTip("Which library the donors are listed from: a weenie worn on a body is shown "
+                                   "worn; any other gives its Setup as the donor")
         self.donor_mode.currentIndexChanged.connect(self._donor_mode_picked)
         self.donor_note = QLabel("")
         self.donor_note.setWordWrap(True)
@@ -650,10 +754,14 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         self.donor_view.reach = GLView.FITTING
         self.donor_view.setMinimumSize(200, DONOR_VIEW_LEAST)
         self.donor_view.picked.connect(self.select_donor_part)
-        self.donor_parts = PartMap(self.icon_of)
+        self.donor_parts = PartMap(self.icon_of, fit=self.fit_parts)
         self.donor_parts.picked.connect(self.select_donor_part)
         self.where = QLabel("")
         self.where.setWordWrap(True)
+        # what the donor is shown as: a weenie worn on a body, or that it cannot be drawn
+        self.donor_said = QLabel("")
+        self.donor_said.setWordWrap(True)
+        self.donor_said.hide()
         # how the donor is shown, and whether a click takes its part
         self.donor_3d = QCheckBox("Show the donor in 3D")
         self.donor_3d.setToolTip("Off, the donor's view is hidden and its list and parts get the room")
@@ -689,6 +797,7 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         low_r = QWidget()
         rv2 = QVBoxLayout(low_r)
         rv2.setContentsMargins(0, 0, 0, 0)
+        rv2.addWidget(self.donor_said)
         rv2.addWidget(scrolling(self.donor_parts), 1)      # a body's diagram is scrolled to, as the base's is: it
                                                            # no longer sets the least height of the tab's lower third
         take_row = QHBoxLayout()
@@ -701,14 +810,17 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
             right.setStretchFactor(right.count() - 1, stretch)
         right.setSizes([n * 10 for n in DONOR_SHARES])      # how it opens, until a line is dragged (restored below)
         self.donor_split = right
+        return right
 
+    def _build_tabs(self, right):
+        """The right-hand tabs: Donor model, Textures, Colours and Templates."""
         # the textures: what the base wears, and what to try instead
         self.tex_ids = Ids(self.texture_label, icon=self.icon_of, size=CELL)
         self.part_worn = Ids(self.worn_label, icon=self.icon_of, size=CELL, thumb=lambda k: k[3])
         # a worn part's textures as worn, in the body's colours
         self.worn_icons = {}           # (part, shown 0x05) -> QIcon
         self.part_worn.decorate = lambda k: self.worn_icons.get((k[0], k[3]))
-        self.texpane = TexturePane(self.part_worn, self.tex_ids, THUMB)
+        self.texpane = self.texture_class(self.part_worn, self.tex_ids, THUMB)
         self.part_side.addWidget(self.texpane.head)
         self.part_buttons.addWidget(self.texpane.head_back)
         self.part_side.setStretchFactor(0, 3)
@@ -724,11 +836,8 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         self.tabs.addTab(right, "Donor model")
         self.tabs.addTab(self.texpane, "Textures")
         # a body from character creation wearing an item, in its colours
-        self.wear = WearPane(self.label_of)
+        self.wear = self.wear_class(self.label_of)
         self.wear.changed.connect(self._wear)
-        handoff = self.services.get("handoff")
-        if handoff is not None:
-            handoff.accept_wear(self.wear_item)
         self.wear.body_changed.connect(self._wear_body)
         self.wear.grid_wanted.connect(self.want_strips)
         self.worker.strips_ready.connect(self.wear.strips)
@@ -739,71 +848,18 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         self.wear.body_box.setVisible(False)
         self.tabs.addTab(self.wear, "Colours")
         # what is shown saved as a template, and the templates there are
-        self.templates = TemplatePane()
+        self.templates = self.templates_class()
         self.templates.save_wanted.connect(self.save_template)
         self.templates.open_wanted.connect(self.open_template)
         self.templates.use_wanted.connect(self.use_template)
-        self.templates.publish_wanted.connect(self.publish_template)
         self.templates.new_wanted.connect(self.new_weenie)
         self.templates.to_project_wanted.connect(self.copy_to_project)
+        self.templates.delete_wanted.connect(self.delete_templates)
         if self.projects is not None:
             self.projects.listen(self._projects_changed)
         self.templates.icon_of = self.icons_get
         self.tabs.addTab(self.templates, "Templates")
         self._fill_templates()
-
-        split = QSplitter()
-        split.addWidget(left)
-        split.addWidget(centre)
-        split.addWidget(self.tabs)
-        split.setStretchFactor(1, 4)
-        split.setStretchFactor(2, 2)
-        self.split = split
-        self.stacked = False              # the tabs under the view, not beside it (`_arrange`)
-        self.side_by_side = 0             # the width the three columns need side by side
-        self.column_sizes = None
-        self.status = QLabel("")
-        self.status.setWordWrap(True)
-        loose(self.status)
-        self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        v = QVBoxLayout(self)
-        v.addLayout(top)
-        v.addWidget(split, 1)
-        # Two lines' room, always, and a bar when it says more. A wrapped label
-        # laid straight in made the window's least height follow its width: it
-        # could be made wider but not taller, until it was made narrower.
-        self.status_box = scrolling(self.status)
-        self.status_box.setFixedHeight(2 * self.status.fontMetrics().lineSpacing() + 6)
-        self.status.setAlignment(Qt.AlignLeft | Qt.AlignTop)
-        v.addWidget(self.status_box)
-        # how the room is shared until he drags a line: nothing's least size
-        # decides it now, so it is said (Qt keeps the proportions at any width)
-        # the two lists' columns are given room for a name by the font's own
-        # measure (their picture, and a name of about 26 letters), not a fixed 150
-        names = ICON + 20 + self.fontMetrics().horizontalAdvance("1234 Olthoi Warrior Scarab")
-        split.setSizes([names, 700, max(350, names)])
-        centre.setSizes([420, 280])
-        for sp, key in ((split, "split2"), (centre, "centre"), (right, "donor"),
-                        (self.part_side, "parts")):
-            sp.setHandleWidth(7)          # wide enough to find and grab
-            settings.restore_splitter(sp, K + key)
-            sp.splitterMoved.connect(lambda *_a, sp=sp, key=key: (self.stacked and key in ("split2", "centre"))
-                                    or settings.keep_splitter(sp, K + key))
-        app = QGuiApplication.instance()
-        if app is not None:
-            app.aboutToQuit.connect(self._shutdown, Qt.UniqueConnection)
-
-        if self.services.get("unsaved") is not None:       # swaps and added colours not yet a template
-            self.services["unsaved"].register("Appearance editor", self.unsaved_work, self.save_unsaved,
-                                              self.discard_unsaved)
-        # File's rows; the Templates tab's own while it is shown
-        offer(self.services, "models", self.file_rows, self.unsaved_work)
-        self.tabs.currentChanged.connect(lambda _i: changed(self.services, "models"))
-        dat = self.places.get(places.DAT)
-        if dat:
-            self.open(dat)
-        else:
-            self.status.setText("Set the client's portal dat to begin: Folders ▸ Client portal dat")
 
     # ---- opening ---------------------------------------------------------------
     def _place_changed(self, key):
@@ -821,8 +877,6 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
             self._weenie_folder(self.places.get(places.WEENIES))
         elif key == places.MOD:
             self._mod_folder(self.places.get(places.MOD))
-        elif key == places.STAGING:
-            self._staging_folder(self.places.get(places.STAGING))
 
     def _say_where(self):
         """The top line: what is loaded, and where to set what is missing."""
@@ -861,7 +915,7 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
             self.places.set(places.DAT, path)     # heard by _place_changed: the same path, nothing more
         self._say_where()
         self.status.setText("Reading the dat's Setups, models and textures…")
-        self.want_staging.emit(self.staging)      # templates too
+        self.want_templates_folder.emit(self.templates_dir())      # templates too
         self.want_mod.emit(self.mod_in_use())     # read with the dat, before it is shown
         self.open_dat.emit(path, self.places.get(places.HIGHDAT))
 
@@ -885,44 +939,15 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         self._show_mod(index.get("mod") or self.mod)
         if self.pending_wear is not None:
             self.wear_item(self.pending_wear)
+        if getattr(self, "pending_file", None):          # a look file asked for before the dat was read
+            path, self.pending_file = self.pending_file, None
+            self.show_file(path)
         self._say_where()
         self.want_names.emit(self.weenie_folder)
 
-    # ---- the right column, under the view when the panel is narrow ------------------
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        if self.isVisible():
-            self._arrange()
-
-    def _arrange(self):
-        """Below the width the three columns need, the right column (the tabs) goes
-        under the view, in the centre column; wide again, it goes back. The width needed is what the three columns' own least sizes add up to,
-        measured while they stand side by side, so it follows the font; the switch
-        back needs 100 pixels more than the switch away, so it does not flicker."""
-        w = self.width()
-        if not self.stacked:
-            self.side_by_side = self.minimumSizeHint().width()
-            if w < self.side_by_side + 150:
-                self._stack(True)
-        elif w >= self.side_by_side + 250:
-            self._stack(False)
-
-    def _stack(self, on):
-        if on == self.stacked:
-            return
-        if on:
-            self.column_sizes = (self.split.sizes(), self.centre_split.sizes())
-            self.centre_split.addWidget(self.tabs)
-            self.centre_split.setStretchFactor(2, 2)
-            self.split.setSizes([self.column_sizes[0][0], 700])
-            self.centre_split.setSizes([3, 2, 2])
-        else:
-            self.split.addWidget(self.tabs)
-            self.split.setStretchFactor(2, 2)
-            self.split.setSizes(self.column_sizes[0])
-            self.centre_split.setSizes(self.column_sizes[1])
-        self.stacked = on
-        self.updateGeometry()
+    def edit_rows(self):
+        """Edit's rows: none here; Undo and Redo are the Appearance editor's tab's (`apptab.py`)."""
+        return []
 
     # ---- closing ---------------------------------------------------------------
     def _shutdown(self):
@@ -943,7 +968,3 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         self.donor_view.release_gl()
         self._shutdown()
         super().closeEvent(event)
-
-
-def build(services):
-    return ModelsPanel(services)

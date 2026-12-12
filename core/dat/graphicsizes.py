@@ -54,6 +54,7 @@ from array import array
 
 from . import meshes, particles
 from . import touchshapes as TS
+from .. import safewrite
 
 VERSION = 1
 DEFAULT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data",
@@ -325,11 +326,8 @@ def forget():
 
 
 def save(sizes, dest):
-    """Write the table to `dest` (a .json.gz), through a file beside it."""
-    tmp = dest + ".part"
-    with gzip.open(tmp, "wt", encoding="utf-8") as fh:
-        json.dump(sizes.to_json(), fh, separators=(",", ":"))
-    os.replace(tmp, dest)
+    """Write the table to `dest` (a .json.gz), through a file beside it (`core.safewrite`)."""
+    safewrite.write_bytes(dest, gzip.compress(json.dumps(sizes.to_json(), separators=(",", ":")).encode("utf-8")))
 
 
 # ---- the builder -------------------------------------------------------------------------

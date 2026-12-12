@@ -6,7 +6,6 @@ than one of the editor's modules reads lives here, so each of them imports it fr
 place.
 """
 import os
-import re
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QColor, QKeySequence, QPainter
@@ -43,17 +42,13 @@ SELECT, PLACE, ROTATE = "select", "place", "rotate"
 NAMES_SHOWN = 2000                     # rows the weenie list shows for one search
 ROW = QSize(120, 20)
 TEMPLATES_TAB = "Generator Placement Templates"       # his name for them
-NAMES_SPLIT = [1000, 2000]             # the Weenies tab: how a weenie is placed the top third, the weenies two
 # beside Place with nothing chosen: no longer a button; a weenie is chosen in the Weenies sections of the left column
 NO_WEENIE = "No weenie chosen to place"
 NEW_GENERATOR_PROMPT = "generator.new"  # core/prompts.py: before a new generator's file is written
-EDIT_MENU = "Edit"                     # the drop-down that says what is edited (once "Mode")
 EDIT_TOOLS = "Edit tools"              # the floating window of the editing tools
 EDIT_CORNERS = (TOP_LEFT, BOTTOM_LEFT, TOP_RIGHT, BOTTOM_RIGHT)
-BASE_TAB, PROJECT_TAB, TEMPLATE_TAB, SQL_TAB = "Base ACE weenies", "Project weenies", "Template weenies", "SQL"
-SQL_HINT = "Type here: what reads as this SQL is taken, and the map follows. Nothing is written to a file."
+BASE_TAB, PROJECT_TAB, TEMPLATE_TAB = "Base ACE weenies", "Project weenies", "Template weenies"
 NO_PROJECT_WEENIES = "Pick a project in the Project menu to list its weenies here."
-SQL_WAIT = 300                         # ms after the last key before typed SQL is read
 GEN_HEADER = "How a weenie is placed"   # the box at the top of the Weenies tab
 # the ways a weenie placed can be made, in the "As" drop-down, each with its one line of
 # meaning
@@ -92,7 +87,6 @@ SCATTER_NO_COUNTS = ("Its weenie file is not known or does not read whole, so it
                      "alive, Makes as it starts) cannot be read or written here.")
 STAND_FIRST = "Stand the generator first: the next click on the map stands it, and places no weenie"
 STEP_DONE = "  (done)"
-PAGE_BUTTON = "Open the Relative placement generator page"
 # the Row settings tab: (the row's column, what it is called there)
 ROW_FIELDS = (("probability", "Chance (-1: always made)"), ("init_Create", "How many each time"),
               ("max_Create", "Most alive at once"), ("delay", "Seconds before made again"),
@@ -111,9 +105,7 @@ LEGEND_SHARE = 0.45                # ... and at most this part of the map's widt
 LEGEND_SLACK = 12                  # pixels a legend row needs beside its tick and its words
 LEGEND_NAME_EM = 6                 # the Legend is never so narrow that a row's name has less than this many digit
                                    # widths beside its WCID and count
-LIST_EM = 43                       # the landblock list's pane opens up to this many digit widths of its font
-LIST_SHARE = 0.35                  # ... and at most this part of the window
-MODE_EM, MODE_LEAST = 46, 120      # the Edit button: widest, in digit widths of its own font, cut short past it; least
+                                   # was a Linux figure and cut his words on Windows), cut short past it; least
 LAND_CAPTION = "open land"         # written in the open land's square on the map
 LAND_TIP = ("Open land: this landblock's own ground, 192 m across - hills, water, roads, "
             "and the trees, rocks and buildings on it. A dungeon landblock has this ground "
@@ -152,11 +144,37 @@ HEIGHT_TIP = ("The picked thing's height, z in metres, as written in its row: ty
               "server's check runs again." % placephysics.LIFT)
 PUT_TIP = "Move it to where the server's check says it will stand (one Undo)"
 RAISE_TIP = "Raise it to where the server's check says it would be made (one Undo)"
+COPY_LOC = "Copy /loc"            # the line /teleloc reads, on the clipboard
 PUT_LABEL = "Put it where the server will"
 RAISE_LABEL = f"Raise it {placephysics.LIFT:g} m"
 NO_ROOM_COLOUR = QColor(255, 150, 30)   # the cross on a thing the server cannot make there
+# the ring on a thing closer than "Flag closer than" to another: magenta and dotted, so it is
+# never taken for a hot spot's red reach (a tester's note 9: "flag closer than ring needs a
+# seperate color than hotspot rings"); no other mark on the map is magenta
+CLOSE_EDGE = QColor(255, 80, 230)
+CLOSE_RING = "with a magenta dotted ring"     # the words for it, in the box's tooltips
+CLOSE_WORDS = "Ring two things " + CLOSE_RING
 REACH_EDGE = QColor(235, 55, 55)        # a hot spot's reach: a red edge
 REACH_FILL = QColor(235, 55, 55, 46)    # ... over a red wash this transparent, of 255
+PLATE_ROW = "platereach"                # ... and the same for every pressure plate's
+HEAR_ROW = "hearing"                    # ... and for every signal-hearing circle
+HEAR_EDGE = QColor(60, 190, 225)        # a weenie's signal-hearing circle: a cyan edge, dashed
+HEAR_FILL = QColor(60, 190, 225, 34)    # ... over a wash this transparent, of 255
+HEAR_TIP = ("The cyan dashed circles: round each weenie on this landblock that hears local signals "
+            "(HearLocalSignals not 0), as far as a signal reaches it - its HearLocalSignalsRadius "
+            "(0 when not set) from its edge, so its radius plus its own body's. The sender's own "
+            "body adds more and is not drawn. A signal is heard only on the landblock it is sent "
+            "on, so a circle stops at this landblock's edge. A drawing only: nothing is saved or "
+            "checked by it.")
+FIRE_COLOUR = QColor(255, 220, 90)      # a trap's line of fire and its caster
+FIRE_ROW = "fireline"                   # the Legend's tick for every trap's line of fire
+OFTEN_ROW = "fireoften"                 # ... and for the words of how often it fires
+FIRE_TEXT, OFTEN_TEXT = "Line of fire", "How often it fires"
+FIRE_TIP = ("The yellow arrows: each trap of the Traps tab's line of fire, along its facing and ending at the first "
+            "wall (walls stop a shot). Where no wall is in the way it runs to the landblock's edge. A drawing only: "
+            "nothing is saved by it.")
+OFTEN_TIP = ("The words beside each trap standing from the Traps tab: how often a hidden caster fires, from the delays "
+             "set there. A drawing only: nothing is saved by it.")
 REACH_ROW = "reach"                     # the Legend's tick for every hot spot's circle: its data, in place of a WCID
 REACH_TIP = ("The red circles: round each hot spot and pressure plate on this landblock, as far as "
              "it touches a player - its Setup's own touch shape, read from your portal dat (or, for "
@@ -165,6 +183,16 @@ REACH_TIP = ("The red circles: round each hot spot and pressure plate on this la
              "hot spot never touches a player in the next landblock, so its circle stops at this "
              "landblock's edge. A "
              "drawing only: nothing is saved or checked by it.")
+PAST_ROW = "past"                       # the Legend's tick for the cells past the landblock's count
+PAST_ROW_TEXT = "Cells past the count"  # ... its words, the number of them after
+PAST_EDGE = QColor(225, 160, 70)        # their outline, dashed
+PAST_FILL = QColor(225, 160, 70, 40)    # ... over a wash this faint, of 255
+PAST_TIP = ("Cells your cell dat holds for this landblock past the number its own header counts. "
+            "The landblock's list of cells stops at that number, and the server's choice of the "
+            "room a thing stands in looks only there, so they are hidden: on 0x0007 they lie over "
+            "the counted rooms like a second dungeon. A thing written with one of their numbers is "
+            "still made there, and the Checks tab says so. Tick to draw them faded, with a dashed "
+            "outline, in case they are wanted.")
 ROAD_COLOUR = QColor(132, 110, 76)      # a road on open land
 BUILDING_COLOUR = QColor(236, 214, 168)  # a building's outline on open land
 SCENERY_COLOUR = QColor(30, 44, 24)      # a tree or rock on open land
@@ -195,6 +223,12 @@ LINK_ROW = "link:"                     # a generator list row's data: LINK_ROW a
 # File's rows: Ctrl+S, the window's own key, is Save landblock on the Landblock page
 SAVE_LANDBLOCK, SAVE_LANDBLOCK_AS = "Save landblock", "Save landblock as\u2026"
 SAVE_GENERATOR, SAVE_GENERATOR_AS = "Save generator", "Save generator as\u2026"
+# Make project copy: the words every other kind uses, on the View box's header
+# and in the Library's right click; one writer, Save landblock's
+MAKE_COPY = "Make project copy"
+MAKE_COPY_TIP = ("Write this landblock into project {name}'s landblocks folder as {file}, the landblock's own number "
+                 "(File \u25b8 Save landblock's writer); a file the project already has for it is asked about first")
+MAKE_COPY_NO_PROJECT = "Pick a project in the Project menu first: a project copy is written into its landblocks folder"
 INCLUDE_BASE, SAVE_ANYWAY = "include", "anyway"  # what is done with base ACE's left-out rows
 OPEN_FILE_LABEL = "Open a landblock file…"
 LOOK_BASE, BACK_TO = "Base ACE's original", "Back to {}'s version"
@@ -302,6 +336,12 @@ class CutButton(QToolButton):
 
     def whole(self):
         return self._whole
+
+    def set_widest(self, widest):
+        """Ask for at most `widest` pixels (a landblock tab's weenie to place has its row to itself)."""
+        self._widest, self._em = widest, None
+        self._cut()
+        self.updateGeometry()
 
     def set_whole(self, text):
         self._whole = text
@@ -503,7 +543,5 @@ class ElideLabel(QLabel):
 SELECTED_NONE = "Nothing selected"
 NO_CELL_DAT = "No floor plans: set Folders \u25b8 Client cell dat"
 NO_PORTAL_DAT = "No floor plans: set Folders \u25b8 Client portal dat"
-BASE_ONLY = "Base ACE"         # a landblock listed from base ACE's files: no cell dat read
-OWN_ONLY = "project file"      # a landblock listed because the current project has a file for it
-LAND_ONLY = "open land"        # a landblock typed in full that has no cells: opened as open ground
-_FULL_ID = re.compile(r"[0-9a-f]{4}|[0-9a-f]{8}")
+from core.landblock.landblocklist import BASE_ONLY, LAND_ONLY, OWN_ONLY       # noqa: E402,F401  the list's kinds (core/landblock/landblocklist.py)
+from core.landblock.landblocklist import FULL_ID as _FULL_ID                  # noqa: E402,F401

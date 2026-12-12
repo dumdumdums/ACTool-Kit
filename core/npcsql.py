@@ -91,6 +91,57 @@ LOOK_KEYS = frozenset([HERITAGE, GENDER, HAIRSTYLE, SEX_WORD, RACE_WORD, SETUP, 
                                                   npc.D_PHYSICS)])
 KEPT_LOOK = "kept as typed; the Look tab still shows its own."
 
+# ---- a stock NPC's look read back (open item 18; his answers N1-N4, Dec 8) --------------------
+# The tables character creation sets for a race and sex: one an NPC has of its own, or lacks, is kept as
+# it is and said, never blocking its look.
+CHARGEN_TABLES = frozenset((npc.T_DID, k) for k in (npc.D_MOTION, npc.D_SOUND, npc.D_COMBAT, npc.D_BASE,
+                                                     npc.D_PHYSICS))
+# an NPC's own outfit: a ClothingBase of the dat's, with its PaletteTemplate and Shade
+OUTFIT_KEYS = frozenset([CLOTH, TEMPLATE, CSHADE])
+RACE_WORDS = frozenset([RACE_WORD, SEX_WORD])
+# the face's rows: part of a face pinned that the picks cannot hold keeps the look from reading back
+FACE_KEYS = frozenset([HEAD, HAIRSTYLE] + [k for _p, _w, new, old in PAIRS for k in (new, old)]
+                      + [k for _p, _w, k in COLOURS])
+def ace_race(w):
+    """(HeritageGroup, Gender) as ACE reads them for a creature's face: int 188 and int 113, and only
+    where one is absent the string, HeritageGroup (string 4) with its apostrophes taken out and Sex
+    (string 3), parsed as the enum's name with case ignored (`core.npc.heritage_of`); None for one it
+    cannot read. (.NET's parse would also take a number in words; no stock NPC has one, and None leaves
+    the look unread and the file as it is.)
+    ACE: `Creature.GenerateNewFace`, Creature.cs:151-162 at 7aab12b (the same at 7233b0e, a server's),
+    run for every creature but a player as it is made (Creature.cs:94-96, both constructors, :66 and :75);
+    it sets the two ints it read, so a spawned NPC has them either way."""
+    ints, words = w.props(npc.T_INT), w.props(npc.T_STRING)
+    race, sex = ints.get(npc.I_HERITAGE), ints.get(npc.I_GENDER)
+    if race is None:
+        race = npc.heritage_of(words.get(npc.S_HERITAGE), ENUMS["HeritageGroup"])
+    if sex is None:
+        want = str(words.get(npc.S_SEX) or "").casefold()     # Sex is parsed as it is: no apostrophe taken out
+        sex = next((v for k, v in ENUMS["Gender"].items() if k.casefold() == want and v), None)
+    return race, sex
+
+
+def race_ints(w):
+    """{key: value}: int 188 and int 113 where the weenie lacks them and ACE reads them from its strings
+    (`ace_race`): what Save writes for such an NPC, as for the builder's own. Writing
+    them changes nothing a player sees: ACE sets the same two at spawn before anything reads them."""
+    ints = w.props(npc.T_INT)
+    race, sex = ace_race(w)
+    out = {}
+    if ints.get(npc.I_HERITAGE) is None and race is not None:
+        out[HERITAGE] = int(race)
+    if ints.get(npc.I_GENDER) is None and sex is not None:
+        out[GENDER] = int(sex)
+    return out
+
+
+def with_race_ints(w):
+    """A copy of weenie `w` with `race_ints` written on it."""
+    out = copy.deepcopy(w)
+    for (table, k), v in race_ints(w).items():
+        npc._set(out, table, k, v)
+    return out
+
 
 class _Gone:
     def __repr__(self):

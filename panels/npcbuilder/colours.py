@@ -13,9 +13,10 @@ swatches, or the palette grid while any palette is open - "Pick from any palette
 opens it for every colour and piece until the race's colours are chosen again (`any_mode`; his,
 Nov 24: "one choice to get those palettes open to apply to the ranges, do not default back").
 A Gear Knight's colour split from its More is cut where its plating and face part best (below);
-the tick that split all three at once is gone. The
-boxes described below are still built for the controls they hold, which the lines' rows call,
-and are never shown: what is written for a choice is the same either way (`_fill_lines`,
+the tick that split all three at once is gone. A click
+anywhere in a line's row opens its colours as the square does; "More" keeps its own menu, and the pointing hand shows over the row but not over "More"
+(`_ClickRow`, `pick_line_row`). The boxes described below are still built for the controls they hold,
+which the lines' rows call, and are never shown: what is written for a choice is the same either way (`_fill_lines`,
 `line_action`).
 
 
@@ -80,8 +81,8 @@ from types import SimpleNamespace
 
 from PySide6.QtCore import QRect, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPainter, QPalette, QPen, QPixmap
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QDoubleSpinBox, QFrame, QGroupBox, QHBoxLayout, QLabel,
-                               QMenu, QMessageBox, QPushButton, QSlider, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QDoubleSpinBox, QFrame, QGroupBox, QHBoxLayout, QLabel, QMenu,
+                               QMessageBox, QPushButton, QSlider, QToolButton, QVBoxLayout, QWidget)
 
 from core import npc, npcsplit
 from core.dat import dress
@@ -91,6 +92,9 @@ from core.roomy import Elided, Flow, loose
 from .coverage import GREY, CoverageBar, share_words
 
 
+# a split refused on an NPC wearing its own outfit
+SPLIT_OWN_OUTFIT = ("Not split: this NPC wears its own outfit, ClothingBase 0x{cid:08X}, and a split is saved as a "
+                    "look file that would take the outfit's place. Its colours are the outfit's.")
 SWATCH = 30                       # a colour button's side, in pixels
 FACE_CELL = 56                    # the face's eyes, nose and mouth "In these colours"
 CARD_W, CARD_H = 200, 18          # a whole band's card strip; a piece's is its share, 56 at least
@@ -184,6 +188,23 @@ class _Square(QWidget):
 
     def mousePressEvent(self, event):
         self.clicked.emit(min(len(self.colours) - 1, max(0, int(event.position().x()) // (LINE_SQ + PIECE_GAP))))
+
+
+class _ClickRow(QWidget):
+    """A colour line's row: a click anywhere in it that no control of its own takes (its words,
+    the space between) is `clicked`, as a click on the square is. The pointing hand shows over the row except over a control."""
+    clicked = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit()
+            event.accept()
+        else:
+            super().mousePressEvent(event)
 
 
 MOSTLY = {npcsplit.PLATING: "mostly plating", npcsplit.FACE: "mostly the face"}
@@ -382,7 +403,8 @@ class ColoursTab:
         hv = QVBoxLayout(holder)
         hv.setContentsMargins(6, 6, 6, 6)
         hv.setSpacing(6)
-        row = QWidget(holder)
+        row = _ClickRow(holder)
+        row.clicked.connect(lambda p=part: self.pick_line_row(p))
         rh = QHBoxLayout(row)
         rh.setContentsMargins(0, 0, 0, 0)
         rh.setSpacing(8)
@@ -402,6 +424,7 @@ class ColoursTab:
         more = QToolButton(row)
         more.setText("More ▾")
         more.setPopupMode(QToolButton.InstantPopup)
+        more.setCursor(Qt.ArrowCursor)        # its own menu, not the row's click
         menu = QMenu(more)
         more.setMenu(menu)
         acts = {}
@@ -601,15 +624,6 @@ class ColoursTab:
             return None
         k = min(self.split_picked.get(part, 0), len(pieces) - 1)
         return k or None
-
-    def race_palettes(self, part):
-        """The race's own palettes for a part, as the swatches offer them."""
-        s = self.fsex
-        if part == npc.SKIN:
-            return list(s["skin"])
-        if part == npc.EYECOLOUR:
-            return list(s["eyecolours"])
-        return [p for ps in s["hair"] for p in ps]
 
     def source_of(self, part, t):
         """Where the colour of what is edited comes from: the palette grid while any palette is
@@ -1252,6 +1266,14 @@ class ColoursTab:
         else:
             self.pick_piece(part, k)
 
+    def pick_line_row(self, part):
+        """A click on a line's row outside its square and "More": the colour's own part opens as the
+        square's does, the piece picked on a split colour staying the one picked."""
+        if self.face is None or not self.lines[part].pieces:
+            return
+        self.colour_band = part
+        self._fill_split()
+
     def line_action(self, part, key, on=False):
         """A row of a line's "More ▾": done on the line's colour or the piece picked on it."""
         if self.filling or self.face is None:
@@ -1420,6 +1442,10 @@ class ColoursTab:
         face are counted at the cut that best keeps them apart - or off (the band whole again,
         nothing written for it)."""
         if self.filling or self.face is None or self._creature():
+            return
+        if on and part not in self.split and self.own_outfit:
+            self.say_split(SPLIT_OWN_OUTFIT.format(cid=self.own_outfit["cid"]))     # his N4 "b", Dec 8
+            self._refresh_all()       # the button and tick back as they were
             return
         if on and part not in self.split and self.wears() and not self.drop_clothes():
             self._refresh_all()       # GK1 (G16): asked, and no: the button, tick and menu back as they were

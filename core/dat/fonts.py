@@ -1,5 +1,8 @@
 """Font files (0x40): each names the images its characters are drawn from.
 
+An input of the icon sort's build (`tools/sort icons.py`, which writes `icon sort.json`): only that
+tool and `tests/test_dat.py` import it.
+
 Written from ACE's own reader, ACEmulator/ACE @ 212e05e:
 
     Font.cs:24-43           uint32 id; max char height, max char width,

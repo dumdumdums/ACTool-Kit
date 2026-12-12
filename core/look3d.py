@@ -18,6 +18,11 @@ it does nothing when the look is the one shown, and otherwise waits
 the worker skips one older than the newest it has been told of before any work,
 and the view drops an answer that is not to its newest question.
 
+**What the weenie's Inspector reads.** `LookService.ask_facts` asks the same worker, on
+the same thread and the same open dat, for the vital table (0x0E000003, `core/dat/vitals.py`)
+and a Setup's Height (`LookWorker.dat_facts`): the Inspector's pass 2 (`core/weenie/inspectrows.py`)
+never reads the dat on the window thread, and the dat is opened once for both.
+
 **Made when first shown.** The GL widget is created on the view's first show,
 so a panel that never shows it pays nothing for it, and the dat is not opened
 until something is asked. The window must already be an OpenGL one by then
@@ -52,7 +57,7 @@ either way.
 **The clothing mod switch.** "Clothing mod" on the tab means what the Models
 panel's checkbox of the same words means: the CustomClothingBase mod's JSON
 merged over the dat's ClothingBases. Off, the worker is asked with no mod
-folder, so the look is the dat's own (templates, shipped and staged, still
+folder, so the look is the dat's own (templates, shipped and the ones in the mod's folder, still
 apply, as in the Appearance editor). It is a setting of its own (`look3d/usemod`),
 not the Appearance editor's: core reads no panel's keys, and the workshop and the
 weenie's look are switched for different reasons. Hidden when no mod folder is
@@ -63,12 +68,14 @@ from array import array
 import math
 
 from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
+from shiboken6 import isValid
 from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from core import places as P
+from core import gcwindow
 from core import roomy
 from core import settings
-from core.dat import meshes, slots, tailor
+from core.dat import meshes, modjson, slots, tailor, vitals
 from core.dat.graphicsizes import SCALE_MIN, drawn_scale  # noqa: F401  (one source: the library's measure too)
 from core.dat.container import DatError
 from core.dat.scenes import Builder
@@ -129,6 +136,7 @@ def use_mod():
 class LookWorker(QObject, Builder):
     """Builds a look's Scene on its own thread. `show` is its one slot."""
     ready = Signal(object)        # {"number", "scene" or None, "said"}
+    facts_ready = Signal(object)  # `dat_facts`' answer
 
     def __init__(self):
         QObject.__init__(self)
@@ -137,29 +145,24 @@ class LookWorker(QObject, Builder):
         self.opened = None            # (portal dat, highres dat) open now
         self.human = None             # the human male Setup's height in this dat, 0.0 for none
         self.stamp = None             # tailor.files_stamp of the folders when last read
+        self.vitals = None            # the dat's vital table (core/dat/vitals.py), None where it has none
 
     @Slot(object)
     def show(self, req):
-        """req: {"number", "dat", "high", "mod", "staging", "look", "new"}."""
+        """req: {"number", "dat", "high", "mod", "templates", "look", "new"}."""
         if req["number"] < self.newest:
             return
         out = {"number": req["number"], "scene": None, "look": req["look"]}
-        key = (req.get("dat") or "", req.get("high") or "")
-        if key != self.opened:
-            self.opened = None
-            try:
-                self.open_dat(*key)
-            except (DatError, OSError) as exc:
-                self.ready.emit(dict(out, said=f"The dat could not be read: {exc}"))
-                return
-            self.opened = key
-            self.human = None
-        folders = (req.get("mod") or "", req.get("staging") or "")
+        failed = self._open(req)
+        if failed:
+            self.ready.emit(dict(out, said=failed))
+            return
+        folders = (req.get("mod") or "", req.get("templates") or "")
         stamp = tailor.files_stamp(folders[1], folders[0])
-        if folders != (self.mod_folder, self.staging) or stamp != self.stamp:
+        if folders != (self.mod_folder, self.templates_folder) or stamp != self.stamp:
             # another folder, or a file in one saved again since it was read:
             # a ClothingBase applied a second time keeps its id and file name
-            self.mod_folder, self.staging = folders
+            self.mod_folder, self.templates_folder = folders
             self.read_mod()
             self.stamp = stamp
         build, said = self.look_request(req["look"])
@@ -185,6 +188,36 @@ class LookWorker(QObject, Builder):
         self.ready.emit(dict(out, scene=scene, said=said, box=box, human=self.human,
                              height=box_height(box), head=head, head_found=found, **extra))
 
+    def _open(self, req):
+        """The request's dat open (opened now if another or none is): "" or why it is not."""
+        key = (req.get("dat") or "", req.get("high") or "")
+        if key != self.opened:
+            self.opened = None
+            try:
+                self.open_dat(*key)
+            except (DatError, OSError) as exc:
+                return f"The dat could not be read: {exc}"
+            self.opened = key
+            self.human = None
+            self.vitals = vitals.from_dat(self.lib.dat)      # 76 bytes, once a dat (core/dat/vitals.py)
+        return ""
+
+    @Slot(object)
+    def dat_facts(self, req):
+        """What the weenie's Inspector reads from the dat (core/weenie/inspectrows.py, pass 2):
+        req {"number", "dat", "high", "setup"} -> facts_ready {"number", "dat", "vitals" (None
+        where the dat has no vital table or could not be opened), "setup", "height" (the
+        Setup's Height, None where it has none), "said"}."""
+        sid = req.get("setup") or 0
+        out = {"number": req["number"], "dat": req.get("dat") or "", "setup": sid, "vitals": None, "height": None}
+        failed = self._open(req)
+        if failed:
+            self.facts_ready.emit(dict(out, said=failed))
+            return
+        setup = self.resolver.setup(sid) if sid and self.resolver is not None else None
+        self.facts_ready.emit(dict(out, vitals=self.vitals, said="",
+                                   height=float(setup.height) if setup is not None else None))
+
     def human_height(self):
         """The human male Setup's height as this dat builds it, or 0.0."""
         if self.resolver is None or self.resolver.setup(slots.HUMAN_MALE) is None:
@@ -204,20 +237,26 @@ class LookService(QObject):
     each keeping only its own."""
     want = Signal(object)
     answered = Signal(object)
+    want_facts = Signal(object)
+    facts_answered = Signal(object)
     halt = Signal()
 
     def __init__(self):
         super().__init__()
         self.worker = self.thread = None
         self.number = 0
+        self.facts_number = 0
 
     def start(self):
         if self.thread is not None:
             return
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self.thread = QThread()
         self.worker = LookWorker()
         self.worker.moveToThread(self.thread)
         self.want.connect(self.worker.show)
+        self.want_facts.connect(self.worker.dat_facts)
+        self.worker.facts_ready.connect(self.facts_answered)
         self.halt.connect(self.worker.stop)
         self.worker.ready.connect(self.answered)
         self.thread.start()
@@ -232,6 +271,15 @@ class LookService(QObject):
         self.worker.newest = self.number
         self.want.emit(dict(req, number=self.number))
         return self.number
+
+    def ask_facts(self, req):
+        """Ask the worker what the Inspector reads from the dat (`LookWorker.dat_facts`), on the
+        same thread and the same open dat as the looks; numbered apart from them, so a look
+        asked is never skipped for it. Returns its number; the answer is `facts_answered`."""
+        self.start()
+        self.facts_number += 1
+        self.want_facts.emit(dict(req, number=self.facts_number))
+        return self.facts_number
 
     def shutdown(self):
         if self.thread is not None and self.thread.isRunning():
@@ -262,7 +310,7 @@ class LookView(QWidget):
     """A weenie's look in 3D: a line saying what is shown or what is missing,
     and the view under it, made the first time this is shown. `places` is
     the Folders menu's service (core.places): the portal dat, the highres
-    dat, the clothing mod's folder and the template staging folder."""
+    dat and the clothing mod's folder (the templates are read from its json folder)."""
     shown = Signal(object)            # an answer has been shown (for tests): the answer
     EFFECTS = False                   # ask for the Setup's effects too (core.graphic3d.GraphicView)
     ROWS = True                       # its own rows: the "Clothing mod" switch, and the line over a look shown;
@@ -326,6 +374,16 @@ class LookView(QWidget):
         else:
             self.timer.start()
 
+    def read_again(self):
+        """A file the look is drawn from was saved again under the same name - the Appearance editor's
+        Save over the weenie's own ClothingBase, its id unchanged: the look is asked again
+        now when this is shown; hidden, `showEvent` asks once shown, the files having changed since it
+        asked. `set_look` alone would not: the look's key is the same, and a view in sight is not shown
+        again."""
+        if self.look is not None and self.isVisible():
+            self.timer.stop()
+            self._ask()
+
     def set_close_up(self, on):
         """Frame the head ("Head close up"), or the whole look again. Only the camera
         moves: nothing is asked of the worker, and the look is as it was."""
@@ -360,7 +418,7 @@ class LookView(QWidget):
         new = self.scene is None or self.scene.request.get("look_setup") != (self.look or {}).get("setup")
         self.stamp = self._files()
         req = {"dat": self.places.get(P.DAT), "high": self.places.get(P.HIGHDAT),
-               "mod": self.mod_in_use(), "staging": self.places.get(P.STAGING),
+               "mod": self.mod_in_use(), "templates": self.templates_in(),
                "look": dict(self.look), "new": new}
         if self.EFFECTS:
             req["effects"] = True     # core.graphic3d: the default script's effects played too
@@ -373,8 +431,14 @@ class LookView(QWidget):
         """What a view adds to its question (core.graphic3d: the speed an effect is carried at)."""
         return {}
 
+    def templates_in(self):
+        """The folder the templates are read from: the mod's json folder, whether or not the
+        mod's switch is on (a look just saved there is shown at once), "" with no mod folder."""
+        mod = self.places.get(P.MOD)
+        return modjson.json_dir(mod) if mod else ""
+
     def _files(self):
-        return tailor.files_stamp(self.places.get(P.STAGING) or "", self.mod_in_use())
+        return tailor.files_stamp(self.templates_in(), self.mod_in_use())
 
     def mod_in_use(self):
         """The clothing mod's folder when the switch is on, else ""."""
@@ -463,7 +527,7 @@ class LookView(QWidget):
         self._ensure_view()
         if self.scene is None:
             self.view.hide()
-        # asked again too when a staged or mod file was saved since: the
+        # asked again too when a template or mod file was saved since: the
         # Appearance editor's "Apply to weenie" rewrites the weenie's own
         # ClothingBase under the same id, and then shows this panel
         if (look_key(self.look) != self.key or not self.said_text or self.key is None
@@ -472,9 +536,11 @@ class LookView(QWidget):
             self._ask()
 
     def _place_changed(self, key):
+        if not isValid(self):         # the tab was closed: its widget is gone, this object and the listener are not
+            return
         if key == P.MOD:
             self.use_mod.setVisible(self.ROWS and bool(self.places.get(P.MOD)))
-        if key in (P.DAT, P.HIGHDAT, P.MOD, P.STAGING):
+        if key in (P.DAT, P.HIGHDAT, P.MOD):
             self.key = None           # the same look looks different now
             if self.look is not None:
                 self.timer.start()

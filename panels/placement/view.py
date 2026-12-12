@@ -1,6 +1,16 @@
 """The Landblock editor: a dungeon landblock's floor plan, read from the client's
 cell dat, with what landblock instances and generator rows place on it.
 
+**What is left of the whole panel** (step 14, piece 10; his "go", Dec 7): `PlacementPanel` is
+what a landblock tab (`lbtab.py`) and a generator's heading (`gentab.py`) are made of, always
+with a tab id. Its left landblock list and its "Buildings too" tick (Library ▸ Base ACE ▸
+Landblocks lists them, `core/landblock/landblocklist.py`), its SQL tab (the tab's own Map | SQL switch),
+its row of pages with the Relative placement generator and Dereth Surface pages (a
+generator's heading and a tab of its own), its Mode drop-down and generator box (the tab's
+lock row; a generator is opened from the map), its own File rows and unsaved registration and
+its To place hand-off (the tab's, the shell's `accept_to_place_tab`) went with it. Where a
+paragraph below speaks of them, it says how they were.
+
 **Editing is on from the start**.
 The mode box starts on "Editing landblock instances" (EDITING_FIRST) and remembers
 what is chosen; "Just looking (locked)" and "Editing one generator's rows" stay
@@ -47,7 +57,7 @@ dropped on the map does the same (`open_landblock_file`, `MapView.dropped`). Its
 replace whatever was loaded for that landblock, as the file replaces the landblock on
 the server. File ▸ Save landblock (Ctrl+S) writes the landblock's instances into the current
 project's landblocks folder under ACE's own name for the file, `0155.sql`, or over the
-project's own file for it - no folder question (`save`, `core/landblockfiles.py`); with
+project's own file for it - no folder question (`save`, `core/landblock/landblockfiles.py`); with
 no current project it asks which, from the Project menu's list, and that project
 becomes the current one. A file there this page did not read, or one changed since, is
 replaced only after a yes; every write is a safe save. "Save landblock as…" stays for anywhere
@@ -125,8 +135,8 @@ write and where.
 
 **One row over the map** (`_build_menus`, a Flow; "organize them and
 condense, drop downs over buttons", after Windows screen wrapped the old three rows
-to two lines each at 1,100 wide): the Mode drop-down, then the weenie to place, cut
-short and shown only (a click on it does nothing). `WeeniePicker` (a dozen hits of the
+to two lines each at 1,100 wide): the weenie to place, cut
+short and shown only (the Mode drop-down that stood before it went with the whole panel) (a click on it does nothing). `WeeniePicker` (a dozen hits of the
 same NameModel the Weenies tab uses) is opened by the map's right-click "Pick a weenie to
 place here…". The tools (`_build_tool_row`) are Edit tools' items:
 Select and move, Place, Rotate, Duplicate, Delete, Undo, Redo, each an `Item` with its
@@ -134,8 +144,8 @@ key written beside it (`keyed`). Rotate's, Esc's, Fit's and the level keys are t
 own QShortcuts, calling the methods themselves, so a key that can do nothing says why, as
 the item does - a disabled QAction's shortcut would do nothing silently; Edit's four are
 the window's, greyed with their items, a greyed one saying why on the line along the
-bottom. The mode box is not shown: the
-Mode menu sets it, and its index stays what the page reads and remembers. `tool` is
+bottom. The mode box is not shown: a landblock tab's lock row sets it (`lbtab.py`), and its
+index stays what the page reads and remembers. `tool` is
 which of the first three is on; Esc puts Place or Rotate back to Select.
 
 **The view choices float over the map**: the
@@ -158,9 +168,9 @@ and its height, and in a dungeon ACE finds the cell again from the spot when it 
 the thing (WorldObject.cs:187-189, AddPhysicsObj calling AdjustDungeon;
 745-764, AdjustDungeonCells taking AdjustCell.GetCell's answer).
 
-**A landblock's name** (core/dungeonnames.py): the list shows "0x01F8 Mite Maze",
-searched by every name it has, the others in its tooltip; the status line and the
-file name "Save as…" offers use it. The shipped table is read when the panel is
+**A landblock's name** (core/dungeonnames.py): "0x01F8 Mite Maze", the others in its
+tooltip; the tab's title and the status line use it (Library ▸ Landblocks searches every
+name it has), and "Save as…" offers the id alone. The shipped table is read when the panel is
 made; the weenie folders' portals are read on the worker (`read_dungeon_names`); a
 name typed with Edit ▸ "Rename…" is kept under K + "names", by landblock id.
 
@@ -187,9 +197,8 @@ nothing is built on half the landblock.
 **The Folders menu's places** (`core/places.py`, the `places` service): the portal and
 cell dats, the weenie folder and the base ACE folder are set there and nowhere on this
 page. The page hears a change (`_place_changed`): a dat reopens the dats at once, base
-ACE is read again. With no cell dat open the landblock list is the landblocks base
-ACE's files place something on (`_fill_from_base`, named, "N spawns"), and opening one
-draws its base rows with no floor plan, saying the plan needs Folders ▸ Client cell dat.
+ACE is read again. With no cell dat open a landblock opened draws its base rows with no
+floor plan, saying the plan needs Folders ▸ Client cell dat.
 
 **Base ACE: the built-in library, or a folder.** `core.baseace.sources` decides, for
 every panel at once: the landblock and weenie folders found in "Folders ▸ Base ACE
@@ -212,15 +221,14 @@ the SQL button's tooltip says what is in use (`folders_said`).
 
 **The Landblock page is open whenever base ACE has landblocks** - the built-in
 library's, or a base ACE folder's - so it needs no folder at all. Only with no base ACE
-folder holding landblocks and the library missing is it shut: in place of the landblock
-list, the map and every tool, one line says the library is missing and how it is
-rebuilt (`_gate`). "Relative placement generator" needs no landblock and is never shut.
+folder holding landblocks and the library missing is it shut: in place of the map and
+every tool, one line says the library is missing and how it is rebuilt (`_gate`).
 The cell dat is asked for apart from this, on the status line, as before.
 
-**Two pages.** "Landblock" is everything above; "Relative placement generator"
-(panels/placement/alone.py) lays out one generator's rows, relative or scattered, on
-a plain grid with no landblock, on a second MapView in its grid state. They share the worker,
-the weenie folders, the footprints and the status line.
+**The Relative placement generator page** (panels/placement/alone.py) lays out one generator's
+rows, relative or scattered, on a plain grid with no landblock, on a second MapView in its grid
+state: made only for a generator's heading (`alone_class`, `gentab.GenPage`); a landblock tab
+has none (`alone` None). It shares the worker, the weenie folders and the footprints.
 
 **Dragging repaints, it does not lay out.** While a thing is dragged the map moves
 its own drawing alone (its point and its footprint polygon translated); the row is
@@ -292,12 +300,12 @@ Every question asked of the user goes through one method (`ask_files`,
 `show_text`), so a test can replace them.
 
 **Where the code is**. This file holds `PlacementPanel`
-- its signals, `__init__`, the questions above, the status line and closing - and
+- its signals, `__init__` and the `_build_*` methods it calls in turn, the questions above, the status line and closing - and
 `build`; the panel's other methods are in mixins beside it, each one job, moved whole
 and unchanged: `maptools.py` (`MapTools`: the menus, the View and Edit tools windows,
 the Legend, the tools over the map, right clicks, what a thing is, "Put it where the
 server will"), `pages.py` (`SidePages`: the landblock's name, the Project and Template
-weenies lists, the SQL tab), `howplaced.py` (`HowPlaced`: "How a weenie is placed",
+weenies lists), `howplaced.py` (`HowPlaced`: "How a weenie is placed",
 the generator's Settings and Row, the scatter way, linkable generators, templates, the
 weenies to place), `landblock.py` (`LandblockShown`: the dats, a landblock opened,
 placements read, Base ACE's, what is laid out), `landblockfile.py` (`LandblockFile`:
@@ -312,73 +320,50 @@ those values for a moment changes it where it is read.
 """
 import json
 import copy
-import math
 import os
-import re
 import time
 
-from PySide6.QtCore import (QAbstractListModel, QEvent, QFile, QMetaObject, QModelIndex, QPersistentModelIndex,
-                            QPointF, QRectF, QSize, Qt, QThread, QTimer, Signal)
-from PySide6.QtGui import (QAction, QBrush, QColor, QFontMetrics, QIcon, QKeySequence, QPainter,
-                           QPainterPath, QPixmap, QFontDatabase, QPalette, QPen,
-                           QPolygonF, QShortcut, QTransform)
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
-                               QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGroupBox,
-                               QHBoxLayout,
-                               QInputDialog, QLabel, QLineEdit, QListView, QListWidget,
-                               QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit,
-                               QProgressBar, QPushButton, QSizePolicy, QSpinBox, QSplitter,
-                               QStyle, QStyleOptionComboBox, QToolButton, QToolTip,
-                               QVBoxLayout, QWidget, QWidgetAction)
+from PySide6.QtCore import QMetaObject, QModelIndex, QPointF, QRectF, QSize, Qt, QThread, Signal
+from PySide6.QtGui import QAction, QColor, QFontMetrics, QKeySequence, QPalette, QShortcut
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+                               QFileDialog, QFormLayout, QHBoxLayout, QLabel, QListWidget, QMenu, QMessageBox,
+                               QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSplitter, QStyle, QToolButton,
+                               QToolTip, QVBoxLayout, QWidget)
 
-from core import (baseace, dungeonnames, landblockfiles, newgen, placealone, placeedit, placeland,
-                  placement, placephysics, placescenery, placeworld, projectfolders, rightclick,
-                  settings, sqlcolour)
+from core import (baseace, dungeonnames, newgen, placeedit, placement, placephysics, placeworld, rightclick, settings,
+                  sqlcolour)
+from core import gcwindow
 from core.fileact import DISCARD, RELOAD, FileRow, changed, may_reload, offer
 from core.filemenu import hint
 from core.projects import NO_PROJECT
 from core.windowfit import place
-from core import projects as projects_mod
-from core import templateproject
 from core import emotefiles, linkable, prompts, safewrite
 from core.encounter import stubs
 from core.dat import graphicsizes
 from core import places as places_mod
 from core.dat import cells
-from core.roomy import Flow, Pages, WrapPages, loose, narrow, scrolling
+from core.roomy import Flow, Pages, WrapPages, loose, narrow
 
-from .scattertable import ScatterTable
 from .floatview import BOTTOM_LEFT, BOTTOM_RIGHT, LOW_CORNERS, TOP_LEFT, TOP_RIGHT, FloatPanel
 from .worker import Worker
 
-from .common import (action_button, ADD_INSTANCES, BACK_TO, BACK_TO_INSTANCES, BASE_ONLY, BASE_SOURCE,
-                     BASE_TAB, BUILDING_COLOUR, CAPTION_EM, CAPTION_MOST, CAPTION_PAD, CENTRE_LEAST,
-                     CHANGED_MARK, CHOOSE_GENERATOR, CHOOSE_ONE, CHOOSE_ROW, colour_for, CutButton,
-                     DELETE_KEYS, DOWN_KEYS, drop_button, DROP_SCATTER, DROP_SCATTER_TIP,
-                     DUP_KEYS, EDIT_CORNERS, EDIT_MENU, edit_row, EDIT_TOOLS, edit_words, EDITING_FIRST,
-                     ElideLabel, em, EVERY_LEVEL, FIT_KEYS, _FULL_ID, GEN_HEADER, GEN_SAVE_ELSEWHERE,
-                     GENERATOR, HEIGHT_LIMIT, HEIGHT_TIP, HoldsCombo, INCLUDE_BASE, INDOORS_NOTE, INSTANCES,
-                     Item, K, keyed, KNOB_RADIUS, KNOB_REACH, LAND_BOX_TIP, LAND_CAPTION, LAND_NOTE,
-                     LAND_ONLY, LAND_ROW, LAND_ROW_TEXT, LAND_TIP, LEGEND_COUNT_ROLE, LEGEND_EM, LEGEND_ICON,
-                     LEGEND_LEAST, LEGEND_NAME_EM, LEGEND_ROWS, LEGEND_SHARE, LEGEND_SLACK, LINK_ALL,
-                     LINK_COLOUR, LINK_IT, LINK_LABEL, LINK_NEW, LINK_ROW, LINKED_LISTED, LIST_EM, LIST_SHARE,
-                     LOOK_BASE, LOOKING, MADE_HERE, _metres, MODE_EM, MODE_LEAST, MODES, NAMES_SHOWN,
-                     NAMES_SPLIT, native, NEW_GENERATOR, NEW_GENERATOR_PROMPT, NEW_ONE, NEW_ROW, NO_CELL_DAT,
-                     NO_NAME, NO_PORTAL_DAT, NO_PROJECT_WEENIES, NO_RADIUS, NO_ROOM_COLOUR, NO_WEENIE,
-                     NOT_BUILT, NOT_CHECKED_SAID, NOT_WRITTEN, OPEN_FILE_LABEL, OPEN_LAND, open_land_said,
-                     PAGE_BUTTON, page_button, PICK_PIXELS, PICKER_SHOWN, PLACE, PLACE_LABEL_LEAST,
-                     PLACE_LABEL_WIDTH, placement_row, PROJECT_TAB, PUT, PUT_LABEL, PUT_TIP, RADIUS_TIP,
-                     RAISE, RAISE_LABEL, RAISE_TIP, REACH_EDGE, REACH_FILL, REACH_ROW,
-                     REACH_TIP, REDO_KEYS, RENAME, ROAD_COLOUR, ROTATE, ROTATE_KEYS, ROW, ROW_FIELDS,
-                     RowCheck, SAVE_ANYWAY, SAVE_AS_TIP, SAVE_GENERATOR, SAVE_GENERATOR_AS, SAVE_LANDBLOCK,
-                     SAVE_LANDBLOCK_AS, SAVE_TIP, SCATTER_FILL, SCATTER_FIRST, SCATTER_NO_COUNTS,
-                     SCENERY_COLOUR, SELECT, SELECT_KEYS, SELECTED_NONE, show_with_parent, snap, SQL_HINT,
-                     SQL_TAB, SQL_WAIT, STAND_FIRST, STEP_DONE, TEMPLATE_TAB, TEMPLATES_TAB,
-                     thing_frame, TITLE_EM, TITLE_GAP, TITLE_INK, TITLE_PLATE, tool_toggle, TURN_STEP,
-                     UNDO_KEYS, UNLINK, UP_KEYS, WAY_EXACT, WAY_INSTANCE, WAY_LINK, WAY_LISTED, WAY_RELATIVE,
-                     WAY_ROWS, WAY_SCATTER, WAYS, WIRE_BUDGET, WIRE_MIN_PIXELS)
-from .pickers import (basic_boxes, basic_values, LandblockModel, LinkableAsk, NameModel, NewGenForm,
-                      WeeniePicker)
+from .common import (action_button, BACK_TO_INSTANCES, BASE_ONLY, BASE_SOURCE, BASE_TAB, BUILDING_COLOUR, CAPTION_EM,
+                     CAPTION_MOST, CAPTION_PAD, CENTRE_LEAST, CHANGED_MARK, CHOOSE_GENERATOR, CHOOSE_ONE, CHOOSE_ROW,
+                     colour_for, CutButton, DELETE_KEYS, DOWN_KEYS, drop_button, DUP_KEYS, edit_row, EDIT_TOOLS,
+                     edit_words, EDITING_FIRST, ElideLabel, em, EVERY_LEVEL, FIT_KEYS, GEN_HEADER, GEN_SAVE_ELSEWHERE,
+                     GENERATOR, HEIGHT_TIP, HoldsCombo, INCLUDE_BASE, INDOORS_NOTE, INSTANCES, Item, K, keyed,
+                     KNOB_RADIUS, KNOB_REACH, LAND_BOX_TIP, LAND_CAPTION, LAND_ROW, LAND_ROW_TEXT, LAND_TIP,
+                     LEGEND_COUNT_ROLE, LEGEND_EM, LEGEND_ICON, LEGEND_LEAST, LEGEND_SHARE, LINK_IT, LINK_NEW,
+                     LINK_ROW, LINKED_LISTED, LOOK_BASE, LOOKING, MADE_HERE, MODES, NEW_GENERATOR_PROMPT, NEW_ROW,
+                     NO_NAME, NO_RADIUS, NO_WEENIE, NOT_BUILT, NOT_CHECKED_SAID, NOT_WRITTEN, OPEN_FILE_LABEL,
+                     open_land_said, PAST_ROW, PAST_TIP, PLACE, PLACE_LABEL_LEAST, PLACE_LABEL_WIDTH, placement_row,
+                     PROJECT_TAB, PUT, PUT_LABEL, PUT_TIP, RADIUS_TIP, RAISE_LABEL, CLOSE_RING, CLOSE_WORDS,
+                     REACH_EDGE, REACH_FILL, REACH_ROW, HEAR_EDGE, HEAR_ROW, PLATE_ROW, REDO_KEYS, RENAME,
+                     ROAD_COLOUR, ROTATE, ROTATE_KEYS, ROW, SAVE_ANYWAY, SAVE_AS_TIP, SAVE_TIP, SCATTER_FILL,
+                     SCATTER_FIRST, SELECT, SELECT_KEYS, SELECTED_NONE, snap, STAND_FIRST, TEMPLATE_TAB,
+                     TEMPLATES_TAB, thing_frame, TITLE_EM, UNDO_KEYS, UNLINK, UP_KEYS, WAY_EXACT, WAY_INSTANCE,
+                     WAY_LINK, WAY_RELATIVE, WAY_SCATTER, WAYS, WIRE_BUDGET)
+from .pickers import LinkableAsk, NameModel, NewGenForm, WeeniePicker
 from .mapview import MapView, _path, _shade
 from .maptools import MapTools
 from .pages import SidePages
@@ -399,11 +384,19 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
     want_server = Signal(object)
     want_base = Signal(object)
     want_base_file = Signal(int, object)
-    want_generator = Signal(object, int)
     want_dungeon_names = Signal(object)
+    want_spells = Signal()
+    # the Relative placement generator page's class: a generator weenie's tab makes its own (`gentab.py`);
+    # a landblock tab has none
+    alone_class = None
 
-    def __init__(self, services):
+    def __init__(self, services, tab_id):
         super().__init__()
+        # made by a landblock tab (`lbtab.py`, step 5 of the rebuild) or a generator's heading
+        # (`gentab.py`) with its tab's id: no landblock list, its right pane the tab's headings
+        # (`tabside.py`), its File, Edit and unsaved work the tab's (step 14 took out the whole
+        # panel, its list, its SQL page and its row of pages)
+        self.tab_id = tab_id
         self.lookups = services.get("lookups")
         self.projects = services.get("projects")
         self.baseace = services.get("baseace")
@@ -411,7 +404,6 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         self.places = services.get("places") or places_mod.Places(self.baseace)
         self.places.listen(self._place_changed)
         self.dat_open = False             # a cell dat and a portal dat are open
-        self.id_said = None               # what the status line said before it spoke of a typed id
         self.dat_opening = False          # asked for on the worker, not yet answered
         self.plan = None
         self.own = placement.Reading()        # what the user loaded or pasted
@@ -434,6 +426,7 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         self.bodies = {}                  # Setup id -> its spheres, or None (not in the dat)
         self.touches = {}                 # Setup id -> its touch shape from the dat, False (none) or None
         self.reaches = {}                 # WCID -> placeedit.HotReach of the hot spots laid out (`_show_things`)
+        self.hearers = {}                 # WCID -> placeedit.HotReach (Signal hearing) of the weenies that hear local signals
         self.verdicts = (None, {})        # the plan, and {check key: (pose, Verdict)}
         self.checks_sent = None           # the sigs of the jobs last sent to the worker
         self.settled_spots = {}           # instance GUID -> where the server leaves it (None: not made)
@@ -488,7 +481,54 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         self.version_cache = {}           # path -> ((mtime, size), Reading), read once
         self.looking_base = False         # "Base ACE's original" is being looked at
         self.stashed = None               # the building set aside meanwhile, its edits kept
+        self.gen_wcid = None              # the generator whose rows are built next (`_generator_wanted`)
+        self.gen_wcids = []               # the generators loaded, any with rows (`_fill_generators`)
 
+        self._build_worker_thread()
+
+        # Edit ▸ Rename…, once the old landblock list's "Name it…"
+        self.name_button = FileRow(RENAME, self, lambda: self.name_landblock(),
+                                   tip="Give the landblock open a name of your own, shown before the one found "
+                                   "from the portals that lead there; an empty name puts the found one back")
+
+        centre = self._build_map_column()
+
+        self._build_side_pages()
+
+        bottom, split = self._build_landblock_page(centre)
+        # the Relative placement generator's page: only a generator's heading has one (`gentab.py`)
+        self.alone = self.alone_class(self) if self.alone_class is not None else None
+        self.wire_box.toggled.connect(self._wire_changed)
+        self._wire_changed(self.wire_box.isChecked())
+        self.links_box.toggled.connect(self._links_changed)
+        self._links_changed(self.links_box.isChecked())
+        self.open_land_box.toggled.connect(self._open_land_changed)
+        for box, row in ((self.reach_box, REACH_ROW), (self.plate_box, PLATE_ROW), (self.hear_box, HEAR_ROW)):
+            box.toggled.connect(lambda on, row=row: self._set_circle(row, on))
+        # the Landblock page alone, no row of pages over it: its File, Edit and unsaved work are
+        # the tab's (`lbtab.py`); a generator's page is taken into its weenie tab (`gentab.py`)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(4, 4, 4, 4)
+        outer.addWidget(self.landblock_page, 1)
+        outer.addLayout(bottom)
+
+        self._connect_page(split)
+
+        if self.projects is not None:
+            self.projects.listen(self._project_changed)
+        self._update_edit_state()
+        self._gate()
+        # the worker answers in the order asked: what the list and "ready" wait for first -
+        # Base ACE's landblocks (about 0.02 s from the library) and the dats (the list kept,
+        # core/placelist.py), asked before the widgets were made (`ask_early`) - then the
+        # weenies' names, which take longest and only the weenie lists need
+        self.cell_path = self.portal_path = ""
+        self._dats_from_places()
+        self._ask_names()
+
+    def _build_worker_thread(self):
+        """The worker on its thread, its signals both ways, and what is asked of it before the widgets."""
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self.thread = QThread(self)
         self.worker = Worker(settings.cache_dir("folder-index"),
                              settings.cache_dir("placement-guids"),
@@ -508,6 +548,7 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         self.worker.base_ready.connect(self._base_ready)
         self.worker.base_file_ready.connect(self._base_file_ready)
         self.worker.dungeon_names_ready.connect(self._dungeon_names_ready)
+        self.worker.spells_ready.connect(self._spells_ready)
         self.want_open.connect(self.worker.open_dats)
         self.want_plan.connect(self.worker.build_plan)
         self.want_footprints.connect(self.worker.read_footprints)
@@ -517,41 +558,20 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         self.want_server.connect(self.worker.read_server)
         self.want_base.connect(self.worker.read_base)
         self.want_base_file.connect(self.worker.read_base_file)
-        self.want_generator.connect(self.worker.read_generator)
         self.want_dungeon_names.connect(self.worker.read_dungeon_names)
+        self.want_spells.connect(self.worker.read_spells)
         self.thread.start()
+        self.asked_early = None           # (cell, portal) asked for before the widgets were made
+        self.ask_early()
 
-        # -- left: the landblocks --
-        left = QWidget()
-        lv = QVBoxLayout(left)
-        lv.setContentsMargins(0, 0, 0, 0)
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("Find a landblock: 01D9 or its name")
-        self.with_buildings = QCheckBox("Buildings too")
-        self.with_buildings.setToolTip(
-            "Also list landblocks whose cells are the insides of buildings, or that "
-            "have no LandblockInfo. A dungeon is a landblock with cells and no "
-            "buildings, as ACE decides it.")
-        self.with_buildings.setChecked(settings.load_value(K + "buildings", False, bool))
-        self.lb_model = LandblockModel(self.dungeon_names)
-        self.lb_list = QListView()
-        self.lb_list.setModel(self.lb_model)
-        self.lb_list.setUniformItemSizes(True)
-        self.lb_list.setMinimumWidth(100)
-        # Edit ▸ Rename…, once the list's "Name it…"
-        self.name_button = FileRow(RENAME, self, lambda: self.name_landblock(),
-                                   tip="Give the landblock picked a name of your own, shown before the one found "
-                                   "from the portals that lead there; an empty name puts the found one back")
-        lv.addWidget(self.search)
-        lv.addWidget(self.with_buildings)
-        lv.addWidget(self.lb_list, 1)
-
+    def _build_map_column(self):
+        """The centre: the line over the row, the tool row, the map, and the line under it."""
         # -- centre: the tools and the map --
         centre = QWidget()
         cv = QVBoxLayout(centre)
         cv.setContentsMargins(0, 0, 0, 0)
-        # ONE row over the map: the mode, the generator (its mode only), View, Edit and SQL
-        # drop-downs, and the weenie to place, a button that opens its search. `tool_row` is the same row.
+        # ONE row over the map: the weenie to place, alone since its drop-downs went (the last, Mode, in
+        # step 14). `tool_row` is the same row.
         tools = self.tools_row = self.tool_row = QWidget()
         flow = Flow(tools)
         # the mode is chosen in the Edit menu; this box, never shown, keeps which one is
@@ -594,8 +614,8 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         ch = QHBoxLayout(close)
         ch.setContentsMargins(4, 0, 4, 0)
         flag_label = QLabel("Flag closer than")
-        flag_label.setToolTip("Ring two things in red when they stand nearer each other than "
-                              "this distance (the box after it)")
+        flag_label.setToolTip(CLOSE_WORDS + " when they stand nearer each other than this distance "
+                              "(the box after it)")
         ch.addWidget(flag_label)
         self.closeness = QDoubleSpinBox()
         self.closeness.setRange(0.0, 50.0)
@@ -603,7 +623,7 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         self.closeness.setSingleStep(0.25)
         self.closeness.setSuffix(" m")
         self.closeness.setValue(settings.load_value(K + "closer", 0.5, float))
-        self.closeness.setToolTip("Things nearer each other than this are ringed in red; "
+        self.closeness.setToolTip(f"Things nearer each other than this are ringed {CLOSE_RING}; "
                                   "0 turns it off")
         ch.addWidget(self.closeness)
         self.turned = QCheckBox("Offsets turn with the generator")
@@ -629,7 +649,22 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         self.open_land_box.setToolTip(LAND_BOX_TIP)
         self.open_land_box.setChecked(settings.load_value(K + "openland", False, bool))
         self.reach_box_on = settings.load_value(K + "hotreach", True, bool)   # the Legend's "Hot spot reach"
+        self.plate_box_on = settings.load_value(K + "platereach", True, bool)   # "Pressure plate reach"
+        self.hear_box_on = settings.load_value(K + "hearreach", True, bool)   # "Signal hearing"
+        self.fire_box_on = settings.load_value(K + "firelines", True, bool)   # the Traps tab's "Line of fire"
+        self.often_box_on = settings.load_value(K + "fireoften", True, bool)  # ... and "How often it fires"
+        # the View window's ticks for the circles: each one state with its Legend row (`_set_circle`),
+        # always there, greyed while none of its kind is laid out
+        self.reach_box = QCheckBox(placeedit.reach_row_text("Hot spot"))
+        self.plate_box = QCheckBox(placeedit.reach_row_text("Pressure plate"))
+        self.hear_box = QCheckBox(placeedit.SIGNAL_HEARING)
+        for box, on in ((self.reach_box, self.reach_box_on), (self.plate_box, self.plate_box_on),
+                        (self.hear_box, self.hear_box_on)):
+            box.setChecked(on)
+        # the Legend's "Cells past the count"; remembered as the reach ticks are
+        self.past_box_on = settings.load_value(K + "pastcells", False, bool)
         self.map = MapView()
+        self.map.show_fire, self.map.show_often = self.fire_box_on, self.often_box_on
         self.edit_tools = QWidget()       # the line over the row: what is not yet written
         self._build_edit_tools(self.edit_tools)
         self._build_tool_row()
@@ -661,16 +696,24 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         al.addWidget(self.adding_label, 1)
         al.addWidget(self.instances_button)
         cv.addWidget(self.adding_line)
+        return centre
 
-        # -- right: what is picked, what is not drawn; the legend floats in the map --
-        self.pages = WrapPages()
-        self.info = QPlainTextEdit()
+    def _build_side_pages(self):
+        """The right: the tab's headings, the kept info and buttons, the floating Legend."""
+        # -- right: the tab's headings (`tabside.py`); the legend floats in the map --
+        from .tabside import TabSide
+        self.pages = TabSide()
+        # what is picked, in words, and the two buttons of the server's check: the Inspector shows
+        # its own (`lbtab.py`); these, kept hidden, are what the map's right click and the tests read
+        self.kept = QWidget(self)
+        self.kept.hide()
+        self.info = QPlainTextEdit(self.kept)
         self.info.setReadOnly(True)
         self.info.setPlaceholderText("Point at or click something on the map")
         # - one thing, his click
-        self.put_button = QPushButton(PUT_LABEL)
+        self.put_button = QPushButton(PUT_LABEL, self.kept)
         self.put_button.clicked.connect(lambda *_a: self.put_where_server_will())
-        self.raise_button = QPushButton(RAISE_LABEL)
+        self.raise_button = QPushButton(RAISE_LABEL, self.kept)
         self.raise_button.clicked.connect(lambda *_a: self.raise_picked())
         self.legend = QListWidget()
         self.legend.setToolTip("Untick a weenie to hide it")
@@ -688,7 +731,6 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         # is its top third, the templates in it under the relative way, no tab of their own
         self.project_page = self._build_project_page()
         self.template_tab_page = self._build_template_weenies_page()
-        self.sql_page = self._build_sql_page()
         self.pages.addTab(self.names_page, BASE_TAB)
         self.pages.addTab(self.project_page, PROJECT_TAB)
         self.pages.addTab(self.template_tab_page, TEMPLATE_TAB)
@@ -697,16 +739,18 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         self.to_place_page = ToPlacePage(self)
         self.pages.addTab(self.to_place_page, TO_PLACE_TAB)
         self.to_place_page.refresh()                # its count on the tab
-        if self.handoff is not None and hasattr(self.handoff, "accept_to_place"):
-            self.handoff.accept_to_place(self.to_place_page.take)
-        self.pages.addTab(self.sql_page, SQL_TAB)
         self.pages.currentChanged.connect(lambda *_a: self._page_shown())
         self.pages.addTab(self.not_drawn, "Not on the map")
         self.checks = QListWidget()
         self.checks.setToolTip("What may be wrong with what is being built: shown, "
                                "never fixed. Click one to pick its thing.")
         self.pages.addTab(self.checks, "Checks")
+        from .traps import TITLE as TRAPS_TAB, TrapsPage     # the Traps tab (panels/placement/traps.py), last
+        self.traps_page = TrapsPage(self)
+        self.pages.addTab(self.traps_page, TRAPS_TAB)
 
+    def _build_landblock_page(self, centre):
+        """The Landblock page: the gate, the map's pane in its splitter, and the status line under it."""
         # The map's pane says how narrow it may get, in pixels, so its tool rows'
         # widest button or checkbox - words, which Windows draws half as wide again
         # as the suite's Linux - no longer sets the panel's least width (769 on the user's machine, in a window meant to fit 600). Narrower than a button, the button
@@ -714,18 +758,7 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         centre.setMinimumWidth(CENTRE_LEAST)
         self.centre = centre
         split = QSplitter(Qt.Horizontal)
-        split.addWidget(left)
-        split.addWidget(centre)
-        split.addWidget(self.pages)
-        split.setStretchFactor(1, 1)
-        split.setSizes([180, 600, 260])
-        settings.restore_splitter(split, K + "split")
-        split.splitterMoved.connect(lambda *_a: settings.keep_splitter(split, K + "split"))
-        # the landblock list opens wide enough for its typical names (`_widen_list`)
-        # until the list's own handle is dragged: then the width is his, and kept
-        self._list_dragged = settings.load_value(K + "listdragged", False, bool)
-        split.splitterMoved.connect(self._list_moved)
-        self.lb_model.modelReset.connect(self._widen_list)
+        split.addWidget(centre)            # the map alone: the right pane is the tab's (`side`)
 
         self.status = QLabel("Choose the cell dat to begin")
         self.status.setFixedHeight(self.status.sizeHint().height())
@@ -738,7 +771,6 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         bottom = QHBoxLayout()
         bottom.addWidget(self.status, 1)
         bottom.addWidget(self.progress_bar)
-        from .alone import GeneratorAlone      # here: it takes MapView from this module
         # the Landblock page: the gate's sentence and button, or everything else
         self.gate_box = QWidget()
         gl = QVBoxLayout(self.gate_box)
@@ -752,35 +784,10 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         pl.addWidget(self.gate_box)
         pl.addWidget(split, 1)
         self.split = split
-        self.alone = GeneratorAlone(self)
-        self.wire_box.toggled.connect(self._wire_changed)
-        self._wire_changed(self.wire_box.isChecked())
-        self.links_box.toggled.connect(self._links_changed)
-        self._links_changed(self.links_box.isChecked())
-        self.open_land_box.toggled.connect(self._open_land_changed)
-        self.tabs = Pages()
-        self.tabs.addTab(self.landblock_page, "Landblock")
-        self.tabs.addTab(self.alone, "Relative placement generator")
-        from .surface import TITLE as SURFACE_TAB, DerethSurface   # its own module
-        self.surface = DerethSurface(self)     # reads nothing until shown
-        self.tabs.addTab(self.surface, SURFACE_TAB)
-        # closing the window asks about what is placed here and not saved, with
-        # every panel's work (core/unsaved.py)
-        if services.get("unsaved") is not None:
-            services["unsaved"].register("Landblock editor", self.unsaved_work, self.save_unsaved,
-                                         self.discard_unsaved)
-        # File's rows follow the tab: the Landblock page's or the generator page's (core/filemenu.py)
-        offer(services, "placement", self.file_rows, self.unsaved_work, self.edit_rows)
-        self.tabs.currentChanged.connect(lambda *_a: changed(services, "placement"))
-        outer = QVBoxLayout(self)
-        outer.addWidget(self.tabs, 1)
-        outer.addLayout(bottom)
+        return bottom, split
 
-        self.search.textChanged.connect(self._filter)
-        self.search.returnPressed.connect(self._enter_in_find)
-        self.with_buildings.toggled.connect(self._filter)
-        self.lb_list.selectionModel().currentChanged.connect(self._pick_landblock)
-        self.lb_list.viewport().installEventFilter(self)
+    def _connect_page(self, split):
+        """The page's signals, right clicks and keys."""
         self.level.currentIndexChanged.connect(self._level_changed)
         self.fit_button.triggered.connect(lambda *_a: self.fit())
         self.load_button.triggered.connect(lambda *_a: self.load_files())
@@ -825,20 +832,6 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
             sc.setContext(Qt.WidgetWithChildrenShortcut)
             sc.activated.connect(act)
             self.shortcuts.append(sc)
-
-        if self.projects is not None:
-            self.projects.listen(self._project_changed)
-        self._refresh_own()
-        self._update_edit_state()
-        self._gate()
-        # the worker answers in the order asked: what the list and "ready" wait for first -
-        # Base ACE's landblocks (about 0.02 s from the library) and the dats (the list kept,
-        # core/placelist.py) - then the weenies' names, which take longest and only the
-        # weenie lists need
-        self._read_base()
-        self.cell_path = self.portal_path = ""
-        self._dats_from_places()
-        self._ask_names()
 
     # ---- questions, replaced by the tests -------------------------------------
     def ask_files(self):
@@ -912,7 +905,7 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
             self.projects.wrote(path)       # the one door every save goes through: every panel learns of it
         # a generator weenie with emotes keeps its EmoteScript copy (core/emotefiles.py);
         # a landblock file is no weenie and is passed by
-        emotefiles.sync_files([path], bin=lambda q: QFile.moveToTrash(q))
+        emotefiles.sync_files([path], bin=safewrite.trash)
         return True
 
     def show_text(self, title, text):
@@ -936,6 +929,10 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         self.said = text
         self.pick_status = None
         self._set_status(text)
+
+    def tell_saved(self, text):
+        """What a save wrote, said: the status line here (a landblock tab's the window's too)."""
+        self.say(text)
 
     def _set_status(self, text):
         self.status.setText(text)
@@ -1087,7 +1084,6 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
 
     # ---- closing ---------------------------------------------------------------
     def shutdown(self):
-        self.surface.shutdown()
         self.to_place_page.finish()
         if self.thread.isRunning():
             self.worker.cancel = True
@@ -1099,11 +1095,3 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         self.shutdown()
         super().closeEvent(event)
 
-
-def build(services):
-    panel = PlacementPanel(services)
-    from PySide6.QtWidgets import QApplication
-    app = QApplication.instance()
-    if app is not None:
-        app.aboutToQuit.connect(panel.shutdown)
-    return panel

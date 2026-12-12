@@ -108,7 +108,6 @@ DELAY_FLOAT = ENUMS["PropertyFloat"]["GeneratorInitialDelay"]   # 121
 # Generic generators most often carry (1,221 of 2,696; 2,685 carry one).
 REGEN = 60.0
 SCATTER_TRIES = 20                                          # SetPosition.Default_NumTries
-NEW_NAME = "New Generator"
 DEFAULT_RADIUS = 5.0
 # the GeneratorRadius every new generator is written with
 NEW_GENERATOR_RADIUS = dict(T.GEN_FLOATS)["GeneratorRadius"]
@@ -477,14 +476,6 @@ def with_radius(weenie, radius):
     """A copy of the weenie with its GeneratorRadius set to `radius`."""
     w = copy.deepcopy(weenie)
     D.set_prop(w, D.FLOAT, RADIUS, float(radius))
-    return w
-
-
-def with_name(weenie, name):
-    """A copy of the weenie with its Name (string 1) set. Its class name and the
-    file's name are left as they are."""
-    w = copy.deepcopy(weenie)
-    w.set_name(name)
     return w
 
 

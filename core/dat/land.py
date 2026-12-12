@@ -82,7 +82,6 @@ import struct
 TERRAIN = 0xFFFF
 REGION_ID = 0x13000000
 VERTICES = 81                          # 9 x 9
-SIDE = 9
 
 ROAD_MASK, TYPE_MASK, SCENE_MASK = 0x3, 0x7C, 0xF800     # CellLandblock.cs:31-33
 TYPE_SHIFT, SCENE_SHIFT = 2, 11
@@ -295,7 +294,6 @@ def read_region(blob):
 
 
 # ---- the portal dat's scenes: what a vertex of open land may grow ------------------
-SCENE = 0x12                              # a Scene's ids are 0x12xxxxxx
 OBJECT_DESC = struct.Struct("<I7f8f3I")   # ObjectDesc.cs:21-44, 76 bytes
 
 

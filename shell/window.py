@@ -1,4 +1,6 @@
-"""The application shell: a panel list on the left, the active panel on the right.
+"""The application shell: the frame (`shell/frame.py`: the top bar with one tab per open
+panel, the icon bar, the Content pane holding the Explorer, the shared Inspector and
+bottom dock), the menus and the status bar, and the panel shown in the middle.
 
 The shell knows nothing about any panel beyond its spec. It imports a panel's code
 the first time that panel is opened, and a panel that fails to import reports its
@@ -15,8 +17,8 @@ Base ACE, once
 set, has two more: "add another after it…" and "look again" (what the panels' own
 Base ACE buttons offered). The menu is made again when any place changes, wherever
 it was changed, and after a choice backed out of, so a tick is never the click's.
-The menu itself holds the three dats, the server content folder, the mod's folder
-and the staging folder (`places.MAIN`); the Weenie folder, the two lists and base ACE
+The menu itself holds the three dats, the server content folder and the mod's folder
+(`places.MAIN`); the Weenie folder, the two lists and base ACE
 sit in "Other folders (optional)" (`places.OTHER`), working as before. A dat chosen
 for the wrong place is refused with a sentence (`places.refusal`, told by what the
 file holds, `tell`). "Set up folders…" opens the first-run window (`shell/setup.py`,
@@ -31,13 +33,19 @@ Its Project menu, beside Folders, is built from the `projects` service alone
 (`core/projects.py`, "the current project"): the author's "one drop down to select a
 project ... that points every panel at that project range/folder for saving new
 stuff to". It lists every project, the current one ticked, then "No project",
-"New project…" and "Project panel…" (which open that panel by id, as the handoff
-does: no panel's code is imported; "New project…" then runs the panel's own,
-through `Handoff.send_new_project`). Its title names the current project ("Project: Example"). It is
+and "Projects tab…" (which opens that panel by id, as the handoff does: no panel's
+code is imported; "New project" is no longer here), "New project ranges…" (`core/projectblocks.py`: the
+ranges every new project gets a block from; also asked once at the first start with no
+answer saved, `first_blocks`), then the submenu "Project folders": the rows of
+`core.handoff.FOLDER_ROWS` (Assign…, New folder…, Unassign…, Move a folder to another
+project…, Delete folder… (to the bin)), each shown in the Project panel and done there
+for the current project through `Handoff.send_folder_action`, from whatever panel is
+open. Its title is plain "Project": the picker beside it names the project. It is
 made again whenever the service says the current project or the registry changed,
 wherever that was done (`Projects.listen`). Its last entry, after a line, is the tick
 "Use GitHub for projects" (the `github` service, `core/githubuse.py`): off until ticked,
-remembered; the Project panel hears it and shows or hides its GitHub button, and the
+remembered; it is the same switch as the GitHub pane's "Use GitHub for projects" button
+(`core/githubpane.py`), which hears it and shows its rows or its one line, and the
 menu is made again when it changes anywhere.
 
 Its File menu, first in the bar, holds the saves, writes and exports of the panel shown, built from the `filemenu` service alone (`core/filemenu.py`): each panel
@@ -51,14 +59,18 @@ line, while the shown panel holds unsaved work, a second one says what and which
 saves it (`show_unsaved`, asked every `UNSAVED_SECONDS`).
 
 File is one menu in three sections, New, Open and Save, and
-Ctrl+N, Ctrl+O and F5 ("Reload from disk") are window actions like Ctrl+S, each running
-the shown panel's row of its role ("new", "open", "reload"). Edit, after File, is made
+Ctrl+O and F5 ("Reload from disk") are window actions like Ctrl+S, each running the shown
+panel's row of its role ("open", "reload"). Ctrl+N is a window action too, but the same on
+every panel: it opens the New tab, or
+shows it (`Frame.open_new_tab`, `shell/newtab.py`); in a popped-out window, the main
+window's. A panel's own New rows ("new") run from File alone, with no key shown. Edit, after File, is made
 the same way from the rows a panel offers as its Edit rows (`fill_edit`): Undo, Redo,
 Discard changes…, Duplicate, Delete and the like. Its keys - Ctrl+Z, Ctrl+Y (and
 Ctrl+Shift+Z), Ctrl+D and Delete - are window actions bound only while the panel shown
 offers a row of that role (`_edit_keys_for`), so where it does not (the Project panel's
 own Delete on its tables) nothing is bound twice; a text box with the focus answers
-Ctrl+Z, Ctrl+Y and Delete itself first, as Qt lets it.
+Ctrl+Z, Ctrl+Y and Delete itself first, as Qt lets it - but on a weenie tab, whose Ctrl+Z
+and Ctrl+Y are always the tab's Undo and Redo, Delete alone staying the box's.
 
 Closing the window asks once about every panel's unsaved work (`may_close`): the
 `unsaved` service (`core/unsaved.py`) lists what each registered panel holds, a line
@@ -71,19 +83,24 @@ import os
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
-from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QListWidget,
-                               QListWidgetItem, QMainWindow, QMessageBox, QSplitter,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QFileDialog, QLabel, QMainWindow, QMessageBox, QVBoxLayout, QWidget)
 
-from core import filemenu, prompts, reset, settings, theme, version, windowlog
+from core import filemenu, gcwindow, panes, prompts, reset, settings, theme, version, windowlog
+from core import handoff as handoff_mod
+from core import projectblocks
 from core.services import ServiceError, Services, hand
 from core.roomy import Elided, Stack
 
 from . import appicon
+from .frame import CANCEL, TAB_DISCARD, TAB_SAVE, Frame
 from .registry import discover
 
 
 START_PANEL = "projects"     # the panel every start opens on
+# the panels opened whole as a tab (`show_panel`, the start, saved views): the Projects tab alone since
+# step 14 took out the old Panels list; every other panel offers only its parts (its tabs, its headings,
+# its Explorer folders). The suites add their stand-ins here (`tests/standin_panel.py`).
+WHOLE_PANELS = (START_PANEL,)
 
 
 QUESTIONS, ASK_ALL, ASK_NONE = "Confirmation prompts", "Turn every prompt on", "Turn every prompt off"
@@ -95,7 +112,10 @@ LINE_SECONDS = 20            # how long the main window's one line stays
 # keys run the panel's main row, its "as…" row, and every panel's unsaved work
 SAVE_KEYS, SAVE_AS_KEYS, SAVE_ALL_KEYS = "Ctrl+S", "Ctrl+Shift+S", "Ctrl+Alt+S"
 SAVE_ALL = "Save everything not saved"
-# File's other keys and Edit's (part 2): each runs the shown panel's row of its role
+NEW_TAB = "New tab\u2026"       # File's first row: Ctrl+N's New tab, shown beside its key
+NEW_TAB_TIP = "The New tab: what you can make, on every panel (Ctrl+N)"
+# File's other keys and Edit's (part 2): each runs the shown panel's row of its role,
+# but Ctrl+N, which opens the New tab on every panel
 NEW_KEYS, OPEN_KEYS, RELOAD_KEYS = "Ctrl+N", "Ctrl+O", "F5"
 EDIT_KEYS = (("undo", ("Ctrl+Z",)), ("redo", ("Ctrl+Y", "Ctrl+Shift+Z")),
              ("duplicate", ("Ctrl+D",)), ("delete", ("Del",)))
@@ -120,67 +140,18 @@ class _Placeholder(QWidget):
         lay.addWidget(body)
 
 
-class MainWindow(QMainWindow):
-    def __init__(self, services=None):
-        super().__init__()
-        self.setWindowTitle("AC Toolkit")
-        self.setWindowIcon(appicon.load())    # also set app-wide at startup (app.py)
-        self.resize(1280, 820)
-        # Silent persistence: size and layout come back as they were left, without
-        # the user ever being asked.
-        settings.restore_geometry(self, "window.geometry")
-        # named and checked (core/services.py): a name the toolkit does not make is refused here
-        self.services = services if isinstance(services, Services) else Services(services)
-        self.specs, self.errors = discover()
-        self._pages = {}                      # spec.id -> index in the stack
+class PanelMenus:
+    """File, Edit, their keys and the two lines along the bottom, for the panel of one
+    window: `current_pid()` names it. The main window (the tab shown there) and a panel
+    popped out into a window of its own (`shell/popout.py`, its one panel) both take these,
+    so each window's File, Edit, keys, Save and lines act on its own panel: the keys are
+    each window's own actions (`Qt.WindowShortcut`), which Qt runs only in the window that
+    is active, and each asks `current_pid()` afresh when pressed."""
 
-        self.list = QListWidget()
-        self.list.setMinimumWidth(120)
-        self.stack = Stack()              # a panel scrolls; none sets the window's least size
-
-        for spec in self.specs:
-            item = QListWidgetItem(spec.title)
-            item.setData(Qt.UserRole, spec.id)
-            if spec.blurb:
-                item.setToolTip(spec.blurb)
-            self.list.addItem(item)
-        for name, err in self.errors:
-            item = QListWidgetItem(f"{name} (unavailable)")
-            item.setData(Qt.UserRole, None)
-            item.setToolTip(err)
-            item.setFlags(item.flags() & ~Qt.ItemIsEnabled)
-            self.list.addItem(item)
-
-        split = QSplitter()
-        split.addWidget(self.list)
-        split.addWidget(self.stack)
-        split.setStretchFactor(1, 1)
-        wrap = QWidget()
-        lay = QHBoxLayout(wrap)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(split)
-        self.setCentralWidget(wrap)
-
-        settings.restore_splitter(split, "window.split")
-        split.splitterMoved.connect(
-            lambda *_a: settings.keep_splitter(split, "window.split"))
-        self.split = split
-        # A window's native surface is raster until an OpenGL widget is put in
-        # it; putting the first one into a window already showing makes Qt
-        # destroy that window and make it again - on Windows it closes and
-        # reopens. So when a panel draws with OpenGL, a hidden OpenGL widget
-        # goes in now, before the window is shown, and the window is made an
-        # OpenGL one from the start. No panel's code is imported for it.
-        self.gl_anchor = None
-        if any(spec.uses_opengl for spec in self.specs):
-            from PySide6.QtOpenGLWidgets import QOpenGLWidget
-            self.gl_anchor = QOpenGLWidget(wrap)
-            self.gl_anchor.setFixedSize(1, 1)
-            self.gl_anchor.hide()
-
+    def _build_lines(self):
         # One line under the panels for what a Folders entry or the setup window did.
-        # Hidden while empty (`_bar_shown`, first from File's filling below), so no panel
-        # loses height to it; shown for LINE_SECONDS.
+        # Always shown, empty or not (`_bar_shown`, item 14): its room is kept so no
+        # panel jumps when a line comes; a line stays for LINE_SECONDS.
         self._line = Elided()
         bar = self.statusBar()
         bar.setSizeGripEnabled(False)
@@ -196,78 +167,6 @@ class MainWindow(QMainWindow):
         self._line_timer.setSingleShot(True)
         self._line_timer.setInterval(LINE_SECONDS * 1000)
         self._line_timer.timeout.connect(self.clear_line)
-
-        self._build_menu()
-        handoff = self.services.get("handoff")
-        if handoff is not None:
-            handoff.set_opener(self.show_panel)
-            handoff.set_installed(spec.id for spec in self.specs)
-
-        self.list.currentItemChanged.connect(self._changed)
-        if self.specs:
-            # Every start opens on the Project panel: a project is
-            # what everything else is saved into. Without that panel, the first.
-            row = next((i for i, s in enumerate(self.specs) if s.id == START_PANEL), 0)
-            self.list.setCurrentRow(row)
-        else:
-            self.stack.addWidget(_Placeholder("No panels", "Nothing is installed."))
-
-    def _build_menu(self):
-        """File first (the panel shown's New, Open and Save), Edit, then a View menu
-        with the theme choice, applied immediately and saved silently, Folders,
-        Project and Help."""
-        self._build_file()
-        self._build_edit()
-        view = self.menuBar().addMenu("&View")
-        group = QActionGroup(self)
-        group.setExclusive(True)
-        current = theme.saved()
-        self._theme_actions = {}
-        for name in theme.THEMES:
-            act = view.addAction(theme.LABELS[name])
-            act.setCheckable(True)
-            act.setChecked(name == current)
-            act.triggered.connect(lambda _c=False, n=name: self.set_theme(n))
-            group.addAction(act)
-            self._theme_actions[name] = act
-        self.folders_menu = None
-        self.tell = self._tell
-        self.ask_unsaved = self._ask_unsaved
-        self.places = self.services.get("places")
-        if self.places is not None:
-            self.ask_file = self._ask_file
-            self.ask_folder = self._ask_folder
-            self.confirm = self._confirm
-            self.ask_empty_base = self._ask_empty_base
-            self.ask_setup = self._ask_setup
-            self.folders_menu = self.menuBar().addMenu("&Folders")
-            self.folders_menu.setToolTipsVisible(True)
-            self.places.listen(self._places_changed)
-            self.fill_folders()
-        # The Decal link file (`core/decallink.py`): a write that failed is said once in
-        # the line under the panels, never a dialog; the start-up write has happened already.
-        from core import decallink
-        self._decal_said = ""
-        decallink.listen(self._decal_changed)
-        self._decal_changed()
-        self.project_menu = None
-        self.projects = self.services.get("projects")
-        if self.projects is not None:
-            self.project_menu = self.menuBar().addMenu("&Project")
-            self.project_menu.setToolTipsVisible(True)
-            self.projects.listen(self._project_changed)
-            self.github = self.services.get("github")
-            if self.github is not None:
-                self.github.listen(self._github_changed)
-            self.fill_project()
-            self.move_old_templates()
-        # Help: the confirmation prompts that can be turned off, each turned back on
-        # here. The searchable help he
-        # plans goes in this menu.
-        self.help_menu = self.menuBar().addMenu("&Help")
-        self.help_menu.setToolTipsVisible(True)
-        prompts.listen(self._questions_changed)
-        self.fill_settings()
 
     # ---- the File menu ----------------------------------------------------------
     def _build_file(self):
@@ -294,14 +193,8 @@ class MainWindow(QMainWindow):
             act.triggered.connect(lambda _c=False, r=run: r())
             self.addAction(act)
             self._file_keys.append(act)
-        if self.filemenu is not None:
-            self.filemenu.listen(self._file_changed)
+        self._listen_file()
         self.fill_file()
-
-    def current_pid(self):
-        """The id of the panel shown, or None."""
-        idx = self.stack.currentIndex()
-        return next((pid for pid, i in self._pages.items() if i == idx), None)
 
     def _file_changed(self, pid):
         if pid is None or pid == self.current_pid():
@@ -312,7 +205,13 @@ class MainWindow(QMainWindow):
         if self.filemenu is None:
             return []
         pid = self.current_pid()
-        return self.filemenu.rows(pid) if pid else []
+        rows = self.filemenu.rows(pid) if pid else []
+        # the window's own Open a file…, on every tab (step 14, his item 4; a popped-out window's is the main's)
+        host = getattr(self, "main", self)
+        if hasattr(host, "open_file_row"):
+            rows = filemenu.with_open(rows, host.open_file_row())
+        # the tool panes shown, after the tab's, each under its own heading (shell/toolpanes.py)
+        return rows + (self.tool_file_rows() if hasattr(self, "tool_file_rows") else [])
 
     @staticmethod
     def _keyed(row):
@@ -321,22 +220,7 @@ class MainWindow(QMainWindow):
             return row.words
         return f"{row.words}\t{QKeySequence(keys).toString(QKeySequence.NativeText)}"
 
-    def fill_file(self):
-        """Make File again from what the panel shown offers now."""
-        m = self.file_menu
-        m.clear()
-        self._file_actions = {}
-        for row in self.file_rows():
-            if row is None:
-                m.addSeparator()
-                continue
-            act = m.addAction(self._keyed(row))
-            act.setEnabled(row.enabled)
-            act.setToolTip(row.tip or row.words)
-            act.triggered.connect(lambda _c=False, r=row: self._run_row(r))
-            self._file_actions[row.words] = act
-        if m.actions():
-            m.addSeparator()
+    def _add_save_all(self, m):
         waiting = self._pending()
         keys = QKeySequence(SAVE_ALL_KEYS).toString(QKeySequence.NativeText)
         act = m.addAction(f"{SAVE_ALL}\t{keys}")
@@ -344,20 +228,106 @@ class MainWindow(QMainWindow):
         act.setToolTip(self._unsaved_said(waiting) if waiting else NOTHING_UNSAVED)
         act.triggered.connect(lambda _c=False: self.save_everything())
         self._file_actions[SAVE_ALL] = act
+
+    def _add_new_tab(self, m, first):
+        """File's first row, New tab… with Ctrl+N beside it, when the window can open the New
+        tab (a popped-out window asks the main window, as its Ctrl+N does). It is part of
+        the New section: a line follows it unless the panel's own first row is a New row."""
+        host = getattr(self, "main", self)
+        if not hasattr(host, "open_new_tab"):
+            return
+        keys = QKeySequence(NEW_KEYS).toString(QKeySequence.NativeText)
+        act = m.addAction(f"{NEW_TAB}\t{keys}")
+        act.setToolTip(NEW_TAB_TIP)
+        act.triggered.connect(lambda _c=False: self.run_key("new"))
+        self._file_actions[NEW_TAB] = act
+        mine = first is not None and not first.heading and (first.role == "new" or first.submenu == "new")
+        if first is not None and not mine:
+            m.addSeparator()
+
+    def _add_row(self, m, row, actions):
+        """One row of File or Edit: a small heading, or an action."""
+        if row.heading:
+            m.addSection(row.words)
+            return
+        rows = self.new_rows() if row.submenu == "new" and hasattr(self, "new_rows") else None
+        if isinstance(row.submenu, tuple):        # a panel's own submenu (a new NPC's Export ▸)
+            rows = list(row.submenu)
+        if rows:
+            sub = m.addMenu(row.words.replace(" \u25b8", ""))      # Qt draws the menu's own arrow
+            sub.setToolTipsVisible(True)
+            for a in rows:
+                if a is None:                     # a line between rows
+                    sub.addSeparator()
+                elif getattr(a, "heading", False):        # a small heading over the rows after it (step 11)
+                    sub.addSection(a.text())
+                else:
+                    sub.addAction(a)
+            sub.menuAction().setToolTip(row.tip or row.words)
+            actions[row.words] = sub.menuAction()
+            return
+        act = m.addAction(self._keyed(row))
+        act.setEnabled(row.enabled)
+        act.setToolTip(row.tip or row.words)
+        act.triggered.connect(lambda _c=False, r=row: self._run_row(r))
+        actions[row.words] = act
+
+    def fill_file(self):
+        """Make File again from what the panel shown offers now."""
+        m = self.file_menu
+        m.clear()
+        self._file_actions = {}
+        placed = False                       # a panel that lays File out says where Save everything goes
+        rows = self.file_rows()
+        self._add_new_tab(m, rows[0] if rows else None)
+        for row in rows:
+            if row is None:
+                m.addSeparator()
+                continue
+            if row.role == "save_all":
+                self._add_save_all(m)
+                placed = True
+                continue
+            self._add_row(m, row, self._file_actions)
+        if not placed:
+            if m.actions():
+                m.addSeparator()
+            self._add_save_all(m)
         self.show_unsaved()
         self.fill_edit()
 
     def file_words(self):
         """The words of File's rows as shown, the line between them as "-", for a test."""
-        return [a.text().split("\t")[0] if not a.isSeparator() else "-" for a in self.file_menu.actions()]
+        return [a.text().split("\t")[0] if not a.isSeparator() else (a.text() or "-") for a in self.file_menu.actions()]
 
     def _run_row(self, row):
+        """Run a row of File or Edit, then File again. A row of File's Save section that
+        leaves the panel with nothing unsaved where it held some says so on the line along
+        the bottom,
+        whether it came from File, the top bar's Save or a key: a row clicked in File once
+        said nothing, and the status bar stayed empty after "Saved as …" in the panel."""
+        pid = self.current_pid()
+        saving = row.section == "save"            # File's Save section; Edit's rows are "edit"
+        before = [w for _t, ws, *_ in self.tab_pending(pid) for w in ws] if saving and pid else []
+        host = getattr(self, "main", self)        # a popped-out window: the main window hears the panel
+        said = getattr(host, "_panel_lines", 0)
         row.run()
+        if before and not self.tab_pending(pid) and getattr(host, "_panel_lines", 0) == said:
+            # the panel's work is written: said on the status bar whatever tab of it is shown
+            self.say("Saved: " + "; ".join(before) + ".")
         self.fill_file()
 
     def run_key(self, role):
         """A key of File or Edit: the panel shown's row of that role, as it is now.
         Greyed, the line along the bottom says why; none, it says File has none."""
+        if role == "new":                  # Ctrl+N, on every panel: the New tab
+            host = getattr(self, "main", self)    # a popped-out window: the main window's New tab
+            if hasattr(host, "open_new_tab"):
+                got = host.open_new_tab()
+                if host is not self:
+                    host.raise_()
+                    host.activateWindow()
+                return got
         row = next((r for r in self.file_rows() + self.edit_rows() if r is not None and r.role == role), None)
         if row is None:
             keys = ROLE_KEYS.get(role, role)
@@ -406,11 +376,7 @@ class MainWindow(QMainWindow):
             if row is None:
                 m.addSeparator()
                 continue
-            act = m.addAction(self._keyed(row))
-            act.setEnabled(row.enabled)
-            act.setToolTip(row.tip or row.words)
-            act.triggered.connect(lambda _c=False, r=row: self._run_row(r))
-            self._edit_actions[row.words] = act
+            self._add_row(m, row, self._edit_actions)
         if not m.actions():
             m.addAction(NOTHING_TO_EDIT).setEnabled(False)
         self._edit_keys_for(rows)
@@ -422,7 +388,7 @@ class MainWindow(QMainWindow):
 
     def edit_words(self):
         """The words of Edit's rows as shown, the line between them as "-", for a test."""
-        return [a.text().split("\t")[0] if not a.isSeparator() else "-" for a in self.edit_menu.actions()]
+        return [a.text().split("\t")[0] if not a.isSeparator() else (a.text() or "-") for a in self.edit_menu.actions()]
 
     def _pending(self):
         unsaved = self.services.get("unsaved")
@@ -469,11 +435,185 @@ class MainWindow(QMainWindow):
         self._unsaved_line.setText(text)
         self._unsaved_line.setVisible(bool(text))
         self._bar_shown()
-        if self.filemenu is not None and not self._unsaved_timer.isActive():
+        self.show_frame()
+        if (self.filemenu is not None or self.services.get("unsaved") is not None) \
+                and not self._unsaved_timer.isActive():
             self._unsaved_timer.start()
 
     def _bar_shown(self):
-        self.statusBar().setVisible(bool(self._line.text()) or bool(self._unsaved_line.text()))
+        # always shown, its room kept even with nothing to say, so the panels above never jump
+        # when a line comes and goes
+        self.statusBar().setVisible(True)
+
+    # ---- the one line under the panels ------------------------------------------
+    def say(self, text):
+        """Show one line under the panels (cut in the middle to the room there is, the
+        whole of it in its tooltip) for `LINE_SECONDS`, or until the next. Returns it."""
+        self._line.setText(text)
+        self._line.show()
+        self.statusBar().show()
+        self._line_timer.start()
+        return text
+
+    def clear_line(self):
+        self._line_timer.stop()
+        self._line.setText("")
+
+
+
+class MainWindow(Frame, PanelMenus, QMainWindow):
+    def __init__(self, services=None):
+        super().__init__()
+        gcwindow.install()               # cycles collected on this thread only (core/gcwindow.py)
+        self.setWindowTitle("AC Toolkit")
+        self.setWindowIcon(appicon.load())    # also set app-wide at startup (app.py)
+        self.resize(1280, 820)
+        # named and checked (core/services.py): a name the toolkit does not make is refused here
+        self.services = services if isinstance(services, Services) else Services(services)
+        self.specs, self.errors = discover()
+        self._pages = {}                      # spec.id -> index in the stack
+        # read once, so a suite's stand-ins added before the window is made count (`WHOLE_PANELS`)
+        self.whole = tuple(WHOLE_PANELS)
+        self.stack = Stack()              # a panel scrolls; none sets the window's least size
+
+        self.build_frame()                # the top bar, icon bar, middle and shared panes
+        self.setCentralWidget(self.middle)
+        # A window's native surface is raster until an OpenGL widget is put in
+        # it; putting the first one into a window already showing makes Qt
+        # destroy that window and make it again - on Windows it closes and
+        # reopens. So when a panel draws with OpenGL, a hidden OpenGL widget
+        # goes in now, before the window is shown, and the window is made an
+        # OpenGL one from the start. No panel's code is imported for it.
+        self.gl_anchor = None
+        if any(spec.uses_opengl for spec in self.specs):
+            from PySide6.QtOpenGLWidgets import QOpenGLWidget
+            self.gl_anchor = QOpenGLWidget(self.middle)
+            self.gl_anchor.setFixedSize(1, 1)
+            self.gl_anchor.hide()
+
+        self._build_lines()
+        self._build_drafts_line()         # last time's unsaved weenie edits, one line (step 14, item 12)
+
+
+        self._build_menu()
+        # Silent persistence: size and layout come back as they were left, without
+        # the user ever being asked.
+        self.restore_view()
+        handoff = self.services.get("handoff")
+        if handoff is not None:
+            handoff.set_opener(self.show_panel)
+            handoff.set_installed(spec.id for spec in self.specs)
+            handoff.accept_outline(self.outline_sent)      # a weenie's tab on Outline (piece 3)
+            handoff.accept_weenie_windows(self.new_weenie, self.rename_weenie)    # piece 4
+            handoff.accept_new_npc(self.new_npc_sent)      # the Quest builder's NPC: a tab (step 4)
+            handoff.accept_open_quest(self.quest_row_sent)  # Files to write's quest row: a Quest row tab (step 7)
+            handoff.accept_open_event(self.event_sent)      # Events and signals' event: an Event tab (step 7)
+            handoff.accept_open_treasure(self.treasure_sent)  # a weenie tab's References: a Treasure table tab (step 8)
+            handoff.accept_open_recipe(self.recipe_sent)    # a weenie tab's References: a Recipe tab (step 9)
+            handoff.accept_open_library(self.library_sent)  # the Library pane's items (step 13)
+            handoff.accept_copy_library(self.library_copy)  # Make project copy on a Library landblock (right click)
+            handoff.accept_use_on_weenies(self.use_on_weenies)  # a Treasure table tab's Use on the open weenie (step 8)
+            handoff.accept_wear_tab(self.wear_sent)         # a weenie tab's Edit appearance: the Appearance editor's tab (step 10)
+            handoff.provide_weenie_tabs(self.weenie_tabs)   # its Save: which weenie tabs are open
+            handoff.accept_look_to(self.look_to)            # the look put on the one it came from
+            handoff.accept_look_reopen(self.look_reopen)    # or on it opened again
+            handoff.accept_weenie_sent(self.weenie_sent)    # a weenie by WCID or file: a weenie tab (step 14)
+            handoff.accept_new_weenie_look(self.new_weenie_look)    # a template's New weenie…: the New weenie window
+            handoff.provide_weenie_tab_call(self.weenie_tab_call)   # a look or layers with no tab claiming them
+            handoff.accept_to_place_tab(self.to_place_sent)  # Place in the Landblock editor…: a landblock tab
+            handoff.provide_open_encounter_tab(self.open_encounter)   # its Load: the Scripted fight tab's
+
+        if self.specs:
+            # Every start opens on the Project panel: a project is
+            # what everything else is saved into. Without that panel, the first.
+            whole = [s for s in self.specs if s.id in self.whole] or self.specs
+            row = next((i for i, s in enumerate(whole) if s.id == START_PANEL), 0)
+            self.open_panel(whole[row].id)
+        else:
+            self.stack.addWidget(_Placeholder("No panels", "Nothing is installed."))
+        self.offer_drafts()               # "N weenies have unsaved edits from last time" (step 14, item 12)
+
+    def _build_menu(self):
+        """File first (the panel shown's New, Open and Save), Edit, View (the panes,
+        Reset to the default view and the theme), Folders, Project, Tools and Help."""
+        self._build_file()
+        self._build_edit()
+        # View (shell/frame.py): the ticked list of panes, Reset to the default view, the theme
+        self.view_menu = self.menuBar().addMenu("&View")
+        self.build_view(self.view_menu, theme)
+        self.folders_menu = None
+        self.tell = self._tell
+        self.ask_unsaved = self._ask_unsaved
+        self.places = self.services.get("places")
+        if self.places is not None:
+            self.ask_file = self._ask_file
+            self.ask_folder = self._ask_folder
+            self.confirm = self._confirm
+            self.ask_empty_base = self._ask_empty_base
+            self.ask_setup = self._ask_setup
+            self.folders_menu = self.menuBar().addMenu("&Folders")
+            self.folders_menu.setToolTipsVisible(True)
+            self.places.listen(self._places_changed)
+            self.fill_folders()
+        # The Decal link file (`core/decallink.py`): a write that failed is said once in
+        # the line under the panels, never a dialog; the start-up write has happened already.
+        from core import decallink
+        self._decal_said = ""
+        decallink.listen(self._decal_changed)
+        self._decal_changed()
+        self.project_menu = None
+        self.ask_blocks = self._ask_blocks
+        self._blocks_offered = False
+        self.projects = self.services.get("projects")
+        if self.projects is not None:
+            self.project_menu = self.menuBar().addMenu("&Project")
+            self.project_menu.setToolTipsVisible(True)
+            self.projects.listen(self._project_changed)
+            self.github = self.services.get("github")
+            if self.github is not None:
+                self.github.listen(self._github_changed)
+            self.fill_project()
+            self.move_old_templates()
+        # Tools: the tools that are panels today, each opening its whole panel as a tab
+        self.build_tools()
+        # Help: the confirmation prompts that can be turned off, each turned back on
+        # here. The searchable help he
+        # plans goes in this menu.
+        self.help_menu = self.menuBar().addMenu("&Help")
+        self.help_menu.setToolTipsVisible(True)
+        prompts.listen(self._questions_changed)
+        self.fill_settings()
+
+    def current_pid(self):
+        """The id of the panel shown, or None: never a panel popped out, which its own
+        window's File, Edit, Save and lines follow (`shell/popout.py`)."""
+        idx = self.stack.currentIndex()
+        pid = next((pid for pid, i in self._pages.items() if i == idx), None)
+        return None if pid in self.popped else pid
+
+    def _listen_file(self):
+        if self.filemenu is not None:
+            self.filemenu.listen(self._file_heard)
+            self.filemenu.listen_said(self._panel_said)
+
+    def _file_heard(self, pid):
+        """A panel's rows changed: this window's File again if it is the panel shown,
+        and a popped-out panel's own window's if it is that one."""
+        self._file_changed(pid)
+        for pop in list(self.popped.values()):
+            pop._file_changed(pid)
+
+    def _panel_said(self, pid, text):
+        """What a panel says after a save, on the status bar's line, whichever of the
+        panel's own tabs is showing (`filemenu.say`); a panel popped out says it in its
+        own window, where he saved."""
+        if not text:
+            return
+        self._panel_lines = getattr(self, "_panel_lines", 0) + 1   # its own line wins over "Saved: …"
+        if pid in self.popped:
+            self.popped[pid].say(text)
+        else:
+            self.say(text)
 
     # ---- the Help menu --------------------------------------------------------
     def _questions_changed(self):
@@ -549,7 +689,7 @@ class MainWindow(QMainWindow):
         return "Reset: " + "; ".join(done)
 
     def ask_reset(self, text):
-        box = QMessageBox(QMessageBox.Warning, RESET.rstrip("…"), text, QMessageBox.Yes | QMessageBox.No, self)
+        box = prompts.warning_box(self, RESET.rstrip("…"), text, QMessageBox.Yes | QMessageBox.No)
         box.setDefaultButton(QMessageBox.No)
         return box.exec() == QMessageBox.Yes
 
@@ -568,7 +708,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self.fill_project)
 
     def fill_project(self):
-        """Every project, the current one ticked; "No project"; "Project panel…"."""
+        """Every project, the current one ticked; "No project"; "Projects tab…"."""
         m = self.project_menu
         m.clear()
         current = self.projects.current()
@@ -595,31 +735,50 @@ class MainWindow(QMainWindow):
         group.addAction(none)
         self._project_actions[None] = none
         m.addSeparator()
-        new = m.addAction("New project\u2026")
-        new.setToolTip("Make a project: the Project panel opens and asks for its name, as its own "
-                       "New project does")
-        new.triggered.connect(lambda _c=False: self.new_project())
-        self._project_actions["new"] = new
-        manage = m.addAction("Project panel\u2026")
+        manage = m.addAction("Projects tab\u2026")
         manage.setToolTip("Make, change and look through projects: their folders and WCID ranges")
         manage.triggered.connect(lambda _c=False: self.show_panel("projects"))
         self._project_actions["manage"] = manage
+        blocks = m.addAction(projectblocks.MENU_ROW)     # what new projects are given
+        blocks.setToolTip("The ranges every new project gets a block of numbers from, and each block's size")
+        blocks.triggered.connect(lambda _c=False: self.set_project_blocks())
+        self._project_actions["blocks"] = blocks
+        handoff = self.services.get("handoff")
+        if handoff is not None:
+            # the Project panel's whole Folders drop-down here, "available for
+            # all panels": each row shows the Project panel and does it there, for the
+            # current project (core/handoff.py, FOLDER_ROWS)
+            folders = m.addMenu("Project folders")      # not "Folders": that is the menu bar's own
+            folders.setToolTipsVisible(True)
+            for key, words, tip in handoff_mod.FOLDER_ROWS:
+                act = folders.addAction(words)
+                act.setToolTip(tip)
+                act.triggered.connect(lambda _c=False, k=key: self._folder_row(handoff, k))
+                self._project_actions["folders " + key] = act
+            self._project_actions["folders"] = folders
         github = getattr(self, "github", None)
         if github is not None:
             # his: "github should be turned on in the projects menu at the very top bar";
-            # off, no GitHub button shows anywhere and no request can be made
+            # off, the GitHub pane holds only its line and this same switch, and no request can be made
             m.addSeparator()
             use = m.addAction(USE_GITHUB)
             use.setCheckable(True)
             use.setChecked(github.enabled())
-            use.setToolTip("Show the Project panel's GitHub button, to sign in to GitHub. Off, "
-                           "nothing is sent to GitHub")
+            use.setToolTip("Show the GitHub pane's rows (the icon bar's GitHub), to sign in to GitHub. "
+                           "Off, nothing is sent to GitHub")
             use.triggered.connect(lambda on=False: self.github.set_enabled(on))
             self._project_actions["github"] = use
-        m.setTitle("&Project: " + current.replace("&", "&&") if current else "&Project")
+        m.setTitle("&Project")      # plain: the picker beside it names the project
+
+    def _folder_row(self, handoff, key):
+        """Project ▸ Folders ▸ a row: done by the Project panel; a sentence back (it could
+        not be opened) is said under the panels."""
+        said = handoff.send_folder_action(key)
+        if said:
+            self.say(said)
 
     def new_project(self):
-        """Project menu ▸ "New project…": the Project panel is shown (built first if it
+        """File ▸ New ▸ Project… (once the Project menu's): the Project panel is shown (built first if it
         has not been) and its own "New project…" run through the handoff, so no panel's
         code is imported here; the project it makes becomes current as there. Without
         the handoff, the panel is only shown."""
@@ -627,16 +786,6 @@ class MainWindow(QMainWindow):
         if handoff is None:
             return self.show_panel("projects")
         return handoff.send_new_project()
-
-    # ---- the one line under the panels ------------------------------------------
-    def say(self, text):
-        """Show one line under the panels (cut in the middle to the room there is, the
-        whole of it in its tooltip) for `LINE_SECONDS`, or until the next. Returns it."""
-        self._line.setText(text)
-        self._line.show()
-        self.statusBar().show()
-        self._line_timer.start()
-        return text
 
     def move_old_templates(self):
         """A template project the user already had: its template files are put in the
@@ -660,11 +809,6 @@ class MainWindow(QMainWindow):
             self._decal_said = sentence
             self.say(sentence)
 
-    def clear_line(self):
-        self._line_timer.stop()
-        self._line.setText("")
-        self._bar_shown()
-
     # ---- the Folders menu -------------------------------------------------------
     def _ask_file(self, title, start, filter_):
         return QFileDialog.getOpenFileName(self, title, start, filter_)[0]
@@ -679,7 +823,7 @@ class MainWindow(QMainWindow):
     def _ask_empty_base(self, title, text):
         """A Base ACE folder that holds no SQL ACE-World's: whether to keep it
         (True) or choose again (False)."""
-        box = QMessageBox(QMessageBox.Warning, title, text, QMessageBox.NoButton, self)
+        box = prompts.warning_box(self, title, text)
         again = box.addButton("Choose again", QMessageBox.AcceptRole)
         box.addButton("Keep it", QMessageBox.RejectRole)
         box.setDefaultButton(again)
@@ -720,8 +864,8 @@ class MainWindow(QMainWindow):
             self._place_actions["baseace again"] = act
         m.addSeparator()
         act = m.addAction("Set up folders…")
-        act.setToolTip("The client's dats, the server's content folder, the clothing mod's folder "
-                       "and the template staging folder, in one window")
+        act.setToolTip("The client's dats, the server's content folder and the clothing mod's folder "
+                       "in one window")
         act.triggered.connect(lambda _c=False: self.set_up_folders())
         self._place_actions["setup"] = act
         held = [p for p in P.PLACES
@@ -751,7 +895,7 @@ class MainWindow(QMainWindow):
             if len(every) > 1:
                 text += f" (+{len(every) - 1} more)"
         elif shown:
-            word = "default" if place.key in (P.MOD, P.STAGING) else "found"
+            word = "default" if place.key == P.MOD else "found"
             text = f"{place.label} ({word}: {P.short(shown, self.ROW_ROOM)})"
         else:
             text = place.label
@@ -760,7 +904,7 @@ class MainWindow(QMainWindow):
         act.setChecked(how == "set")
         tip = "\n".join(every) if every else "Not set"
         if how == "found":
-            tip = ("Default, not chosen: " if place.key in (P.MOD, P.STAGING) else "Found, not set: ") + tip
+            tip = ("Default, not chosen: " if place.key == P.MOD else "Found, not set: ") + tip
         if place.key == P.BASEACE and every:
             tip += "\n" + self.places.baseace.found().said()
         act.setToolTip(f"{tip}\n\n{place.about}")
@@ -780,6 +924,43 @@ class MainWindow(QMainWindow):
         self.places.setup_offered = True          # never twice in one run
         self.set_up_folders()
         return True
+
+    def first_blocks(self):
+        """New project ranges, asked once on the first start with no answer saved
+        (`core/projectblocks.py`), once a run at most. Returns whether it
+        was asked. `start_questions` calls it after `first_run`; building the window never
+        does, so no suite meets it unasked."""
+        if self.projects is None or self._blocks_offered or projectblocks.answer() is not None:
+            return False
+        self._blocks_offered = True
+        self.set_project_blocks()
+        return True
+
+    def start_questions(self):
+        """What `app.main` asks once the window shows: the folders, then the new project
+        ranges, one after the other, never two windows at once."""
+        self.first_run()
+        self.first_blocks()
+
+    def set_project_blocks(self):
+        """Project \u25b8 New project ranges\u2026 (`ask_blocks`, which a test replaces): saved,
+        the line says what new projects get; "Not now" changes nothing, but leaves an empty
+        answer when there was none, so the start does not ask again."""
+        was = projectblocks.answer()
+        got = self.ask_blocks(was or {})
+        if got is None:
+            if was is None:
+                projectblocks.save({})
+            self.say(projectblocks.SKIPPED if not was else "New project ranges: nothing was changed.")
+            return False
+        projectblocks.save(got)
+        self.say(projectblocks.said(got))
+        return True
+
+    def _ask_blocks(self, start):
+        dlg = projectblocks.BlocksDialog(
+            self, start, projectblocks.stock_tops(self.projects) if self.projects is not None else None)
+        return dlg.values() if dlg.exec() else None
 
     def set_up_folders(self):
         """The setup window (`ask_setup`, which a test replaces): what he gave is set
@@ -891,9 +1072,6 @@ class MainWindow(QMainWindow):
         if refused is not None:
             self.tell(place.title, refused)
             return False
-        text = self.places.question(key, path)
-        if text is not None and not self.confirm(place.title, text):
-            return False
         if key == P.BASEACE:
             from core import baseace
             found = baseace.find([path])
@@ -919,14 +1097,14 @@ class MainWindow(QMainWindow):
         return applied
 
     def _ask_unsaved(self, text):
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Warning)
+        box = prompts.outline_warning(QMessageBox(self))
         box.setWindowTitle("Unsaved work")
         box.setText("Not saved yet:")
         box.setInformativeText(text)
-        save = box.addButton("Save all", QMessageBox.AcceptRole)
-        drop = box.addButton("Discard all", QMessageBox.DestructiveRole)
-        back = box.addButton("Cancel", QMessageBox.RejectRole)
+        one = getattr(self, "asking_tab", False)      # a tab's question: one panel (shell/frame.py)
+        save = box.addButton(TAB_SAVE if one else "Save all", QMessageBox.AcceptRole)
+        drop = box.addButton(TAB_DISCARD if one else "Discard all", QMessageBox.DestructiveRole)
+        back = box.addButton(CANCEL, QMessageBox.RejectRole)
         box.setDefaultButton(save)
         box.setEscapeButton(back)
         box.exec()
@@ -959,37 +1137,35 @@ class MainWindow(QMainWindow):
         if not self.may_close():
             event.ignore()
             return
-        settings.keep_geometry(self, "window.geometry")
-        settings.keep_splitter(self.split, "window.split")
+        self.keep_popped()                # popped out again at the next start (shell/views.py)
+        self.put_back_all()               # a panel popped out closes with the window, asked about above
+        self.keep_view()
         super().closeEvent(event)
 
-    def _changed(self, cur, _prev):
-        if cur is None:
-            return
-        pid = cur.data(Qt.UserRole)
-        if pid is None:
-            return
-        self.open_panel(pid)
-
     def show_panel(self, pid):
-        """Show a panel by its id, as if picked in the list: for a panel that
-        hands another something (core/handoff.py)."""
-        for row in range(self.list.count()):
-            if self.list.item(row).data(Qt.UserRole) == pid:
-                self.list.setCurrentRow(row)
-                return self.open_panel(pid)     # the row may be current already
-        return False
+        """Show a panel by its id, opening its tab or switching to it: for a panel
+        that hands another something (core/handoff.py), and the Tools menu. A tab of
+        one thing open now is shown by its id (the Quest tab an NPC goes back to, step 7);
+        a panel not in `WHOLE_PANELS` (every one but the Projects tab since step 14) is not
+        opened whole."""
+        if pid in getattr(self, "part_tabs", {}):
+            self.show_tab(pid)
+            return True
+        if pid not in self.whole or not any(s.id == pid for s in self.specs):
+            return False
+        return self.open_panel(pid)
 
     def open_panel(self, pid):
-        """Show a panel, importing it the first time. Never raises."""
+        """Show a panel as its tab, importing it the first time. Never raises."""
         windowlog.note(f"opened panel {pid}")    # nothing unless ACTK_WINDOW_LOG is set
         if pid in self._pages:
-            self.stack.setCurrentIndex(self._pages[pid])
-            self.fill_file()
+            self.show_tab(pid)
             return True
         spec = next((s for s in self.specs if s.id == pid), None)
         if spec is None:
             return False
+        unsaved = self.services.get("unsaved")
+        start = unsaved.mark() if unsaved is not None else 0
         try:
             # only what its meta.py declares, the required ones present (core/services.py)
             given = hand(spec, self.services)
@@ -997,12 +1173,17 @@ class MainWindow(QMainWindow):
             w = _Placeholder(spec.title, str(exc))
         else:
             try:
+                # every panel opens whole as a tab today: none offers parts (core/panes.py)
+                panes.parts_of(spec)
                 factory = spec.load()
                 w = factory(given)
             except Exception as exc:                  # a broken panel, not a broken app
                 w = _Placeholder(spec.title, f"{type(exc).__name__}: {exc}")
+                if hasattr(self, "panel_failed"):     # a warning in the dock's Problems (step 14, item 27)
+                    self.panel_failed(spec.title, f"{type(exc).__name__}: {exc}")
+        if unsaved is not None:
+            self._unsaved_marks[pid] = range(start, unsaved.mark())
         idx = self.stack.addWidget(w)
         self._pages[pid] = idx
-        self.stack.setCurrentIndex(idx)
-        self.fill_file()
+        self.show_tab(pid)
         return True

@@ -38,17 +38,17 @@ item, an item it is used on, what it makes) and by any of their names: the names
 matching the text are found once a search (44,731 names, a few milliseconds) and a
 row is kept when it holds one of those weenies. Rows are also narrowed to one skill.
 
-**A copy.** `copy_as` is the recipe read from its text with another id and no path:
+**A copy.** A recipe tab started from a stock recipe reads it whole (`open_whole`) and gives it
+another id; it has no path:
 nothing of the stock recipe is written, and Save in the editor is "Save as" where the
 user says, never the base folder.
 """
 import gzip
-import hashlib
 import json
 import os
-import re
 
-from core import safewrite
+from core import filecache, safewrite
+from core.folderwalk import sql_files
 from . import meaning
 from .sqlread import RecipeError, SqlParseError, parse, parse_file
 from .files import looks_like_recipe
@@ -227,13 +227,6 @@ def _save_blob(path, blob):
 
 
 # ---- the base ACE folder's recipe folders -----------------------------------------
-def sql_files(folder):
-    """Every .sql under a folder, in a stable order, skipping dot-folders."""
-    for dirpath, dirs, names in os.walk(folder):
-        dirs[:] = [d for d in sorted(dirs) if not d.startswith(".")]
-        for name in sorted(names):
-            if name.lower().endswith(".sql"):
-                yield os.path.join(dirpath, name)
 
 
 def read_one(path):
@@ -250,34 +243,6 @@ def read_one(path):
     return "recipe", entry_of(rf).packed()
 
 
-def _cache_path(folder, root):
-    full = os.path.abspath(folder)
-    safe = re.sub(r"[^0-9A-Za-z]+", "-", full).strip("-")
-    return os.path.join(root, f"{safe[-60:]}-{hashlib.sha1(full.encode('utf-8')).hexdigest()[:10]}.json")
-
-
-def _load(path):
-    try:
-        with open(path, encoding="utf-8") as fh:
-            blob = json.load(fh)
-    except (OSError, ValueError):
-        return {}
-    if isinstance(blob, dict) and blob.get("version") == CACHE_VERSION \
-            and isinstance(blob.get("files"), dict):
-        return blob["files"]
-    return {}
-
-
-def _save(path, files):
-    """Never raises: a folder that cannot be cached is read again, not lost."""
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        safewrite.write_text(path, json.dumps({"version": CACHE_VERSION, "files": files},
-                                              separators=(",", ":")))
-    except (OSError, ValueError, TypeError):
-        pass
-
-
 def read_folders(folders, cache_root=None, should_stop=None, on_progress=None, read=read_one):
     """The Library of the recipe files under the folders, the first folder that has
     a recipe id winning. `read` is how one file is read (a test counts its calls)."""
@@ -285,8 +250,8 @@ def read_folders(folders, cache_root=None, should_stop=None, on_progress=None, r
     for folder in folders:
         if should_stop is not None and should_stop():
             break
-        cache_file = _cache_path(folder, cache_root) if cache_root else None
-        old = _load(cache_file) if cache_file else {}
+        cache_file = filecache.path_for(folder, cache_root) if cache_root else None
+        old = filecache.load(cache_file, CACHE_VERSION) if cache_file else {}
         new, changed = {}, False
         paths = list(sql_files(folder))
         for i, path in enumerate(paths, 1):
@@ -317,12 +282,30 @@ def read_folders(folders, cache_root=None, should_stop=None, on_progress=None, r
                 on_progress(i, len(paths))
         else:
             if cache_file and (changed or len(new) != len(old)):
-                _save(cache_file, new)
+                filecache.save(cache_file, CACHE_VERSION, new, compact=True)
     gone = f"; {len(removed):,} removed by a delete-only file" if removed else ""
     bad = f"; {len(unread):,} file(s) did not read" if unread else ""
     said = (f"{len(by_id):,} stock recipes, from your Base ACE folder ({files:,} files in "
             f"{len(folders)} recipe folder{'s' if len(folders) != 1 else ''}{gone}{bad})")
     return Library(by_id.values(), said, removed, unread)
+
+
+def read_stock(folders, cache_root=None, should_stop=None):
+    """The Library from where `core.baseace.sources` says (`folders`): `[baseace.LIBRARY]` the
+    built-in base ACE library, other folders a base ACE folder's recipe folders, [] (or a library
+    missing) the table shipped with the program. The Recipes panel's Library page and the Recipe
+    tab's stock recipes (`core/recipe/recipestock.py`) read it so, on a thread of their own."""
+    from .. import baseace
+    lib = None
+    if folders == [baseace.LIBRARY]:
+        got = baseace.library()
+        if got is not None:
+            lib = read_library(got, cache_root, should_stop=should_stop)
+    elif folders:
+        lib = read_folders(folders, cache_root, should_stop=should_stop)
+    if lib is None:                 # no folder and no library: the shipped table
+        lib = read_shipped()
+    return lib
 
 
 # ---- what a row says ---------------------------------------------------------------
@@ -395,29 +378,6 @@ def search(rows, text="", skill=None, names=None):
     return out
 
 
-def detail(e, names, limit=400):
-    """A recipe in plain lines: what it is, and every crafting item with what it is
-    used on (no more than `limit` lines of them, the rest counted)."""
-    lines = [f"Recipe {e.id}: {made_text(e, names)}",
-             f"Skill: {skill_name(e.skill)}; difficulty: {difficulty_text(e)}"
-             + (f"; {e.groups} mod group{'s' if e.groups != 1 else ''}" if e.groups else "")]
-    if e.fail:
-        lines.append(f"A failure makes: {_named(names, e.fail)} ({e.fail})")
-    lines.append(f"{e.count:,} pair{'s' if e.count != 1 else ''} in its cook book"
-                 + (":" if e.count else "."))
-    left = limit
-    for s, ts in e.pairs:
-        if left <= 0:
-            break
-        lines.append(f"  {_named(names, s)} ({s}) used on:")
-        for t in ts[:left]:
-            lines.append(f"      {_named(names, t)} ({t})")
-        left -= len(ts[:left])
-    if e.count > limit:
-        lines.append(f"  … and {e.count - limit:,} more pairs: open a copy to see them all.")
-    return "\n".join(lines)
-
-
 # ---- one recipe, whole --------------------------------------------------------------
 def text_of(e):
     """(the recipe file's text, its line ending). Raises OSError when a folder's
@@ -436,11 +396,4 @@ def open_whole(e):
     text, newline = text_of(e)
     rf = parse(text, None)
     rf.newline = newline
-    return rf
-
-
-def copy_as(e, new_id):
-    """A copy of the stock recipe under another id, with no path."""
-    rf = open_whole(e)
-    rf.recipe.id = new_id
     return rf

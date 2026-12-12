@@ -17,8 +17,8 @@ His whiteboard, step by step:
    tells it, a placeholder into Weenies/Placeholders, an event file into
    events; existing files are changed where they are.
    **Once a folder has been read the page shows a tree instead**: with no draft and no tree of its
-   own, `refresh` draws the tree of the folder's top generator - the first root
-   of the tree list on the other pages (`Encounter.roots[0]`: the generator with
+   own, `refresh` draws the tree of the folder's top generator - the first top
+   generator of Explorer ▸ Scripted fights (`Encounter.roots[0]`: the generator with
    the lowest WCID that nothing in the folder spawns) - exactly as read. No
    draft is opened for it: the first button pressed on one of its boxes that
    changes something opens the draft in place (`_open_draft`). "New tree" puts
@@ -109,7 +109,7 @@ dragged narrow and never shut. Its text is applied as he types (his), once
 typing pauses, and a burst of typing is one Undo (`apply_script`); picking
 another box applies typing with no error first, and asks only over a script
 with an error (`ask_unapplied`: keep fixing it, or discard it).
-What a step did is said on the one status line. "Files" opens a drawer under
+What a step did is said on the window's status bar (`say`). "Files" opens a drawer under
 the canvas with what the draft would write - every file, its SQL, the last
 step in words, the placeholders still to make - shut until asked for.
 
@@ -121,18 +121,15 @@ boxes and its layout (`canvas.py`), the gate and the placeholders' record
 """
 import os
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QFontMetrics
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QApplication, QCheckBox, QLabel, QListWidget, QListWidgetItem, QMessageBox,
-                               QPlainTextEdit, QPushButton, QSizePolicy, QSplitter,
+                               QPlainTextEdit, QPushButton, QSplitter,
                                QVBoxLayout, QWidget)
 
 from core import baseace, projectfolders, prompts
 from core import projects as PROJ
 from core import templateproject
-from core.projects import NO_PROJECT
 from core import settings, sqlcolour
-from core.elidedlines import LinesLabel, fit, wrapped_tip
 from core.fileact import DISCARD, FileRow
 from core.encounter import canvas as cv
 from core.encounter import copies as cp
@@ -147,7 +144,7 @@ from core.encounter import stubs
 from core.encounter import templates as tm
 from core.encounter import wiring
 from core.iconpics import IconPictures
-from core.roomy import Elided, Flow, scrolling
+from core.roomy import Flow, scrolling
 from core.scriptedit import refusal
 
 from . import popups
@@ -160,6 +157,9 @@ K = "panel.encounters.build."
 AS_TEMPLATE = "Save this encounter as a template…"
 WRITE, SAVE_ENCOUNTER = "Write the files…", "Save this encounter…"      # File's rows
 SAVED_PENDING = "saved"      # a start waiting for the folders to be read goes to the saved encounters
+# a Scripted fight tab opened from the Library: nothing drafted, written or saved
+READ_ONLY = "Read-only: this tree is from the Library, so nothing is changed, written or saved here."
+READ_ONLY_OFF = ("write", "save", "template", "new", "fromsaved", "saved", "discard", "undo", "redo")
 WRITE_PROMPT, EDIT_PROMPT = "encounters.write", "encounters.edit"    # core/prompts.py
 
 
@@ -169,9 +169,6 @@ def only_new(changes):
     Only then is "Write these files?" a plain save confirmation that can be turned off."""
     return all(c.kind != D.CHANGED and not c.exists and not c.problem for c in changes)
 EMPTY = "Click here to start an encounter:\na generator, a creature or an item."
-PROJECT_TIP = ("The project new weenies belong to, chosen in the Project menu: its next free WCIDs, "
-               "and its folders by kind")
-LOCKED_TIP = "The draft belongs to this project: write or discard it to build in another"
 CANCEL, CANCEL_KEY = "Cancel", "cancel"     # the copy-or-use menu's last row
 HOW_MANY = "How many…"      # a box's right-click entry for the window a double click opens
 # a box's right-click entry for a creature with rows it never makes by itself (`wiring.creature_waits`)
@@ -196,19 +193,6 @@ COUNTS_TIP = ("A row is made init_Create at a time, cut to the generator's free 
               "(WorldObject_Generators.cs:157-170).")
 
 
-class _ProjectLabel(Elided):
-    """The project's name on the row: cut with "…" where its line has less room, and asking for its
-    whole words, so that a `Flow` gives it room to show them again when there is. (An `Elided`
-    ignores its size hint; here it is what the row gives it.)"""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
-
-    def sizeHint(self):
-        return QSize(QFontMetrics(self.font()).horizontalAdvance(self.full()) + 10, super().sizeHint().height())
-
-
 def _same(a, b):
     return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
@@ -221,8 +205,10 @@ class Builder(QWidget):
         super().__init__()
         self.panel = panel
         self.draft = None
+        # a Scripted fight tab lends its draft's WCIDs under its own key (`fighttab.py`)
+        self.hold_key = getattr(panel, "hold_key", None) or HOLD_KEY
         if getattr(panel.projects, "hold", None) is not None:
-            panel.projects.hold(HOLD_KEY, self.held_wcids)    # a draft's new WCIDs, for every panel
+            panel.projects.hold(self.hold_key, self.held_wcids)    # a draft's new WCIDs, for every panel
         self.gate = stubs.Gate()
         self.root = None             # the weenie the canvas's tree starts from
         self.blank = False           # "New tree" was pressed: the empty box stays, no tree is shown unasked
@@ -250,21 +236,30 @@ class Builder(QWidget):
         self.ask_names = lambda prepared, pos: popups.run_names(self, prepared, pos, self._pick_for_node,
                                                                 self._name_stub, self._template_for_node)
         col = QVBoxLayout(self)
-        # one line over the canvas, cut short; every word of it in
-        # its tooltip and in the Files drawer's words
-        self.status = LinesLabel("", lines=1)         # as many whole lines as its words need, up to three (`_show_status`)
+        # the last words said (`say`), the window's status bar's on a tab: the page shows no line of its own (step 14
+        # took out the whole panel's status line and project label, which the tabs hid)
         self._status = ""
-        col.addWidget(self.status)
+        self._build_bar(col)
+
+        self._build_tickbar(col)
+
+        self._build_panes(col)
+
+        self._build_drawer(rows_model, table)
+        if self.panel.projects is not None:
+            self.panel.projects.listen(self._project_changed)
+        self.refresh_gate()
+        self._draw()
+        self._enable()
+
+    def _build_bar(self, col):
+        """The row over the tree: File's and Edit's rows, Files, what must stand in the world, Fit and Show loot."""
         bar = QWidget()
         flow = Flow(bar)
-        # the project is the Project menu's (one for every panel); this only names it
-        # cut short with "…" rather than taking a line of its own: on Windows it was the
-        # row's third line, and the canvas was left 137 high in a 600 by 450 window
-        self.project_label = _ProjectLabel()
-        self.project_label.setToolTip(PROJECT_TIP)
         self.buttons = {}
         # Undo is a row of Edit while this page is shown
         self.buttons["undo"] = FileRow("Undo", self, self.undo, tip="Take back the last change to the draft")
+        self.buttons["redo"] = FileRow("Redo", self, self.redo, tip="Make the last change undone again")
         for key, label, tip, slot in (
                 ("files", "Files", "Show or hide what the draft would write: every file, its SQL, the "
                  "placeholders still to make, and every word the status line says", self._toggle_drawer),):
@@ -310,12 +305,11 @@ class Builder(QWidget):
         self.loot.setChecked(bool(settings.load_value(K + "loot", False, cast=bool)))
         self.loot.toggled.connect(self._loot_toggled)
         flow.addWidget(self.loot)
-        flow.add_shrinking(self.project_label)      # on the row's end, giving way before it wraps
         col.addWidget(bar)
         col.addWidget(self.place.line)              # after "Write the files…": how many must be placed
-        if getattr(panel, "handoff", None) is not None and hasattr(panel.handoff, "provide_open_encounter"):
-            panel.handoff.provide_open_encounter(self.open_to_place)
 
+    def _build_tickbar(self, col):
+        """The bar shown while boxes are ticked: what for, how many, Done and Cancel."""
         # ticking boxes: what for, how many, Done and Cancel
         self.tickbar = QWidget()
         flow = Flow(self.tickbar)
@@ -331,6 +325,8 @@ class Builder(QWidget):
         self.tickbar.hide()
         col.addWidget(self.tickbar)
 
+    def _build_panes(self, col):
+        """The canvas on the left and the script pane on the right, always there."""
         # the canvas (and its drawer) on the left, the script pane on the right, always there:
         # it can be dragged narrow, never shut
         self.across = QSplitter(Qt.Horizontal)
@@ -356,6 +352,8 @@ class Builder(QWidget):
         self.canvas.ticks_changed.connect(self._tick_words)
         self.split.addWidget(self.canvas)
 
+    def _build_drawer(self, rows_model, table):
+        """The drawer under the canvas: what the draft would write, shut until "Files"."""
         # the drawer: what the draft would write, shut until "Files"
         drawer = QWidget()
         dl = QVBoxLayout(drawer)
@@ -392,11 +390,6 @@ class Builder(QWidget):
         self.split.setStretchFactor(0, 3)
         self.split.setStretchFactor(1, 2)
         self.drawer.hide()
-        if self.panel.projects is not None:
-            self.panel.projects.listen(self._project_changed)
-        self.refresh_gate()
-        self._draw()
-        self._enable()
 
     # ---- the gate: the current project, with a folder and a range ------------
     def project_name(self):
@@ -414,31 +407,14 @@ class Builder(QWidget):
         g = self.gate = stubs.current_gate(self.panel.projects)
         if self.draft is not None:
             g = self.gate = stubs.Gate([self.draft.own_project], "", {})
-        self._name_project()
         if not g.ok and self.draft is None:
-            self._show_status(g.message)
+            self._status = g.message
         elif not self._status:
-            self._show_status("Click the empty box to start.")
+            self._status = "Click the empty box to start."
         if self.tree is None and (self.canvas.live != g.ok or self.canvas.empty is None
                                   or (not g.ok and self.canvas.hint != g.message)):
             self._draw()                    # the empty box says what is missing, or is live again
         return g
-
-    def _name_project(self):
-        """The label names the project and where its new files go; with a draft
-        open, that the draft belongs to it."""
-        name = self.project_name()
-        projects = self.panel.projects
-        project = projects.registry.find(name) if projects is not None and name else None
-        root = projectfolders.root_of(project) if project is not None else None
-        locked = self.draft_open()
-        if not name:
-            self.project_label.setText(NO_PROJECT if projects is not None else "")
-        else:
-            self.project_label.setText(f"Project: {name}" + (" (draft open)" if locked else self.panel.figures_note()))
-        self.project_label.setToolTip((LOCKED_TIP if locked else PROJECT_TIP)
-                                      + (f".\nNew files go into its folders by kind under {root}" if root else "")
-                                      + (f"\n\n{self.project_label.full()}" if self.project_label.full() else ""))
 
     def _project_changed(self, what):
         """The Project menu chose another project, or the registry changed."""
@@ -468,40 +444,46 @@ class Builder(QWidget):
 
     # ---- the draft -----------------------------------------------------------
     def say(self, text):
-        """Say it on the one status line: as much as one line holds, all of it in
-        the tooltip and in the Files drawer's words."""
+        """Say it: on a Scripted fight tab on the window's status bar (`tell_line`), and in the Files drawer's
+        words; kept as the last words said (`_status`)."""
         self.panel.said = text
-        self._show_status(text)
+        tell = getattr(self.panel, "tell_line", None)
+        if tell is not None:
+            tell(text)
+        self._status = text
         if " ".join(self.words.toPlainText().split()) != " ".join(str(text).split()):
             self.words.setPlainText(text)
 
-    def _show_status(self, text):
-        self._status = text
-        shown = D.plain(str(text)).replace("\n", " ")      # the property names are on hover, with every other word
-        room = self.status.width() - 2 * (self.status.margin() + 1)
-        self.status.lines = max(1, min(3, len(fit(shown, room, self.status.fontMetrics(), 3))))
-        self.status.setText(shown)           # wrapped to as many lines as it needs, each whole
-        self.status.setToolTip(wrapped_tip(text))   # whole on hover, wrapped: one plain line runs off the screen
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._show_status(self._status)
-
     def draft_open(self):
-        """Whether the draft holds a change: the header's "(draft open)", "Write the files…" and
+        """Whether the draft holds a change: "Write the files…" and
         Discard follow this, not the draft's being made. A draft with no change is still made at the first
         button pressed, as before, and keeps the page in its project; it is only not shown or offered
         for writing (a change of project or a read lets an empty draft go, as before)."""
         return self.draft is not None and not self.draft.empty
+
+    def read_only(self):
+        """Whether the page is a Scripted fight tab opened from the Library (`fighttab.py`, `read_only`)."""
+        return bool(getattr(self.panel, "read_only", False))
+
+    def refuse(self):
+        """What a read-only page says to anything that would change, write or save."""
+        return self.say(READ_ONLY)
 
     def _enable(self):
         on = self.draft_open() and self.picking is None
         for k in ("discard", "write"):
             self.buttons[k].setEnabled(on)
         self.buttons["undo"].setEnabled(on and self.draft.can_undo)
+        self.buttons["redo"].setEnabled(self.draft is not None and self.picking is None and self.draft.can_redo)
         self.buttons["new"].setEnabled(self.tree is not None and self.picking is None)
-        self._name_project()
         self.place.update()
+        if self.read_only():                 # every edit, Write and Save greyed, each tip saying why
+            for k in READ_ONLY_OFF:
+                self.buttons[k].setEnabled(False)
+                self.buttons[k].setToolTip(READ_ONLY)
+        told = getattr(self.panel, "builder_changed", None)     # a Scripted fight tab: its dock and title
+        if told is not None:
+            told()
 
     def _open_draft(self):
         """A button was pressed on a tree shown as read, with no draft: open the
@@ -511,6 +493,9 @@ class Builder(QWidget):
         yet they are read first and the tree comes back with its draft open."""
         if self.draft is not None:
             return True
+        if self.read_only():
+            self.refuse()
+            return False
         p = self.panel
         g = self.refresh_gate()
         if not g.ok:
@@ -546,7 +531,7 @@ class Builder(QWidget):
                              name, start=None, by_kind=project)
         self.draft.off = lk.load_off(self.project_name())
         self.draft.made_by = lk.load_made(self.project_name())
-        self.draft.hold_key = HOLD_KEY
+        self.draft.hold_key = self.hold_key
         self._enable()
 
     def start(self, wcid=None, saved=False):
@@ -554,6 +539,8 @@ class Builder(QWidget):
         (`saved`, the row's "New from a saved encounter…") go straight to the saved
         encounters' list.
         Nothing happens until a project with a folder and a range is picked."""
+        if self.read_only():
+            return self.refuse()
         p = self.panel
         g = self.refresh_gate()
         if not g.ok:
@@ -642,9 +629,9 @@ class Builder(QWidget):
         if self.draft is not None or self.root is not None or self.blank or enc is None or not enc.roots:
             return False
         self.root, self.opened = enc.roots[0].wcid, set()
-        self._show_status(f"This is {self.panel.label(self.root)}, the first generator in the folder, as it "
-                          f"is on disk. \"New tree\" puts the empty box back to start another."
-                          + ("" if self.gate.ok else " " + self.gate.message))
+        self._status = (f"This is {self.panel.label(self.root)}, the first generator in the folder, as it "
+                        f"is on disk. \"New tree\" puts the empty box back to start another."
+                        + ("" if self.gate.ok else " " + self.gate.message))
         return True
 
     def placeholder_wcids(self, enc):
@@ -950,6 +937,15 @@ class Builder(QWidget):
         self.refresh()
         self.say("The last change to the draft is undone.")
 
+    def redo(self):
+        """Make the last change undone again (Edit ▸ Redo on a Scripted fight tab)."""
+        self.script.flush()
+        self.sqlpane.flush()
+        if self.draft is None or not self.draft.redo():
+            return self.say("Nothing to redo.")
+        self.refresh()
+        self.say("The last change undone is made again.")
+
     def discard(self):
         if self.draft is None:
             return
@@ -965,7 +961,7 @@ class Builder(QWidget):
         self.say("The draft is discarded; the folder is shown as it is on disk.")
 
     def file_rows(self):
-        """File's rows while this page is shown (core/filemenu.py): New tree (Ctrl+N) and New
+        """File's rows while this page is shown (core/filemenu.py): New tree and New
         from a saved encounter…; Saved encounters… (Ctrl+O); Write the files…
         (Ctrl+S), Save this encounter… (Ctrl+Shift+S), Save this encounter as a template…,
         then the script pane's Save .es… for the box picked."""
@@ -990,6 +986,8 @@ class Builder(QWidget):
     def write(self, confirmed=False):
         """Write the draft after asking. `confirmed`: the question was asked already (Place's, which names
         the files), so it is not asked again."""
+        if self.read_only():
+            return self.refuse()
         d = self.draft
         if d is None:
             return self.say("There is no draft to write.")
@@ -1004,6 +1002,13 @@ class Builder(QWidget):
             return False
         lines = [f"{c.kind}: {c.path}" + (f" (does not read back unchanged: {c.problem})" if c.problem else "")
                  + (" (already there)" if c.exists else "") for c in changes]
+        # another Scripted fight tab's draft has changed some of the same files: said, and always asked
+        overlap = getattr(self.panel, "overlap_words", lambda _c: [])(changes)
+        if overlap:
+            if not self.panel.ask_yes("\n".join(overlap) + "\n\nWrite these files anyway?\n\n" + "\n".join(lines)):
+                self.say("Nothing was written.")
+                return False
+            confirmed = True
         used = self.used_since(changes)
         clash = self.clashing(changes) if used else []
         asked = False
@@ -1051,7 +1056,7 @@ class Builder(QWidget):
         written_keys = {os.path.normcase(os.path.abspath(p)) for p in written}
         lk.save_made(project, {w: r for w, r in d.made_by.items()     # which template made what
                                if w not in d.new or os.path.normcase(os.path.abspath(d.path_of(w))) in written_keys})
-        text = f"Wrote {len(written)} file(s)."
+        text = f"Wrote {len(written)} file(s)" + (f" under {d.folder}." if d.folder else ".")      # what and where (the rules of saving)
         if skipped:
             text += " Not written: " + "; ".join(f"{os.path.basename(p)} ({why})" for p, why in skipped)
         self.draft = None
@@ -1099,6 +1104,8 @@ class Builder(QWidget):
         if name == "more":
             self.opened.add(key)
             return self._draw()
+        if self.read_only():
+            return self.refuse()
         if key is not None and key != self.canvas.picked_key:
             self.canvas.pick(key)
         {"edit": self.edit, "signal": self.signal, "remove": self.remove, "add": self.add,
@@ -1193,7 +1200,9 @@ class Builder(QWidget):
                 return None
             if key == "deaths":
                 return self.change_deaths()
-        if p.handoff is None:
+        # a Scripted fight tab opens it as a weenie tab (the frame lends `weenie_opener`)
+        opener = getattr(p, "weenie_opener", None)
+        if p.handoff is None and opener is None:
             return self.say("The Weenie panel cannot be reached from here.")
         note = ""
         if d is not None and wcid in d.new and wcid in NE.by_wcid(d):
@@ -1222,12 +1231,23 @@ class Builder(QWidget):
             part = p.enc.part(wcid) if p.enc is not None else None
             if part is None or not part.path or baseace.is_library(part.path):
                 # ACE's own: the Weenie panel opens it read-only from the built-in library
+                if opener is not None:
+                    tid = opener("", wcid)
+                    said = f"opened {label} as a tab" if tid else f"{label} could not be opened as a tab"
+                    self.say(said[0].upper() + said[1:] + ".")
+                    return said
                 said = p.handoff.send_open_weenie(wcid)
                 self.say(f"The Weenie panel says: {said}.")
                 return said
             path = part.path
             if d is not None and wcid in d.weenies:
                 note = " The draft's changes to it are not written yet: the file is as it is on disk."
+        if opener is not None:
+            tid = opener(path, None)
+            said = (f"opened {os.path.basename(path)} as a tab" if tid else
+                    f"{os.path.basename(path)} could not be opened as a tab")
+            self.say(said[0].upper() + said[1:] + "." + note)
+            return said
         said = p.handoff.send_open_file(path)
         self.say(f"The Weenie panel says: {said or 'opened ' + os.path.basename(path)}.{note}")
         return said
@@ -1554,6 +1574,8 @@ class Builder(QWidget):
         """"Save this encounter…": the tree shown, under a name he gives. With
         `template` it is kept in the templates folder instead of his own
         data folder, and listed for every project."""
+        if self.read_only():
+            return self.refuse()
         p = self.panel
         into = None
         if template:
@@ -1746,6 +1768,8 @@ class Builder(QWidget):
 
     def group_now(self):
         """(the toplace.Group of the tree shown, or None; why it cannot be placed yet, or "")."""
+        if self.read_only():
+            return None, READ_ONLY
         p = self.panel
         if p.enc is None or self.root is None or p.enc.part(self.root) is None:
             return None, "No encounter is shown"
@@ -1775,7 +1799,7 @@ class Builder(QWidget):
         return bool(self.panel.reading)
 
     def open_to_place(self):
-        """The hand-off's: the encounter shown, for the Landblock editor's Load, or why none."""
+        """The encounter shown, for a landblock tab's Load (the Scripted fight tab's, `fighttab.py`), or why none."""
         group, why = self.group_now()
         if group is None or why:
             return why or "No encounter is shown on Complex Encounter"

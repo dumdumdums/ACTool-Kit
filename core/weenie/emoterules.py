@@ -28,7 +28,7 @@ runs the message through `GetQuestName`, which strips everything after an `@`. S
 quest is the whole `WieldingGumDrop@5`. Get that wrong and the chain is silently
 broken - which is exactly how a drop stops happening with nothing in the logs.
 
-The branch table is generated from EmoteManager.cs by tools/gen_emotebranch.py.
+The branch table is generated from EmoteManager.cs by tools/gen emotebranch.py.
 """
 from dataclasses import dataclass
 

@@ -14,10 +14,36 @@ Nothing here decides a size. What does not fit is scrolled to (`scrolling`,
 (`Flow`, `Beside`, and `WrapPages`, tabs that all show at once, the row of them wrapping); a drop-down is cut short rather than as wide as its longest line
 (`narrow`). Qt's widgets only; no panel's code.
 """
+import shiboken6
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (QComboBox, QFrame, QLabel, QLayout, QScrollArea, QSizePolicy,
                                QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget)
+
+
+def widgets_in(lay):
+    """The widgets of a layout in its order, None for an item that is not one (a stretch, a
+    spacing, a layout inside), leaving no Python wrapper of its items behind.
+
+    `lay.itemAt(i)` on a layout of Qt's own gives a wrapper that PySide keeps as long as the
+    layout lives, while the item is Qt's to delete: when its widget goes, Qt deletes the item and
+    the wrapper stays, pointing at freed memory. A later object made at the same address then came
+    back as that wrapper: File's Save everything, `m.addAction(...)`, returned a `QWidgetItem`
+    (AttributeError on `setEnabled`), and an event filter
+    was handed one (`shell/frame.py`, `MouseNav`). So each item's wrapper is let go here once its
+    widget is read. A layout made in Python (`Flow`, `Beside`) keeps its items' wrappers itself:
+    those are left alone."""
+    own = type(lay).__module__.startswith("PySide6")
+    got = []
+    for i in range(lay.count()):
+        item = lay.itemAt(i)
+        if item is None:
+            got.append(None)
+            continue
+        got.append(item.widget())
+        if own:
+            shiboken6.invalidate(item)    # the item stays Qt's; only the wrapper goes
+    return got
 
 
 def scrolling(widget):
@@ -28,6 +54,29 @@ def scrolling(widget):
     area.setFrameShape(QFrame.NoFrame)
     area.setWidget(widget)
     return area
+
+
+def enable_row(combo, row, on):
+    """Grey a drop-down's row, or open it again, leaving no Python wrapper of its item behind.
+
+    `combo.model().item(row)` gives a wrapper of an item Qt made, which PySide keeps as long as
+    the model lives while the item is Qt's to delete: when the drop-down is filled again the item
+    goes and the wrapper stays, pointing at freed memory, and a later object made at that address
+    comes back as it. Opening a dat fills the Appearance editor's Body drop-down again and then
+    the window's Folders menu: its `sub.addAction("Add…")` returned a `QStandardItem`
+    (AttributeError on `triggered`) or the suite died of a segmentation fault, about one models
+    run in eight. So the wrapper is let go here, as `widgets_in` does a layout's."""
+    item = combo.model().item(row)
+    if item is None:
+        return
+    item.setEnabled(bool(on))
+    shiboken6.invalidate(item)        # the item stays Qt's; only the wrapper goes
+
+
+def row_enabled(combo, row):
+    """Whether a drop-down's row can be picked, asked of the model: no item's wrapper is made."""
+    m = combo.model()
+    return bool(m.flags(m.index(row, combo.modelColumn(), combo.rootModelIndex())) & Qt.ItemIsEnabled)
 
 
 def narrow(combo, letters=8):
@@ -105,6 +154,19 @@ class Pages(QTabWidget):
     def currentWidget(self):
         area = super().currentWidget()
         return next((page for page, a in self._areas.items() if a is area), area)
+
+    def remove_page(self, page):
+        """Take a page out (its scroll area let go, the page itself kept, with no parent): a page
+        lent to these tabs for a while (the window's Test levers, `shell/toolpanes.py`). Whether it
+        was here."""
+        area = self._areas.pop(page, None)
+        if area is None:
+            return False
+        self.removeTab(super().indexOf(area))
+        area.takeWidget()
+        page.setParent(None)
+        area.deleteLater()
+        return True
 
 
 class WrapPages(QWidget):
@@ -195,6 +257,36 @@ class WrapPages(QWidget):
             self._buttons[index].setText(text)
             self._flow.invalidate()
 
+    def remove_page(self, page):
+        """Take a page out, as `Pages.remove_page` does: its button and scroll area let go, the
+        page kept with no parent; the page shown before it stays shown, else the first. Whether
+        it was here."""
+        index = self.indexOf(page)
+        if index < 0:
+            return False
+        shown = self.currentWidget()
+        self._pages.pop(index)
+        button = self._buttons.pop(index)
+        self._flow.removeWidget(button)
+        button.deleteLater()
+        for n, b in enumerate(self._buttons):
+            b.clicked.disconnect()
+            b.clicked.connect(lambda _=False, i=n: self.setCurrentIndex(i))
+        area = self._areas.pop(page)
+        self._stack.removeWidget(area)
+        area.takeWidget()
+        page.setParent(None)
+        area.deleteLater()
+        self._now = -1
+        if self._pages:
+            self.setCurrentIndex(self.indexOf(shown) if shown is not page else 0)
+        return True
+
+    def heading_row(self):
+        """The row holding its headings' buttons, for a page that styles them (the landblock
+        tab's underlined words, `panels/placement/tabside.py`)."""
+        return self._row
+
 
 class Stack(QStackedWidget):
     """A stack of pages, each in a scroll area of its own, added and found by
@@ -221,6 +313,18 @@ class Stack(QStackedWidget):
 
     def setCurrentWidget(self, page):
         self.setCurrentIndex(self.indexOf(page))
+
+    def remove_page(self, page):
+        """Take a page out, with its scroll area: the pages after it move down one place.
+        Returns where it was, or -1."""
+        i = self.indexOf(page)
+        if i < 0:
+            return -1
+        area = QStackedWidget.widget(self, i)
+        self.removeWidget(area)
+        self._pages.pop(i)
+        area.deleteLater()
+        return i
 
 
 class Beside(QLayout):

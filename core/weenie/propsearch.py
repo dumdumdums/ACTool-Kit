@@ -80,7 +80,7 @@ the two repositories read as folders and compares the rows.
 Nothing here edits a file.
 """
 import csv
-from .. import safewrite
+from .. import filecache, safewrite
 import gzip
 import io
 import json
@@ -137,7 +137,6 @@ TESTS = (
     (ANY_BITS, "has any of these flags"),
 )
 TEST_LABEL = dict(TESTS)
-NUMBER_TESTS = (GT, LT, GE, LE, BETWEEN)
 # what a table's values can be tested with
 TESTS_FOR = {
     "int": (HAS, LACKS, EQ, NE, GT, LT, GE, LE, BETWEEN, ALL_BITS, ANY_BITS),
@@ -158,10 +157,6 @@ def tests_for(table):
     """[(test, label)] the tests that make sense for this table's values."""
     ok = TESTS_FOR[KIND[table]]
     return [(t, label) for t, label in TESTS if t in ok]
-
-
-def table_kind(table):
-    return KIND[table]
 
 
 def properties(table):
@@ -375,15 +370,7 @@ def scan_folders(folders, cache_root=None, on_progress=None, should_stop=None):
                 seen.add(key)
                 paths.append(path)
         cache_file = cache_path_for(folder, cache_root) + ".bin" if cache_root else None
-        old = {}
-        if cache_file:
-            try:
-                with open(cache_file, "rb") as fh:
-                    blob = marshal.load(fh)
-                if blob[0] == (CACHE_VERSION, sys.version_info[:2]):
-                    old = blob[1]
-            except (OSError, ValueError, EOFError, TypeError, IndexError):
-                old = {}
+        old = filecache.load_bin(cache_file, CACHE_VERSION) if cache_file else {}
         new = {}
         fresh = 0
         for i, path in enumerate(paths):
@@ -420,14 +407,7 @@ def scan_folders(folders, cache_root=None, on_progress=None, should_stop=None):
                 on_progress(i + 1, len(paths))
         # written only when it would say something new, as the index's cache is
         if cache_file and (fresh or new.keys() != old.keys()):
-            try:
-                os.makedirs(os.path.dirname(cache_file), exist_ok=True)
-                tmp = cache_file + ".tmp"
-                with open(tmp, "wb") as fh:
-                    marshal.dump(((CACHE_VERSION, sys.version_info[:2]), new), fh)
-                os.replace(tmp, cache_file)
-            except (OSError, ValueError, TypeError):
-                pass
+            filecache.save_bin(cache_file, CACHE_VERSION, new)
         if on_progress is not None:
             on_progress(len(paths), len(paths))
     return scan
@@ -574,10 +554,8 @@ def scan_library(lib, cache_root=None, on_progress=None, should_stop=None):
         if cache_file and not scan.unread:
             try:
                 os.makedirs(os.path.dirname(cache_file), exist_ok=True)
-                tmp = cache_file + ".tmp"
-                with open(tmp, "wb") as fh:
-                    marshal.dump(((LIB_CACHE_VERSION, ident, sys.version_info[:2]), blobs), fh)
-                os.replace(tmp, cache_file)
+                safewrite.write_bytes(cache_file,
+                                      marshal.dumps(((LIB_CACHE_VERSION, ident, sys.version_info[:2]), blobs)))
             except (OSError, ValueError, TypeError):
                 pass
     recs.sort(key=lambda r: r.wcid)

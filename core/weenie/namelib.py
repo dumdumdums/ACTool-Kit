@@ -3,7 +3,10 @@
 Three sources, in the order a name is looked for:
 
   the folder you have open   your own content, and the only one of the three that
-                             is live - rename a weenie and the name follows
+                             is live - rename a weenie and the name follows. A weenie
+                             tab's is the current project's weenies, as the Project
+                             service has read them (`panels/weenie/header.py`,
+                             `_project_names`)
   folders you have added     other content of yours that is not open right now
   ACE's own data             the 44,731 weenies that ship in core/data/index.json
 
@@ -17,6 +20,7 @@ rather than in settings: a name list is rebuildable, and a preference is not.
 """
 import json
 import os
+from collections import ChainMap
 
 from core import safewrite
 
@@ -25,11 +29,34 @@ from .index import Cache, cache_path_for, index_folder
 VERSION = 1
 
 
+class LiveLookups:
+    """ACE's lookups with live weenie names filling their gaps, for the writer: the
+    comment a create, generator or emote row is written with names a WCID ACE does not
+    know from the live names (a weenie tab's: the current project's, `_project_names`),
+    so "Create  (31000001)" becomes "Create Test Blade (31000001)". ACE's own name still
+    wins for a WCID it knows, even where the project holds a weenie under it: a file
+    saved again writes the comments it was written with. Every other attribute is the lookups' own; `names` is called on each
+    `weenie_names`, so a save, a new weenie or a rename since is followed."""
+
+    def __init__(self, lookups, names):
+        self._lookups = lookups
+        self._names = names
+
+    @property
+    def weenie_names(self):
+        base = getattr(self._lookups, "weenie_names", None) or {}
+        live = self._names() or {}
+        return ChainMap(base, live) if live else base
+
+    def __getattr__(self, name):
+        return getattr(self._lookups, name)
+
+
 class NameLibrary:
     """{wcid: name} from ACE's data plus the folders you have added."""
 
     def __init__(self, lookups=None, path=None, folder_names=None,
-                 cache_root=None):
+                 cache_root=None, folder_label=None):
         self.base = dict(getattr(lookups, "weenie_names", None) or {})
         # Why ACE's own names are absent, if they are. Without this a broken
         # install looks exactly like a weenie nobody has heard of. The None case
@@ -47,6 +74,8 @@ class NameLibrary:
         # a folder it has already read costs nothing to add here
         self.cache_root = cache_root
         self.folder_names = folder_names or (lambda: {})
+        # what the live names are called where a picker says where a name came from
+        self.folder_label = folder_label or (lambda: "open folder")
         self.load()
 
     # ---- the merged view -----------------------------------------------------
@@ -86,7 +115,7 @@ class NameLibrary:
     def source(self, wcid):
         """Where that name came from, for a picker that wants to say so."""
         if (self.folder_names() or {}).get(wcid):
-            return "open folder"
+            return self.folder_label()
         if wcid in self.added:
             return os.path.basename(self.added[wcid][1].rstrip(os.sep)) or "added"
         return "ACE" if wcid in self.base else ""
@@ -98,9 +127,10 @@ class NameLibrary:
             merged[wcid] = (name, "ACE")
         for wcid, (name, folder) in self.added.items():
             merged[wcid] = (name, os.path.basename(folder.rstrip(os.sep)) or "added")
+        label = self.folder_label()
         for wcid, name in (self.folder_names() or {}).items():
             if name:
-                merged[wcid] = (name, "open folder")
+                merged[wcid] = (name, label)
         return [(w, n, s) for w, (n, s) in sorted(merged.items())]
 
     def count(self):

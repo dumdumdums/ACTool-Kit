@@ -40,14 +40,14 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
                                QWidget)
 
 from core import npcaction as D
+from core.encounter.quests import QUEST_KINDS
 from core import npcparts as NP
 from core import npcrows as R
 from core.roomy import Flow, loose, narrow
 
 ROW_H = 22
 # the Actions tab's words (panels/npcbuilder/npcaction.py), and "Kill the boss" in their style
-KINDS = ((D.BRING, "Bring me an item"), (D.TALK_TO, "Talk to me"), (D.KILL, "Kill creatures"),
-         (D.BOSS, "Kill the boss"))
+KINDS = QUEST_KINDS                 # one list, the New quest window's too (core)
 KIND_HELP = {D.BRING: "The player drags the item onto the NPC; it is taken only when there are enough.",
              D.TALK_TO: "Talking to the NPC once is the task: a first-time line, then an already-done line.",
              D.KILL: "Clicking starts the task; kills are counted; clicking again when enough are done rewards.",

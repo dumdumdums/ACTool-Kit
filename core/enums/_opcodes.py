@@ -1,4 +1,4 @@
-# Generated from ACE.Entity/PacketOpCodeNames.cs by tools/gen_sqlmaps.py. Do not edit.
+# Generated from ACE.Entity/PacketOpCodeNames.cs by tools/gen sqlmaps.py. Do not edit.
 OPCODES = {
     1: 'Evt_Admin__CreateRare_ID',
     2: 'NSP_NOTIFY_EVENT',

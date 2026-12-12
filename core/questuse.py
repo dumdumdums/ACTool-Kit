@@ -9,8 +9,9 @@ EmoteScript (`.es`) file that does.
 
 Files are read from the folders given (a project's assigned folders), each at most
 `MAX_BYTES`, and at most `MAX_FILES` files are looked at: a project larger than that is
-said to be only partly read (`Uses.complete`). It is done once, when a rename is about to
-be saved, on the window thread: reading a few thousand small files is a second or two.
+said to be only partly read (`Uses.complete`). The Quests/Events SQL Editor's panel does it
+once, when a rename is about to be saved, on the window thread: reading a few thousand small files
+is a second or two. A Quest row tab's "Used by" does it on a thread of its own (`core/questrows.py`).
 """
 import os
 import re
@@ -65,11 +66,12 @@ def script_of(sql_path):
     return es if es and os.path.isfile(es) else None
 
 
-def find(folders, name, emotes=True):
+def find(folders, name, emotes=True, should_stop=None):
     """`Uses` of every weenie under `folders` that names the quest `name` (nothing for a
     blank name). A weenie's `.es` is listed with it; an `.es` whose weenie file does not
     name the quest (edited since) or is not there stands for itself. `emotes` False for an
-    event, which a generator names as well as an emote: any weenie file counts."""
+    event, which a generator names as well as an emote: any weenie file counts. `should_stop`: asked
+    before each file (a read on a thread, `core/questrows.py`): True ends it, what was found kept."""
     out = Uses()
     if not name or not name.strip():
         return out
@@ -86,6 +88,9 @@ def find(folders, name, emotes=True):
                 if key in seen:
                     continue
                 seen.add(key)
+                if should_stop is not None and should_stop():
+                    out.complete = False
+                    break
                 count += 1
                 if count > MAX_FILES:
                     out.complete = False

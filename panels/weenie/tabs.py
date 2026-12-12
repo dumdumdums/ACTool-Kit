@@ -1,14 +1,15 @@
 """The tabs: filled from the weenie, a value edited, a property added or removed,
-the SQL tab's typing taken, the Look tab followed, the icon rows' pictures and the
+the SQL tab's typing taken, the Look tab followed, and the
 composer, "Edit appearance".
 
 A part of `WeeniePanel` (its methods, unchanged), split out of `view.py` with no
 change in behaviour (`view.py`'s docstring says how the panel works).
 """
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QTableWidgetItem, QWidget
+from PySide6.QtWidgets import QTableWidgetItem
 
+from core import propcheck
+from core.handoff import NO_ICONS
 from core.propmeta import PROPERTY_OWNERS
 from core.search import resolve_combo
 from core.weenie.comments import property_comment
@@ -19,12 +20,11 @@ from core.dat import iconlayers
 from core.dat.modelnames import COVERS
 from core.weenie.model import TABLE_ORDER
 from core.weenie.sqlread import say_place
-from core.iconpics import ICON_TYPES
 
 from .rowtab import HANDLED as ROW_TABLES
 from .sqltab import FROM_WEENIE
-from .common import (CLOTHING_BASE, DID_TABLE, EDIT_ICON, EDIT_LOOK, ROW_BUTTON_GAP, STRING_TABLE,
-                     _as_number, _coerce, _name, _show_value, default_for)
+from .common import (DID_TABLE, STRING_TABLE,
+                     _as_number, _name, _show_value, default_for)
 
 
 # the tooltip of a data id's value: plain words, the number is shown as the file writes it
@@ -32,8 +32,47 @@ DID_TIP = ("A data id: the number of an item in the client's data file. Its top 
            "kind: 0x02 is a Setup (a model's parts), 0x01 a model.")
 
 
+def treasure_line(text):
+    """One line for a treasure breakdown: "WieldedTreasureType - 2 sets, 3 items". The
+    sets are its "# Set: N" lines and the items its "N% chance of <item>" lines, as the
+    breakdown already lists them (the "chance of nothing" lines are not items)."""
+    lines = [ln.strip() for ln in text.split("\n")]
+    sets = sum(1 for ln in lines if ln.startswith("# Set:"))
+    items = sum(1 for ln in lines if "% chance of " in ln
+                and "% chance of nothing from this" not in ln)
+    return (f"{lines[0]} {sets} {'set' if sets == 1 else 'sets'}, "
+            f"{items} {'item' if items == 1 else 'items'}")
+
+
+def treasure_tip(text):
+    """The whole breakdown for the tooltip: the 35-space indent of each line taken
+    off, the shape kept."""
+    lines = [ln.rstrip() for ln in text.split("\n")]
+    rest = [ln for ln in lines[1:] if ln]
+    pad = min((len(ln) - len(ln.lstrip()) for ln in rest), default=0)
+    return "\n".join([lines[0].rstrip()] + [ln[pad:] for ln in rest])
+
+
 class Tabs:
+    # what "Add to weenie" (the Icon Editor's) says it did; a weenie tab says it its own way
+    ICON_SET_WORDS = "{words} set on {who}. Not saved yet: File \u25b8 Save weenie, on the Weenies panel."
+
     def _describe(self, table, ty, v):
+        return self._describe_pair(table, ty, v)[0]
+
+    def _describe_pair(self, table, ty, v):
+        """(the Description cell's one line, the whole text for its tooltip or None).
+        A text of several lines (ACE's breakdown of a Wielded, Inventory or Shop
+        treasure table, core/weenie/treasure.py) does not fit a Data ID row, which is
+        36 px high: the cell says how many sets and items it holds, the tooltip has it
+        whole, indent taken off. The writer's comment in the file is its own and
+        unchanged."""
+        d = self._describe_text(table, ty, v)
+        if "\n" not in d:
+            return d, None
+        return treasure_line(d), treasure_tip(d)
+
+    def _describe_text(self, table, ty, v):
         owner = PROPERTY_OWNERS[table]
         if table == DID_TABLE and enum_get_name(owner, ty) == "DeathTreasureType":
             # what that treasure type rolls, in words (core/weenie/deathwords.py). Only
@@ -47,10 +86,13 @@ class Tabs:
             d = enum_get_name(owner, ty) or ""
         return d
 
-    def _tip_sentence(self, table, row, ty, text):
+    def _tip_sentence(self, table, row, ty, text, tip=None):
         """A DeathTreasureType row's sentence as the tooltip of its value and its
-        description, where a narrow column may cut it short."""
-        if table != DID_TABLE or enum_get_name(PROPERTY_OWNERS[table], ty) != "DeathTreasureType":
+        description, where a narrow column may cut it short; or `tip`, the whole of a
+        description that was cut to one line (`_describe_pair`)."""
+        if tip is not None:
+            text = tip
+        elif table != DID_TABLE or enum_get_name(PROPERTY_OWNERS[table], ty) != "DeathTreasureType":
             return
         for col in (1, 2):
             item = self.tables[table].item(row, col)
@@ -105,13 +147,37 @@ class Tabs:
                     "effects": table}
         return {"wcid": self.weenie.class_id, "name": name, "read_only": False, "whose": "", "effects": table}
 
+    def value_of(self, table, ty):
+        """What the open weenie holds for one property (the value in its `table` row of type `ty`), or 0:
+        "Use on the open weenie" says which weenies already point at a table (`core.usewindow`)."""
+        if self.weenie is None:
+            return 0
+        return next((r.get("value") for r in self.weenie.rows(table) if r.get("type") == ty), 0) or 0
+
+    def claim_round_trip(self):
+        """The Appearance editor's Save comes back to the
+        weenie tab (`weenietab.py`) whose Edit appearance or Edit Icon was pressed last."""
+        h = self.handoff
+        if h is None:
+            return False
+        h.accept_look(self.apply_look)
+        h.provide_weenie(self.open_wcid)
+        h.provide_weenie_state(self.weenie_state)
+        h.provide_weenie_file(self.open_path)      # its file follows the same weenie (step 14)
+        return True
+
     def edit_appearance(self):
+        self.claim_round_trip()
         req = self.appearance()
         if req is None:
             said = "This weenie has neither a Setup (DID 1) nor a ClothingBase (DID 7) to show"
         elif self.handoff is None:
             said = "No Appearance editor to show it in"
         else:
+            if getattr(self, "tab_id", None):     # a weenie tab: the Appearance editor's tab goes back to it
+                req["tab"] = self.tab_id
+            if self.path:                         # and its Save opens it again, closed since, as
+                req["path"] = self.path           # a tab: the whole panel's too (step 14)
             said = self.handoff.send_wear(req)
         self.status.setText(said)
         return said
@@ -140,11 +206,11 @@ class Tabs:
                     t.setItem(i, 1, QTableWidgetItem(_show_value(table, ty, v)))
                     if table == DID_TABLE and isinstance(v, int) and not isinstance(v, bool):
                         t.item(i, 1).setToolTip(DID_TIP)
-                    self._show_picture(table, i, ty, v)
-                    nm = QTableWidgetItem(self._describe(table, ty, v))
+                    shown, tip = self._describe_pair(table, ty, v)
+                    nm = QTableWidgetItem(shown)
                     nm.setFlags(nm.flags() & ~Qt.ItemIsEditable)
                     t.setItem(i, 2, nm)
-                    self._tip_sentence(table, i, ty, nm.text())
+                    self._tip_sentence(table, i, ty, nm.text(), tip)
             extra = [] if self.weenie is None else [(tb, len(self.weenie.rows(tb))) for tb in TABLE_ORDER
                      if tb not in self.tables
                      and tb not in ("weenie_properties_generator",
@@ -157,7 +223,6 @@ class Tabs:
                 self.other.setItem(i, 1, QTableWidgetItem(str(n)))
         finally:
             self._loading = False
-        self._place_composer_button()
         self.gentab.refresh()
         for tab in self.rowtabs.values():
             tab.refresh()
@@ -178,13 +243,29 @@ class Tabs:
             typed = item.text()
             if table == STRING_TABLE and r.get("type") == 1:    # the Name: no padding
                 typed = trim_name(typed)
-            r["value"] = _coerce(typed, r.get("value"), table)
+            got, refused, warned = propcheck.check_value(table, r.get("type"), typed)
         elif item.column() == 0:
-            new = _as_number(item.text())
-            if isinstance(new, int):
-                r["type"] = new
+            others = [o.get("type") for i, o in enumerate(rows) if i != item.row()]
+            got, refused, warned = propcheck.check_type(table, item.text(), others)
+        else:
+            return
+        if refused:
+            # not kept: the cell goes back to what is stored, and says why (a tester's
+            # note 20: text typed in the Type column stayed on screen though nothing was
+            # kept, and a bad value was put back with no word)
+            self._refresh_row(table, item.row())
+            self.status.setText(f"Not changed: {refused}")
+            return
+        if got == r.get("type" if item.column() == 0 else "value"):
+            self._refresh_row(table, item.row())
+            if warned:
+                self.status.setText(warned)
+            return
+        r["type" if item.column() == 0 else "value"] = got
         self._refresh_row(table, item.row())
         self._touch()
+        if warned:
+            self.status.setText(warned)
 
     def _refresh_row(self, table, row):
         t = self.tables[table]
@@ -194,15 +275,14 @@ class Tabs:
         r = rows[row]
         self._loading = True
         try:
+            t.item(row, 0).setText(str(r.get("type")))
             t.item(row, 1).setText(
                 _show_value(table, r.get("type"), r.get("value")))
-            t.item(row, 2).setText(self._describe(table, r.get("type"), r.get("value")))
-            self._tip_sentence(table, row, r.get("type"), t.item(row, 2).text())
-            self._show_picture(table, row, r.get("type"), r.get("value"))
+            shown, tip = self._describe_pair(table, r.get("type"), r.get("value"))
+            t.item(row, 2).setText(shown)
+            self._tip_sentence(table, row, r.get("type"), shown, tip)
         finally:
             self._loading = False
-        if table == DID_TABLE:
-            self._place_composer_button()
 
     def refresh_emotes(self):
         """Note that the emote sets were replaced wholesale.
@@ -303,83 +383,12 @@ class Tabs:
         self.status.setText(f"Added {_name(table, ty)} - not saved")
         return True
 
-    # ---- the icon rows' pictures, and the composer ----------------------------
-    def _show_picture(self, table, row, ty, value):
-        """An icon row's picture beside its value: there now, or asked for."""
-        if table != DID_TABLE or ty not in ICON_TYPES:
-            return
-        item = self.tables[table].item(row, 1)
-        if item is None:
-            return
-        icon = self.pictures.icon(value) if isinstance(value, int) and value > 0 else None
-        item.setIcon(icon if icon is not None else QIcon())
-        item.setToolTip(self.pictures.tooltip(value) if icon is None and isinstance(value, int) else "")
-
-    def _picture_arrived(self, oid):
-        if self.weenie is None:
-            return
-        rows = self.rows_for(DID_TABLE)
-        self._loading = True
-        try:
-            for i, r in enumerate(rows):
-                if r.get("type") in ICON_TYPES and r.get("value") == oid:
-                    self._show_picture(DID_TABLE, i, r.get("type"), oid)
-        finally:
-            self._loading = False
-
-    def _place_composer_button(self):
-        """The Icon composer button, on the Icon (DID 8) row beside its picture,
-        and on no other: placed again whenever that table is filled or a row
-        of it changes. The cell's own text shows through on the left."""
-        t = self.tables[DID_TABLE]
-        for i in range(t.rowCount()):
-            if t.cellWidget(i, 2) is not None:
-                t.removeCellWidget(i, 2)
-        self.to_composer = None
-        self._place_models_button()
-        at = next((i for i, r in enumerate(self.rows_for(DID_TABLE))
-                   if r.get("type") == ICON_TYPES[0] and r.get("value")), None)
-        if at is None:
-            return
-        b = QPushButton(EDIT_ICON)
-        b.setToolTip("Open the Icon Editor with this weenie's icon layers in it")
-        b.clicked.connect(lambda _c=False: self.open_composer())
-        t.setCellWidget(at, 2, self._beside_text(t, at, b))
-        self.to_composer = b
-
-    @staticmethod
-    def _beside_text(table, row, button):
-        """A row's button, in the cell of its description (column 2): straight after
-        the words, not across the table from them."""
-        item = table.item(row, 2)
-        words = table.fontMetrics().horizontalAdvance(item.text() if item is not None else "")
-        holder = QWidget()
-        h = QHBoxLayout(holder)
-        h.setContentsMargins(words + ROW_BUTTON_GAP, 0, 4, 0)
-        h.addWidget(button)
-        h.addStretch(1)
-        return holder
-
-    def _place_models_button(self):
-        """"Open in the Appearance editor" on the ClothingBase (DID 7) row, while it has a
-        value: the look in the Appearance editor, as "Edit appearance" opens it
-        (the handoff's wear exchange). Its cell was cleared with the others."""
-        self.cloth_to_models = None
-        t = self.tables[DID_TABLE]
-        row = next((i for i, r in enumerate(self.rows_for(DID_TABLE))
-                   if r.get("type") == CLOTHING_BASE and r.get("value")), None)
-        if row is None:
-            return
-        b = QPushButton(EDIT_LOOK)
-        b.setToolTip("Show this ClothingBase as this weenie wears it in the Appearance editor")
-        b.clicked.connect(lambda _c=False: self.edit_appearance())
-        t.setCellWidget(row, 2, self._beside_text(t, row, b))
-        self.cloth_to_models = b
-
+    # ---- the composer ---------------------------------------------------------
     def open_composer(self):
-        """The icon viewer's composer, with this weenie's layers in it."""
-        said = self.handoff.send_compose() if self.handoff is not None else \
-            "This window has no icon viewer to open"
+        """Edit Icon with no Icon Editor lent to the tab (`weenietab.py` shows its heading when there is
+        one): NO_ICONS - the whole Icon Editor is gone (step 14)."""
+        self.claim_round_trip()
+        said = NO_ICONS
         self.status.setText(said)
         return said
 
@@ -388,9 +397,15 @@ class Tabs:
         viewer's composer - or a sentence saying why there are none."""
         if self.weenie is None:
             return "Open a weenie first"
-        return {layer.key: self.weenie.props(layer.table)[layer.type]
-                for layer in iconlayers.LAYERS
-                if self.weenie.props(layer.table).get(layer.type)}
+        got = {layer.key: self.weenie.props(layer.table)[layer.type]
+               for layer in iconlayers.LAYERS
+               if self.weenie.props(layer.table).get(layer.type)}
+        # its ItemType (int 1), so the composer draws the type's background where the
+        # weenie has no underlay; not a layer, and never written back
+        kind = self.weenie.props("weenie_properties_int").get(1)
+        if kind:
+            got["item_type"] = kind
+        return got
 
     def apply_icon_layers(self, chosen):
         """Put the composer's layers on the open weenie. Says what it did.
@@ -433,8 +448,7 @@ class Tabs:
             self._fill_tabs()
             self._touch()
             words = (f"{', '.join(done[:-1])} and {done[-1]}" if len(done) > 1 else done[0])
-            said = (f"{words} set on {who}. Not saved yet: File \u25b8 Save weenie, on the "
-                    f"Weenies panel.")
+            said = self.ICON_SET_WORDS.format(words=words, who=who)
         else:
             said = f"{who} already has those layers."
         if kept:

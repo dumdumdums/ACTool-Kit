@@ -7,12 +7,16 @@ import os
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon, QImage, QPixmap
 from PySide6.QtWidgets import QComboBox
+
+import shiboken6
+
 from core import places, settings
-from core.dat import effectlib
+from core.dat import effectlib, graphicsizes
 from core.roomy import narrow
 from core.weenie import appearance as looks
-from .common import (ALL_MODELS, ALL_SETUPS, ALL_WEARABLES, ANIMATED, BASE_KEY, CREATURES, EFFECT_LIBRARIES,
-                     FX_EMITTERS, FX_KINDS, FX_SCRIPTS, GEAR, is_effect, K, KIND_KEY, KINDS_LIMIT,
+from .common import (ALL_MODELS, ALL_SETUPS, ALL_WEARABLES, ANIMATED, BASE_KEY, CREATURES, EFFECT_LIBRARIES, EFFECT_SETUPS,
+                     NEEDS_DAT, NO_EFFECT_SETUPS,
+                     FX_EMITTERS, FX_KINDS, FX_SCRIPTS, GEAR, is_effect, K, KIND_KEY,
                      LIBRARY_WORDS, NO_EMITTERS, NO_SCRIPTS, NO_TABLE, NO_TABLE_ALONE, OBJECTS, PICK_PROJECT,
                      PROJECT, PROJECT_KEY, project_words, THUMB, THUMB_ROLE, WCID_MASK, WEENIE_LIBRARIES)
 
@@ -37,8 +41,10 @@ class Libraries:
     def _named(self, names):
         self.names = names
         self.wear.wearable = names.wearable
-        if self.mode.currentData() == ALL_WEARABLES:
-            self._mode()            # only what can be worn
+        if self.mode.currentData() == ALL_WEARABLES or self.mode.currentData() == EFFECT_SETUPS:
+            self._mode()            # only what can be worn; the effect Setups' order follows the names
+        if self.donor_mode.currentData() == EFFECT_SETUPS:
+            self._donor_mode()
         self.ids.filter(self.find.text())
         self.donor_ids.filter(self.donor_find.text())
         if self.scene is not None:
@@ -223,6 +229,8 @@ class Libraries:
             return ix.get("gfx", [])
         if lib == ANIMATED:
             return [sid for sid, _anim in ix.get("animated", [])]
+        if lib == EFFECT_SETUPS:
+            return self.effect_setups()
         if lib == FX_KINDS:
             if BASE_KEY not in self.shelf_asked:      # base ACE's weenies, to count who uses each table
                 self.shelf_asked[BASE_KEY] = True
@@ -248,6 +256,41 @@ class Libraries:
         keys = self.library_keys.get(lib) or []
         return [k for k in keys if self.rows[k][looks.SETUP]] if donor else keys
 
+    def effect_rows(self):
+        """The shipped library's rows of Setups that show an effect only: {Setup: its row}. Read on
+        screen when asked: about 280 short rows of a table already loaded."""
+        return {s: r for s, r in graphicsizes.load().rows.items() if r.shows == graphicsizes.EFFECT}
+
+    def effect_name(self, sid):
+        """A Setup's name for the effect list: the names read for the dat, else the library's own."""
+        row = self.effect_rows().get(sid)
+        return self.names.label(sid) or (row.name if row is not None else "")
+
+    def effect_setups(self):
+        """The Setups of "Effect Setups": named ones by name then id, unnamed after them by id."""
+        names = {s: self.effect_name(s) for s in self.effect_rows()}
+        return sorted(names, key=lambda s: (not names[s], names[s].lower(), s))
+
+    def effect_setup_label(self, sid):
+        """A row of "Effect Setups": the id and name as the other lists show them; with no name, the
+        id and the effect's reach in metres as the library holds it; "moving only" when its effect is
+        laid down only while something moves."""
+        row = self.effect_rows().get(sid)
+        name = self.effect_name(sid)
+        text = f"0x{sid:08X}  {name}"
+        if not name:
+            reach = None if row is None else row.effect_reach
+            text = f"0x{sid:08X}  " + (f"{reach:.1f} m" if reach is not None else "no size")
+        if row is not None and row.moving:
+            text += "  (moving only)"
+        return text
+
+    def _list_labels(self):
+        """Each list words its rows for the library it shows."""
+        self.ids.label = (self.effect_setup_label if self.mode.currentData() == EFFECT_SETUPS else self.label_of)
+        self.donor_ids.label = (self.effect_setup_label if self.donor_mode.currentData() == EFFECT_SETUPS
+                                else self.label_of)
+
     def library_note(self, lib):
         """What a library says over its list, or "" when its list says it all."""
         if lib == PROJECT:
@@ -267,6 +310,10 @@ class Libraries:
             return self.library_said.get("base", "")
         if lib == ANIMATED and self.index is not None and not self.index.get("animated"):
             return "No Setup in this dat has a default animation."
+        if lib == EFFECT_SETUPS:
+            if not self.effect_rows():
+                return NO_EFFECT_SETUPS
+            return NEEDS_DAT if self.index is None else ""
         if lib in EFFECT_LIBRARIES and self.index is not None:
             eix = self.fx_index()
             table, where = self.table_in_use()
@@ -293,6 +340,8 @@ class Libraries:
         width, nothing cut and no box beside it overlapped (desktop review, C3: the
         no-effect-table sentence is five lines on Windows and the box held four)."""
         box, note = self.lib_note_box, self.lib_note
+        if not shiboken6.isValid(box):         # a tab closed a moment after it opened: this was queued
+            return
         width = box.viewport().width()
         if width < 60:
             width = max(60, box.width() or 250)
@@ -357,32 +406,13 @@ class Libraries:
         if lib not in EFFECT_LIBRARIES and self.picked_what is not None:
             self.stop_picked()            # its Stop button is gone with the list
         self._say_library(self.mode, self.lib_note, self.lib_note_box)
-        if self.index is None:
+        self._list_labels()
+        if self.index is None and lib != EFFECT_SETUPS:       # the effect Setups come from the shipped library
             return
-        self.wear.body_box.setVisible(lib == ALL_WEARABLES)
+        self._body_box_shown()
         self.ids.set_ids(self.library_ids(lib))
         self.ids.filter(self.find.text())
         self._say_library(self.mode, self.lib_note, self.lib_note_box)
-        if lib == FX_KINDS:
-            self._widen_for_kinds()
-
-    def _widen_for_kinds(self):
-        """The first column grows to the longest effect kind's row, up to
-        KINDS_LIMIT pixels (desktop review, C3: "AttribDownOrange (9) \u00b7 3 versio\u2026"
-        was cut). A row still cut shows whole as its tooltip. The column only
-        grows, taking the room from the middle one, and only while the three
-        stand side by side."""
-        sizes = self.split.sizes()
-        if self.stacked or len(sizes) < 3 or not self.ids.shown:
-            return
-        fm = self.list.fontMetrics()
-        longest = max(fm.horizontalAdvance(self.ids.label(k)) for k in self.ids.shown)
-        need = min(KINDS_LIMIT, longest + 2 * self.list.frameWidth() + 24
-                   + self.list.verticalScrollBar().sizeHint().width())
-        if need > sizes[0] and sizes[1] - (need - sizes[0]) >= 300:
-            sizes[1] -= need - sizes[0]
-            sizes[0] = need
-            self.split.setSizes(sizes)
 
     @staticmethod
     def _starred(other, oid):
@@ -394,13 +424,24 @@ class Libraries:
 
     def _donor_mode(self, *_a):
         self._say_library(self.donor_mode, self.donor_note, self.donor_note_box)
-        if self.index is None:
+        self._list_labels()
+        if self.index is None and self.donor_mode.currentData() != EFFECT_SETUPS:
             return
         self.donor_ids.set_ids(self.library_ids(self.donor_mode.currentData(), donor=True))
         self.donor_ids.filter(self.donor_find.text())
         self._say_library(self.donor_mode, self.donor_note, self.donor_note_box)
 
     # ---- the base --------------------------------------------------------------
+    def _body_box_shown(self):
+        """Body and Skin shade: shown while "All wearables" is listed, and whenever what is shown is an
+        item worn, whichever list it came from.
+        An item from elsewhere cannot be put on a body it has no look for: greyed in the drop-down.
+        "All wearables" lists by body, so there every body stays open."""
+        listing = self.mode.currentData() == ALL_WEARABLES
+        worn = self.target is not None and self.target[0] == "wear" and bool(self.target[1].get("cloth"))
+        self.wear.body_box.setVisible(listing or worn)
+        self.wear.grey_bodies(None if listing or not worn else self.target[1]["cloth"])
+
     def _wear_body(self):
         """Another body: the wearables listed are the ones with a look for it."""
         if self.mode.currentData() == ALL_WEARABLES:
@@ -429,6 +470,8 @@ class Libraries:
                 self._table_button()
             elif oid >> 24 == 0x10:
                 self.wear_item({"cloth": oid})
+            elif self.index is None:
+                self.status.setText(NEEDS_DAT)         # an effect Setup listed with no dat to draw it
             else:
                 self.show_target("setup" if oid >> 24 == 0x02 else "gfx", oid)
                 if self.mode.currentData() == ANIMATED:

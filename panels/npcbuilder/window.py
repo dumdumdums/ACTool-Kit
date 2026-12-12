@@ -1,34 +1,35 @@
-"""The NPC Builder's window built: its two columns, the Who box over the 3D view, the
-body strip, the Clothes and SQL tabs, the tab changed, and File's and Edit's rows.
+"""The NPC Builder's parts built: the Who box, the body strip, the Clothes and SQL tabs, the
+tab changed, and why Save is greyed. A new NPC's tab and a saved NPC's headings lay them out
+(`_build_tab`, npctab.py and savedtab.py); the whole panel's two columns went with it (step 14).
 A mixin of `NpcBuilder` (view.py), moved from it as it was.
 """
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFormLayout, QFrame, QLabel, QLineEdit, QPushButton,
                                QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
 from core.fileact import FileRow, changed
 from core import npc, settings
-from core.look3d import LookView
-from core.roomy import Beside, Flow, Pages, loose
+from core.roomy import Beside, Flow, loose
 from core.sqledit import SqlEditor
-from .views import VIEW_LEAST
 from .clothes import ClothesPage
-from .common import (K, GIVE_NAME, SQL_HINT, SQL_ON, SQL_NOT_READ, FROM_PICKS, SQL_TAB, SAVE_NPC, SAVE_NEW,
-                     PUT_NPC, CLOTHES_TAB, RANDOM, _DownOnly, _Panes)
+from .common import (K, WCID_CAPTION, WCID_HINT, GIVE_NAME, SQL_HINT, SQL_ON, SQL_NOT_READ, FROM_PICKS, SQL_TAB, SAVE_NPC, SAVE_NEW,
+                     CLOTHES_TAB, RANDOM, _DownOnly)
 
 
 class Window:
-    """The window built, and File's rows."""
+    """The parts built, and Save's greying."""
 
-    # ---- the window --------------------------------------------------------------
+    # ---- the parts ---------------------------------------------------------------
     def _build_ui(self):
-        """The 3D view on the left with Who over it; on the right the body strip - race and
-        male or female, which everything else follows - over the tabs: Look, Clothes, Actions,
-        Save, Many and Advanced. On a window too narrow for both, the view goes on top."""
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(4, 4, 4, 4)
+        """The tab lays the parts out its own way: a new NPC's tab (`npctab.py`), a saved
+        NPC's headings (`savedtab.py`)."""
+        return self._build_tab()
+
+    def _status_line(self, lay):
         self.status = loose(QLabel(""))
         self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         lay.addWidget(self.status)
-        # an NPC made for the Quest builder's quest (`new_npc_for`): said, with a way back without one
+
+    def _quest_row(self, lay):
+        """An NPC made for the Quest builder's quest (`new_npc_for`): said, with a way back without one."""
         self.for_quest_row = QWidget(self)
         self.for_quest_line = loose(QLabel("", self.for_quest_row))
         self.for_quest_line.setWordWrap(True)
@@ -40,47 +41,14 @@ class Window:
         Beside(self.for_quest_row, self.for_quest_line, self.for_quest_cancel)   # across the panel, the button at its end
         self.for_quest_row.hide()
         lay.addWidget(self.for_quest_row)
-        split = _Panes(self, K + "split")
-        lay.addWidget(split, 1)
-        left = QWidget(split)
-        ll = QVBoxLayout(left)
-        ll.setContentsMargins(0, 0, 0, 0)
-        self._who_box(left, ll)
-        self._views_row(left, ll)           # Model / Texture, Head close up, Dressed (views.py)
-        self.view = LookView(self.places, parent=left) if self.places is not None else QLabel("No 3D view", left)
-        if isinstance(self.view, LookView):
-            self.view.least = VIEW_LEAST    # the row over it takes the rest of the height it had (views.py)
-        ll.addWidget(self.view, 1)
-        self._texture_pane(left, ll)        # in the view's place while Texture is picked (views.py)
-        self.spawn = loose(QLabel("", left))
-        self.spawn.setWordWrap(True)
-        ll.addWidget(self.spawn)
-        self.warn = loose(QLabel("", left))
-        self.warn.setWordWrap(True)
-        ll.addWidget(self.warn)
-        self._roll_block(left, ll)          # Roll: its ticks, Randomise and Undo roll (roll.py)
-        right = QWidget(split)
-        rl = QVBoxLayout(right)
-        rl.setContentsMargins(0, 0, 0, 0)
-        self._edit_banner(right, rl)    # while an NPC is open for editing (npcaction.py)
-        self._body_strip(right, rl)
-        self.tabs = Pages(right)
-        rl.addWidget(self.tabs, 1)
-        split.addWidget(left)
-        split.addWidget(right)
-        split.setStretchFactor(0, 1)
-        split.setStretchFactor(1, 1)
-        self.panes = split          # not `split`: that name is the colour bands' (colours.py)
+
+    def _all_tabs(self):
         self.randoms = {}
         self._look_tab()
         self._clothes_tab()
         self._action_tab()
         self._save_tab()
         self._many_tab()
-        self._advanced_tab()
-        split.setSizes([450, 550])      # the steps a little wider than the view, until he moves the bar
-        settings.restore_splitter(split, K + "split")
-        split.side = split.sizes()
 
     def _who_box(self, parent, lay):
         """Who, over the 3D view: folded, one line - the name and the WCID - and "Details"; open, the
@@ -99,13 +67,25 @@ class Window:
         self.name.setPlaceholderText("What players see, e.g. Ilsa the Weaver")
         self.name.textChanged.connect(self._name_changed)
         tf.add_filling(self.name)             # the row's free width is the Name box's (mockup 3)
-        self.wcid_short = QLabel("", top)
+        self.wcid_short = QLabel(WCID_CAPTION, top)
         tf.addWidget(self.wcid_short)
+        # the WCID, typed by hand: before the first save the number Save
+        # takes; once saved, a new number is the Explorer's Rename… (`saving.py`, `wcid_committed`)
+        self.wcid_edit = QLineEdit(top)
+        self.wcid_edit.setPlaceholderText(WCID_HINT)
+        self.wcid_edit.setMaximumWidth(self.wcid_edit.fontMetrics().horizontalAdvance("0" * 11) + 16)
+        self.wcid_edit.editingFinished.connect(self.wcid_committed)
+        tf.addWidget(self.wcid_edit)
         self.details_btn = QPushButton("Details", top)
         self.details_btn.setCheckable(True)
         self.details_btn.setToolTip("Show or hide the class name, level, stats and the rest.")
         tf.addWidget(self.details_btn)
         v.addWidget(top)
+        self.wcid_warn = QLabel("", box)          # the warnings of a typed WCID, beside the box: never a refusal
+        self.wcid_warn.setWordWrap(True)
+        self.wcid_warn.setMinimumWidth(1)
+        self.wcid_warn.hide()
+        v.addWidget(self.wcid_warn)
         details = QWidget(box)
         self.who_details = details
         dl = QVBoxLayout(details)
@@ -213,45 +193,17 @@ class Window:
         if self.tabs.currentWidget() is not self.clothes_page:
             self.clothes.clear_preview()
         self.many_tab_changed()
-        changed(self.services, "npcs")
+        changed(self.services, self.tab_id)
 
     def file_rows(self):
-        """File's rows for the tab shown (core/filemenu.py). New NPC (Ctrl+N) on every tab; on Actions, Open an NPC… (Ctrl+O), Copy what an
-        NPC does… and Quest from a template…, and after the saves Save as template…; on Advanced, Open a weenie… (Ctrl+O). Look, Clothes, SQL and Actions: Save NPC (Ctrl+S), Save as a new NPC (Ctrl+Shift+S)
-        and Put NPC on server, and on Look after them Save picture as PNG… (views.py) - on
-        Actions, while an NPC is open for editing, Save what it does (Ctrl+S) alone. Many: Save all N NPCs (Ctrl+S) and Put NPC on server, the batch's
-        look file. Advanced: Save its emotes (Ctrl+S)."""
-        page = self.tabs.currentWidget()
-        new = [(self.new_npc_btn, "new")]
-        if page is self.adv_page:
-            return new + [(self.adv_open_btn, "open"), (self.adv_save_btn, "save")]
-        if page is self.action_page:
-            new += [(self.open_npc_btn, "open"), self.copy_npc_btn, self.template_use_btn]
-        if page is self.many_page:
-            return new + [(self.many_save_btn, "save"), None, self.put_btn]
-        if page is self.action_page and self.editing is not None:
-            return new + [(self.save_action_btn, "save"), self.template_save_btn]
+        """Save and Save as… greyed with why, in their tips; the tab lays File's rows out itself
+        (npctab.py)."""
         for b in (self.again_btn, self.save_btn):
             if not b.isEnabled():
                 b.setToolTip(self._why_not_saved())
-        rows = new + [(self.again_btn, "save"), (self.save_btn, "save_as"), None, self.put_btn]
-        if page is self.action_page:          # the quest on the tab kept as a template (npcactiontemplates.py)
-            rows += [None, self.template_save_btn]
-        if page is self.look_page:          # the view's picture: the Look tab's alone (views.py)
-            rows += [None, self.png_row()]
-        return rows
-
-    def edit_rows(self):
-        """Edit's rows for the tab shown: Advanced, its Undo (Ctrl+Z); every
-        other tab, Undo roll (Ctrl+Z), the roll being beside every tab."""
-        if self.tabs.currentWidget() is self.adv_page:
-            return [(self.adv_undo_btn, "undo")]
-        return [(self.undo_roll_btn, "undo")]
 
     def _why_not_saved(self):
-        """Why Save NPC and Save as a new NPC are greyed, in words."""
-        if self.editing is not None:
-            return f"Greyed while editing what {self.editing.label} does: File \u25b8 Save what it does, on the Actions tab"
+        """Why Save and Save as… are greyed, in words."""
         if self.face is None or self.cat is None:
             return "Pick a race and a face first"
         if self.sql_edit.broken is not None:
@@ -265,21 +217,13 @@ class Window:
     def _save_tab(self):
         page = QWidget()
         v = QVBoxLayout(page)
-        row = QWidget(page)
-        f = Flow(row)
-        # Save NPC, Save as a new NPC and Put NPC on server are rows of File
+        # Save and Save as… are rows of File
         self.again_btn = FileRow(SAVE_NPC, page, self.save_again,
                                  tip="Write the NPC again into the file it was saved to, under the same WCID. "
                                  f"Before it has been saved, the same as \"{SAVE_NEW}\".")
         self.save_btn = FileRow(SAVE_NEW, page, self.save,
                                 tip="Write it into the current project's NPCs folder under its next free WCID, "
                                 "as another NPC. Never over a file.")
-        self.open_btn = QPushButton("Open in the Weenie panel", row)
-        self.open_btn.clicked.connect(self.open_saved)
-        self.open_btn.setEnabled(False)
-        f.addWidget(self.open_btn)
-        self.put_btn = FileRow(PUT_NPC, page, self.put_on_server, enabled=False)
-        v.addWidget(row)
         self.give_name = loose(QLabel(GIVE_NAME))      # shown only while the Name box is empty (_refresh_save)
         self.give_name.setWordWrap(True)
         v.addWidget(self.give_name)

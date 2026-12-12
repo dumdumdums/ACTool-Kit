@@ -1,5 +1,5 @@
 """A ClothingBase made in the workshop: built from what was changed, written
-as the CustomClothingBase mod's JSON, staged, and put on the server. No Qt.
+as the CustomClothingBase mod's JSON, and saved straight into the mod's folder. No Qt.
 
 **What is made.** The Appearance editor holds changes as a preview: a range group's
 pieces, groups added, and models and textures swapped by hand
@@ -8,9 +8,28 @@ ClothingBase that needs none of them - worn as it is, it gives the body the
 same parts, textures and SubPalettes, in the same order (tests/test_tailor.py
 holds it to that). Pieces in a row taking the same palette set go out as one
 CloSubPalette; a piece with a set of its own starts a new one. Swaps by hand
-are for the one body they were made on: that Setup's effect takes them, every
-other Setup's is the item's own. `creature` makes the ClothingBase a Setup is
-coloured through.
+go to every body in the file (`every_body`, his rule of Dec 8), or, with "This
+body only" ticked, only to the body they were made on. `creature` makes the
+ClothingBase a Setup is coloured through.
+
+**Swaps on every body**: a model swapped
+in goes on the same part number of every body, replacing what each had there,
+and a texture swapped on that donor model goes with it (the donor's textures are
+the same wherever it is worn). A texture swapped on the body's own model goes
+only to the bodies whose model on that part uses that same texture; the others
+are left out and listed (`every_body`'s second answer), so the editor can show
+him who before the save writes. `fill_ins` says, for each one left out, what that body
+wears there instead and whether the new texture can be put in its place: on the same
+part, when the body's model there has as many surfaces as the model the swap was made
+on, the texture in the same surface position; on a body with no model on
+that part (an item's own Setup, as it lies on the ground), every part whose model uses
+the swapped texture itself. What it gives are swaps for one body alone, keyed (part, old,
+body) beside the (part, old) ones (`split`); with none of them, Save writes what it did. A body with no entry for a part a model swap
+names gets the part with the donor model, as the picked body does; one with no
+entry for a part a texture swap names has no model to put it on, and is left
+out. Which textures a body's model uses is the dat's (`textures_of`), so the
+rule stays pure here. Colours are per PaletteTemplate and reach every body
+already.
 
 **A creature's own ClothingBase** (ACEmulator/ACE @ 212e05e,
 WorldObject_Networking.cs:906-976): an object with a ClothingBase (DID 7) has
@@ -23,9 +42,8 @@ palette they go over is the weenie's PaletteBase (DID 6, :1015-1016).
 
 **A template** is that ClothingBase and the weenie properties that go with it
 (`Note`): ClothingBase, PaletteTemplate and Shade, a creature's Setup and
-PaletteBase, and - in the templates the toolkit ships, taken from real weenies
-(tools/build templates.py) - its icon and whatever else the client is told
-about how the thing looks and moves. It is one file: the mod's JSON, with the properties in a
+PaletteBase, and - in one made from a real weenie - its icon and whatever else
+the client is told about how the thing looks and moves. It is one file: the mod's JSON, with the properties in a
 property of their own, "ACToolkit". The mod reads its files with
 System.Text.Json and no setting that refuses a property its class lacks
 (CustomClothingBase at 122145d, PatchClass.cs:32-41, :294), so it passes over
@@ -36,14 +54,13 @@ server.
 **Saved again from a template** (`carried`): a template opened in the workshop
 and saved while its look is shown keeps what it was - its kind, weenie, Setup,
 PaletteBase, Icon and other rows - and only its look is replaced: the new
-ClothingBase, and a Shade or palette he changed. Without it, a shipped weapon
+ClothingBase, and a Shade or palette he changed. Without it, a weapon's template
 re-saved came back as a creature's template with none of its other rows.
 
-**Staging, then the server.** The mod watches its json folder (only that
-folder: JsonFileWatcher.cs:10-15) and a file there is live. So `save` writes to
-a staging folder of the user's choosing, and `publish` copies one staged file
-into the mod's folder - the only thing here that writes there, and only when
-asked. `same_folder` says when the two are one, so the panel can ask first.
+**Straight to the server**. The mod watches its json folder (only that
+folder: JsonFileWatcher.cs:10-15) and a file there is live. `save_live` writes a
+template into it, and `_tell_the_mod` makes the watcher hear it. A look left in
+the old staging folder is not read, copied or deleted by anything here.
 """
 import json
 import os
@@ -52,8 +69,6 @@ from core import safewrite
 from core.dat import dress, modjson
 
 NOTE = "ACToolkit"          # the property the mod passes over
-BASE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                        "data", "clothing templates")
 
 
 class TailorError(Exception):
@@ -99,16 +114,106 @@ def _swapped(effect, models, textures, own_parts):
     return [(part, parts[part][0], list(parts[part][1].items())) for part in order]
 
 
-def made(cloth, cid, setup, template, pieces=None, extra=(), models=None, textures=None,
-         own_parts=()):
-    """`cloth` as it is worn on the body `setup` in `template`, with its pieces,
-    added groups and swaps by hand, as a ClothingBase of its own, `cid`."""
+def split(textures):
+    """Texture swaps as ({(part, old): new} for every body, {body: {(part, old): new}} for one
+    body alone): a key (part, old, body) is a swap `fill_ins` gave that body."""
+    shared, alone = {}, {}
+    for key, new in (textures or {}).items():
+        if len(key) == 3:
+            alone.setdefault(key[2], {})[key[:2]] = new
+        else:
+            shared[key] = new
+    return shared, alone
+
+
+def every_body(cloth, setup, models=None, textures=None, own_parts=(), textures_of=None,
+               one_body=False):
+    """The effects of `cloth` with the swaps by hand made on the body `setup` put on, and the
+    (body, part, old texture) the swaps left out, sorted: (effects, left out).
+
+    `one_body`: the swaps go on the picked body's look alone (or the one ACE falls back to for
+    it), every other body's is the item's own, and nothing is left out. Otherwise every body in the file takes each model swap on its part, and each texture swap on
+    a part given a donor model; a texture swap on a body's own model goes to another body only
+    where its model on that part uses that texture (`textures_of(model)`: the set of textures
+    its surfaces show, or None when it cannot be read, which matches nothing). The picked body
+    takes every swap, its own parts (`own_parts`) filling a part its look lacks, as before."""
     effects = {s: [(p, m, list(sw)) for p, m, sw in e] for s, e in cloth.effects.items()}
-    if models or textures:
-        key = next((s for s in (setup, dress.FALLBACK.get(setup)) if s in effects), None)
-        if key is None:
-            raise TailorError(f"0x{cloth.clothing_id:08X} has no look for the body 0x{setup:08X}")
-        effects[key] = _swapped(effects[key], models or {}, textures or {}, own_parts)
+    models, (textures, alone) = models or {}, split(textures)
+    if not (models or textures or alone):
+        return effects, []
+    key = next((s for s in (setup, dress.FALLBACK.get(setup)) if s in effects), None)
+    if key is None:
+        raise TailorError(f"0x{cloth.clothing_id:08X} has no look for the body 0x{setup:08X}")
+    effects[key] = _swapped(effects[key], models, {**textures, **alone.get(key, {})}, own_parts)
+    if one_body:
+        return effects, []
+    left, known = [], {}
+
+    def uses(model, old):
+        if model not in known:
+            got = textures_of(model) if textures_of is not None else None
+            known[model] = None if got is None else set(got)
+        return known[model] is not None and old in known[model]
+    for body in effects:
+        if body == key:
+            continue
+        has = {part: model for part, model, _s in effects[body]}
+        mine = {}
+        for (part, old), new in textures.items():
+            if part in models or (part in has and uses(has[part], old)):
+                mine[(part, old)] = new
+            else:
+                left.append((body, part, old))
+        effects[body] = _swapped(effects[body], models, {**mine, **alone.get(body, {})}, ())
+    # a body given the new texture by a swap of its own (`fill_ins`) is no longer left out
+    left = [(b, p, o) for b, p, o in left if textures[(p, o)] not in alone.get(b, {}).values()]
+    return effects, sorted(left)
+
+
+def fill_ins(cloth, setup, textures, left, surfaces_of, own_parts=()):
+    """For each (body, part, old texture) `every_body` left out: {"body", "part", "old", "new",
+    "model" (the body's model on that part, None for none), "instead" (the texture it wears where
+    the swapped one sits on the picked body's model, 0 for a plain colour there, None when that cannot
+    be told), "fix" (the
+    swaps of that body's own that put the new texture there: {(part, texture, body): new}, empty
+    when none can be decided)}. `surfaces_of(model)` is its surfaces' textures in order, None when
+    it cannot be read. Where the swapped texture sits is decided from the dat alone: the same
+    position among the surfaces when both models have as many; a body with no model on the part
+    takes it on every part whose model shows the swapped texture itself."""
+    shared, _alone = split(textures)
+    key = next((s for s in (setup, dress.FALLBACK.get(setup)) if s in cloth.effects), None)
+    mine = {p: m for p, m, _s in cloth.effects.get(key, ())}
+    known = {}
+
+    def surfaces(model):
+        if model not in known:
+            got = surfaces_of(model) if model is not None else None
+            known[model] = None if got is None else list(got)
+        return known[model]
+    out = []
+    for body, part, old in left:
+        new = shared[(part, old)]
+        has = {p: m for p, m, _s in cloth.effects.get(body, ())}
+        model, instead, fix = has.get(part), None, {}
+        if model is not None:
+            here = mine.get(part, own_parts[part] if part < len(own_parts) else None)
+            ours, theirs = surfaces(here), surfaces(model)
+            if ours and theirs and old in ours and len(ours) == len(theirs):
+                instead = theirs[ours.index(old)]       # 0: a plain colour there, no texture to swap
+                fix = {(part, instead, body): new} if instead else {}
+        else:
+            fix = {(p, old, body): new for p, m in sorted(has.items()) if old in (surfaces(m) or ())}
+        out.append({"body": body, "part": part, "old": old, "new": new, "model": model,
+                    "instead": instead, "fix": fix})
+    return out
+
+
+def made(cloth, cid, setup, template, pieces=None, extra=(), models=None, textures=None,
+         own_parts=(), one_body=False, textures_of=None):
+    """`cloth` as it is worn on the body `setup` in `template`, with its pieces,
+    added groups and swaps by hand, as a ClothingBase of its own, `cid`: the swaps
+    on every body, or on that one alone (`every_body`)."""
+    effects, _left = every_body(cloth, setup, models, textures, own_parts, textures_of, one_body)
     subs = {t: [(ps, list(r)) for ps, r in groups] for t, groups in cloth.subpalettes.items()}
     icons = dict(cloth.icons)
     option = dress.option_for(cloth, template)
@@ -143,15 +248,18 @@ class Note:
     value) with the table one of ALSO's: a creature's MotionTable and scale,
     which the workshop does not show but a weenie given the Setup needs."""
     __slots__ = ("name", "kind", "cloth", "template", "shade", "setup", "base", "source", "icon", "also",
-                 "wcid")
+                 "wcid", "one_body")
 
     def __init__(self, name="", kind="wearable", cloth=0, template=None, shade=None,
-                 setup=0, base=0, source=0, icon=0, also=(), wcid=0):
+                 setup=0, base=0, source=0, icon=0, also=(), wcid=0, one_body=None):
         self.name, self.kind, self.cloth = name, kind, cloth
         self.template, self.shade = template, shade
         self.setup, self.base, self.source = setup, base, source
         self.icon, self.also = icon, [tuple(r) for r in also]
         self.wcid = wcid              # the weenie a shipped template was taken from
+        # the "This body only" tick its swaps were saved with (`every_body`); None: the file has no
+        # such line (saved before Dec 8, when swaps went to the picked body alone)
+        self.one_body = one_body
 
     def properties(self):
         """[(table, type, value)]: the weenie rows the template sets - what it
@@ -181,6 +289,8 @@ class Note:
             d["Shade"] = self.shade
         if self.wcid:
             d["Weenie"] = self.wcid
+        if self.one_body is not None:
+            d["ThisBodyOnly"] = bool(self.one_body)
         if self.also:
             d["Also"] = [[table, ty, f"0x{value:08X}" if table == "d_i_d" else value]
                          for table, ty, value in self.also]
@@ -189,7 +299,7 @@ class Note:
 
 def carried(opened, new, base_by_hand=False, ranged=False):
     """The note a template saved from the workshop is written with, when it
-    was opened from another template (`opened`, shipped or staged) and what
+    was opened from another template (`opened`, shipped or saved) and what
     is shown is still that template's look; `new` is the note the save would
     write on its own. The opened template's kind, Setup, PaletteBase, Icon,
     weenie and its other rows (`also`: a creature's MotionTable, SoundTable,
@@ -212,7 +322,7 @@ def carried(opened, new, base_by_hand=False, ranged=False):
     if shade is None and new.template is None and ranged:
         shade = 0.0
     return Note(new.name, kind, new.cloth, new.template, shade, new.setup or opened.setup, base,
-                new.source or opened.source, opened.icon, opened.also, opened.wcid)
+                new.source or opened.source, opened.icon, opened.also, opened.wcid, new.one_body)
 
 
 def has_ranges(cloth):
@@ -252,6 +362,9 @@ def note_of(text, cid=0):
         shade = None if f.get("shade") is None else float(f["shade"])
     except (TypeError, ValueError):
         raise TailorError(f"{NOTE}: PaletteTemplate and Shade must be numbers") from None
+    one_body = f.get("thisbodyonly")
+    if one_body is not None and not isinstance(one_body, bool):
+        raise TailorError(f"{NOTE}: ThisBodyOnly must be true or false")
     also = []
     for row in f.get("also") or ():
         try:
@@ -263,7 +376,8 @@ def note_of(text, cid=0):
             raise TailorError(f"{NOTE}: Also has a row that is not [table, type, value]: {row!r}") from None
     return Note(str(f.get("name") or ""), kind, _id(f.get("clothingbase"), "ClothingBase") or cid,
                 template, shade, _id(f.get("setup"), "Setup"), _id(f.get("palettebase"), "PaletteBase"),
-                _id(f.get("from"), "From"), _id(f.get("icon"), "Icon"), also, _id(f.get("weenie"), "Weenie"))
+                _id(f.get("from"), "From"), _id(f.get("icon"), "Icon"), also, _id(f.get("weenie"), "Weenie"),
+                one_body)
 
 
 # ---- the mod's JSON, written -------------------------------------------------------
@@ -314,59 +428,10 @@ def check_id(cid, dat_ids):
     return ""
 
 
-STAGING_PARTS = ("ACToolkit", "staging")       # the one default staging folder, under documents
-OLD_STAGING_PARTS = ("AC Toolkit", "Clothing staging")    # where it was found before: carried over once
-
-
-def _documents(documents):
-    return os.environ.get("ACTK_DOCUMENTS") or documents or os.path.expanduser("~")
-
-
-def staging_default(documents):
-    """Where templates are staged until a folder is chosen: "ACToolkit\\staging"
-    in the user's documents - never inside the mod's folder, which the server reads.
-    ACTK_DOCUMENTS moves it, so a test never reads his."""
-    return os.path.join(_documents(documents), *STAGING_PARTS)
-
-
-def old_staging_default(documents):
-    """The folder the default used to be: "AC Toolkit\\Clothing staging"."""
-    return os.path.join(_documents(documents), *OLD_STAGING_PARTS)
-
-
-def carry_staging(old, new):
-    """Copy the files of the old default staging folder into the new one, once the
-    caller has decided to: never over a file already there, never touching `old`.
-    Returns (copied, skipped) as lists of names relative to the folder."""
-    copied, skipped = [], []
-    for root, _dirs, files in os.walk(old):
-        for name in sorted(files):
-            src = os.path.join(root, name)
-            rel = os.path.relpath(src, old)
-            dst = os.path.join(new, rel)
-            if os.path.exists(dst):
-                skipped.append(rel)
-                continue
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            safewrite.copy_file(src, dst, exclusive=True)
-            copied.append(rel)
-    return copied, skipped
-
-
-def same_folder(a, b):
-    """Whether the staging folder `a` is where the mod `b` reads its files: its
-    json folder, however either is spelled."""
-    if not a or not b:
-        return False
-
-    def norm(p):
-        return os.path.normcase(os.path.realpath(p))
-    return norm(a) == norm(modjson.json_dir(b))
-
-
 def save(folder, cloth, note):
-    """Write a template into the staging folder as the mod's file for its id;
-    the folder is made if it is not there. Returns the path."""
+    """Write a template into a folder as the mod's file for its id; the folder
+    is made if it is not there. Returns the path. `save_live` is the one that
+    writes where the server reads."""
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, modjson.file_name(cloth.clothing_id))
     text = dump(cloth, note)
@@ -376,29 +441,28 @@ def save(folder, cloth, note):
     return path
 
 
-def state(staging, mod_folder, cid):
-    """A staged file against the server's: "no mod folder", "not on the
-    server", "on the server" (the same bytes) or "differs from the server's"."""
-    if not mod_folder:
-        return "no mod folder"
-    there = os.path.join(modjson.json_dir(mod_folder), modjson.file_name(cid))
-    if not os.path.isfile(there):
-        return "not on the server"
+def save_live(mod_folder, cloth, note):
+    """Write a template into the mod's json folder: live on the server at once. The mod's folder
+    must be there; its json folder is made if it is not. Returns the path written.
+    The mod is told as `_tell_the_mod` says."""
+    if not mod_folder or not os.path.isdir(mod_folder):
+        raise TailorError("the mod's folder is not there")
     try:
-        with open(there, "rb") as a, open(os.path.join(staging, modjson.file_name(cid)), "rb") as b:
-            return "on the server" if a.read() == b.read() else "differs from the server's"
-    except OSError:
-        return "differs from the server's"
+        path = save(modjson.json_dir(mod_folder), cloth, note)
+        _tell_the_mod(path)
+    except OSError as exc:
+        raise TailorError(f"{modjson.file_name(cloth.clothing_id)} cannot be saved on the server: {exc}") from None
+    return path
 
 
-def files_stamp(staging, mod_folder):
-    """What the JSON files in the staging folder and the mod's json folder are
+def files_stamp(templates, mod_folder):
+    """What the JSON files in the templates folder (the mod's json folder) and the mod's json folder are
     now - name, size, modified time and file id of each - so a reader that has
     them can tell when one was saved again under the same name (a ClothingBase
     applied to a weenie a second time) and read them again. Cheap: one listing
     and a stat a file."""
     out = []
-    for folder in (staging, modjson.json_dir(mod_folder) if mod_folder else ""):
+    for folder in (templates, modjson.json_dir(mod_folder) if mod_folder else ""):
         if not folder:
             continue
         try:
@@ -412,33 +476,46 @@ def files_stamp(staging, mod_folder):
     return tuple(sorted(out))
 
 
-def publish(staging, mod_folder, cid):
-    """Copy one staged file into the mod's json folder: live on the server.
-    Returns the path written. The file is read as the mod reads it first."""
-    name = modjson.file_name(cid)
-    src = os.path.join(staging, name)
+def file_bytes(path):
+    """A file's bytes, or None when it is not there."""
     try:
-        with open(src, encoding="utf-8-sig") as f:
-            text = f.read()
-    except (OSError, UnicodeDecodeError) as exc:
-        raise TailorError(f"{name} cannot be read from staging: {exc}") from None
+        with open(path, "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+# What putting a look file back did (`put_back`): the file written, nothing to write, left because it
+# is no longer what the save wrote, left because the toolkit deletes nothing in the mod's folder, or a
+# write that failed.
+WROTE, NOTHING, CHANGED, KEPT, FAILED = "wrote", "nothing", "changed", "kept", "failed"
+
+
+def put_back(effect, undoing):
+    """Undo (`undoing`) or Redo of a look file's write - `effect` is {"path", "before", "after"}: the
+    file's bytes before the save (None: it was not there) and after (what the save left) -
+    "undo puts the old file back too". Returns (what happened, why) with the words of a failure.
+
+    The file is written only while it still holds what the step left it (Undo: `after`; Redo: `before`,
+    where None is missing): one he or another save changed since is left as it is (CHANGED). It is
+    written as a save writes it, by the safe write and then in place so the mod hears it
+    (`_tell_the_mod`). Undo over a file the save made new leaves it (KEPT): the toolkit deletes
+    nothing in the mod's folder (`panels/models/CLAUDE.md`, "Decided")."""
+    path = effect["path"]
+    expect, put = (effect["after"], effect["before"]) if undoing else (effect["before"], effect["after"])
     try:
-        modjson.parse(text, cid)
-    except modjson.ModJsonError as exc:
-        raise TailorError(f"{name}: the mod would not use it - {exc}") from None
-    if not mod_folder or not os.path.isdir(mod_folder):
-        raise TailorError("the mod's folder is not there")
-    where = modjson.json_dir(mod_folder)
-    dst = os.path.join(where, name)
-    try:
-        with open(src, "rb") as f:
-            raw = f.read()
-        os.makedirs(where, exist_ok=True)       # <mod>/json, the one folder the mod reads
-        safewrite.write_bytes(dst, raw)         # .actk-tmp: not *.json, the watcher passes it by
+        now = file_bytes(path)
+        if now == put:
+            return NOTHING, ""
+        if undoing and put is None:
+            return (KEPT if now == expect else CHANGED), ""
+        if now != expect:
+            return CHANGED, ""
+        safewrite.write_bytes(path, put)
+        _tell_the_mod(path)
     except OSError as exc:
-        raise TailorError(f"{name} cannot be put on the server: {exc}") from None
-    _tell_the_mod(dst)
-    return dst
+        return FAILED, str(exc)
+    return WROTE, ""
 
 
 LATER_NS = 2_000_000        # 2 ms: past the coarsest step a file time is kept in (FAT aside)
@@ -483,18 +560,10 @@ class Template:
 # folder (core/templateproject.py): true, so it is opened and never saved over as a
 # shipped one is, and told apart from one by this value
 PROJECT = "template project"
-
-_shipped = {}
-
-
-def shipped(folder=None):
-    """The templates the toolkit ships with, read once: they do not change
-    while it runs, and there are hundreds."""
-    folder = folder or BASE_DIR
-    if folder not in _shipped:
-        _shipped[folder] = listing(folder, True)
-    return _shipped[folder]
-
+# a Template's `shipped` for one read from the open project's `clothing mods` folder (the Appearance
+# editor's "Project: <name>" group, Explorer ▸ Clothing mods): opened and never saved over, as a
+# template project's is, but it is the project's own file and says so
+IN_PROJECT = "project"
 
 def read_template(path, shipped=False):
     """The template in one file, or None when the file carries no note (it is not a

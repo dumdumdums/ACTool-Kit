@@ -123,9 +123,9 @@ def own_sql(wcid, key, when):
     """(the SQL of the toolkit's own generator `key` under `wcid`, its file name, its class name).
     `when` is the last_Modified stamp, 'YYYY-MM-DD HH:MM:SS'. The class name is the toolkit's
     ("30001-LinkableItemGenerator5Sec"), the file `<WCID> <Name>.sql`."""
-    from .weenie.identity import camel, filename_for
+    from .weenie.identity import class_name_for, filename_for
     o = own(key)
-    cls = f"{wcid}-{camel(o['name'])}"
+    cls = class_name_for(wcid, o["name"])
     ints, floats = generator_rows(wcid, o["delay"])
     sql = OWN_SQL.format(wcid=wcid, class_name=cls, when=when, name=o["name"], delay=f"{o['delay']:g}",
                          ints=ints, floats=floats)
@@ -179,8 +179,3 @@ def words(delay, when, interval=None):
     back = {DESTRUCTION: "after it is killed or destroyed", PICKUP: "after it is picked up"}[when]
     return (f"makes each linked thing again {after(delay, interval)} {back}" if delay > 0
             else f"makes each linked thing again at once {back}")
-
-
-def is_linkable(rows):
-    """Whether a weenie's generator rows (their weenie_Class_Id values) make it one."""
-    return PLACEHOLDER in set(rows)

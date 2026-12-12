@@ -13,15 +13,19 @@ never remembered: a question turned off always goes ahead.
 
 Only questions whose yes loses nothing on disk belong here - work not yet saved, a
 view about to change. A question before a file is written over, deleted or put on
-the server is asked every time and never comes through this module.
+the server is asked every time and never comes through this module. One exception, his: the Appearance editor's question
+before templates are deleted. A template in the mod's folder (live on the server) adds a
+warning to that same question, and its one tick box turns both off: turned off, a template of
+the mod's folder is deleted with nothing asked, as the others are.
 
 A test replaces `show` (the one place a window is made) and never sees a dialog.
 """
 import weakref
 
-from PySide6.QtWidgets import QCheckBox, QMessageBox
+from PySide6.QtWidgets import QApplication, QCheckBox, QMessageBox, QStyle
 
-from . import settings
+from . import settings, theme
+from .sharedpanes import warning_pixmap
 
 K = "prompts/"
 DONT = "Don't ask this again (Help ▸ Confirmation prompts turns it back on)"
@@ -39,20 +43,51 @@ NAMES = {
     "encounters.edit": "Encounters: before a new weenie is saved to the project so it can be opened",
     "encounters.quest": "Encounters: before a quest that makes only new files is saved",
     "projects.new": "Project panel: before a new project's folders are made",
+    "projects.morerange": "Project panel: a new project's kind with no free block left (Yes asks for a range)",
     "projects.wcidrange": "Project panel: what a WCID range is",
-    "npcs.many": "NPC Builder: before many new NPCs are written at once",
     "file.reload": "Every panel: before File \u25b8 Reload from disk drops changes not saved",
+    "wcid.alias": "Every panel: the warning that a WCID typed by hand is read by ACE's recipes as a stock item",
+    "recipe.hardcoded": "Every panel: the warning that a recipe id typed by hand is one ACE's own code loads by number",
+    "appearance.deletetemplate": "Appearance editor: before templates are deleted for good (and the warning for one in the server's mod folder)",
 }
 # the ones that are not questions but an explanation a window shows: turned off there is nothing to answer, so none goes ahead "as yes"; the Help
 # menu says shown or not shown where it says asked or not asked. Each window has its own tick
-# ("Don't show this again") and never comes through `ask`.
-NOTES = frozenset({"projects.wcidrange"})
+# ("Don't show this again") and never comes through `ask`. "wcid.alias" is a warning line, not a window: only this menu row turns it off
+# (`core.projects.alias_warning`); "recipe.hardcoded" likewise
+# (`core.projects.recipe_id_warning`).
+NOTES = frozenset({"projects.wcidrange", "wcid.alias", "recipe.hardcoded"})
 _listeners = []
 
 
 def asked(key):
     """Whether this question is still asked."""
     return not settings.load_value(K + key, False, cast=bool)
+
+
+def warning_box(parent, title, text, buttons=QMessageBox.NoButton):
+    """A question window with the Warning icon drawn as an outline in the theme's text colour
+    in place of Qt's yellow
+    triangle, at the size Qt's icon has there. Every window that warns is made here, so
+    none is yellow."""
+    box = QMessageBox(QMessageBox.Warning, title, text, buttons, parent)
+    outline_warning(box)
+    return box
+
+
+def outline_warning(box):
+    """Put the outline warning sign on a window already made (one that sets its icon
+    after the fact)."""
+    style = box.style() or QApplication.style()
+    size = style.pixelMetric(QStyle.PM_MessageBoxIconSize, None, box)
+    screen = box.screen() or QApplication.primaryScreen()
+    ratio = max(2.0, float(screen.devicePixelRatio()) if screen is not None else 2.0)
+    box.setIconPixmap(warning_pixmap(theme.frame_colours()["text"], size, ratio))
+    return box
+
+
+def warn(parent, title, text):
+    """A plain warning with OK, for `QMessageBox.warning`."""
+    return warning_box(parent, title, text, QMessageBox.Ok).exec()
 
 
 def set_asked(key, on):
@@ -71,11 +106,12 @@ def listen(method):
     _listeners.append(weakref.WeakMethod(method))
 
 
-def _show(parent, title, question, buttons=None, details=None):
+def _show(parent, title, question, buttons=None, details=None, tick=None):
     """(yes, never again): the question, with its tick box. `buttons` is (the yes
     button's words, the no button's) where Yes and No do not say it. `details` is
     (the words that open it, the words that close it, the text): a long list kept
-    out of the question until asked for."""
+    out of the question until asked for. `tick` is the tick box's own words, where
+    `DONT` does not say all that ticking it turns off."""
     box = QMessageBox(QMessageBox.Question, title, question, QMessageBox.Yes | QMessageBox.No, parent)
     if buttons:
         box.button(QMessageBox.Yes).setText(buttons[0])
@@ -89,7 +125,7 @@ def _show(parent, title, question, buttons=None, details=None):
                 # Qt renames it on each click, before this slot runs
                 b.clicked.connect(lambda _c=False, b=b: b.setText(
                     closes if b.text().startswith("Hide") else opens))
-    tick = QCheckBox(DONT)
+    tick = QCheckBox(tick or DONT)
     box.setCheckBox(tick)
     yes = box.exec() == QMessageBox.Yes
     return yes, tick.isChecked()
@@ -103,7 +139,7 @@ SAVE, DISCARD, CANCEL = "save", "discard", None
 
 def _show_unsaved(parent, title, text):
     """SAVE, DISCARD or CANCEL: the window of `ask_unsaved`. No tick box."""
-    box = QMessageBox(QMessageBox.Warning, title, text, QMessageBox.NoButton, parent)
+    box = warning_box(parent, title, text)
     save = box.addButton("Save", QMessageBox.AcceptRole)
     drop = box.addButton("Discard", QMessageBox.DestructiveRole)
     box.addButton(QMessageBox.Cancel)
@@ -136,17 +172,17 @@ def swapped(owner, name, own=None):
     return now if name in vars(owner) else None
 
 
-def ask(key, parent, title, question, instead=None, buttons=None, details=None):
+def ask(key, parent, title, question, instead=None, buttons=None, details=None, tick=None):
     """True to go ahead. Not asked at all once turned off. `instead()`, where given,
     is asked in place of the window with the tick box (`swapped`). `buttons`,
-    `details`: see `_show`."""
+    `details`, `tick`: see `_show`."""
     if key not in NAMES:
         raise KeyError(f"not a question that can be turned off: {key!r}")
     if not asked(key):
         return True
     if instead is not None:
         return bool(instead())
-    more = {} if details is None else {"details": details}
+    more = {**({} if details is None else {"details": details}), **({} if tick is None else {"tick": tick})}
     yes, never = show(parent, title, question) if buttons is None and not more \
         else show(parent, title, question, buttons, **more)
     if yes and never:

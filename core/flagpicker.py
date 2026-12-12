@@ -120,16 +120,11 @@ class FlagList(QWidget):
     def _typed(self):
         if self._loading:
             return
-        text = self.total.text().strip()
-        if text == "":
-            self._value = None
-        else:
-            try:
-                self._value = self._fit(
-                    int(text, 16) if text.lower().startswith("0x") else int(text))
-            except ValueError:
-                self._sync()                 # not a number; put it back
-                return
+        got, problem = F.read(self.enum_name, self.total.text())
+        if problem:
+            self._sync()                     # neither a number nor names: put it back
+            return
+        self._value = self._fit(got)
         self._sync()
         self.changed.emit(self._value)
 
@@ -169,18 +164,14 @@ class FlagEdit(QWidget):
         lay.addWidget(self.button)
         self.setFocusProxy(self.field)
         self._popup = None
+        self.problem = ""          # why the last `value()` could not read the field
 
     def value(self):
-        text = self.field.text().strip()
-        if text == "":
-            return None
-        head = text.split()[0]
-        try:
-            return F.to_column(
-                int(head, 16) if head.lower().startswith("0x") else int(head),
-                self.width, self.signed)
-        except ValueError:
-            return None
+        """The number typed, or the enum's names typed (`flags.read`); None when blank.
+        Text that reads as neither is None too, with `problem` saying why: the caller
+        keeps the value it had (`put`), never takes None for it."""
+        got, self.problem = F.read(self.enum_name, self.field.text())
+        return None if got is None else F.to_column(got, self.width, self.signed)
 
     def set_value(self, value):
         self.field.setText("" if value is None
@@ -193,6 +184,18 @@ class FlagEdit(QWidget):
         self._popup.list.set_value(self.value())
         self._popup.show_under(self)
         return self._popup
+
+
+def put(editor, model, index):
+    """A delegate's setModelData for a FlagEdit: the value into the cell, "" when the
+    field is blank, and nothing at all when the field reads as neither a number nor
+    the enum's names. Returns "" or the sentence saying why it was not taken, for the
+    caller's status line; the cell then keeps what it had."""
+    value = editor.value()
+    if editor.problem:
+        return editor.problem
+    model.setData(index, "" if value is None else str(value), Qt.EditRole)
+    return ""
 
 
 class _Popup(QWidget):

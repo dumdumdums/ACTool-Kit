@@ -35,7 +35,7 @@ itself from base ACE's landblock files. It is asked of the rows, not of a file's
 name: the same reading of a file (`read_file`) gives each instance's cell, and a
 file holds the landblocks its instances' cells are on. Folders are taken in the
 order given and **the first folder that has a landblock wins** (the patches listed
-before ACE-World, as `tools/build_index.py`'s roots are most-authoritative first);
+before ACE-World, as `tools/build index.py`'s roots are most-authoritative first);
 within a folder, the first file found (a folder's own files in name order, then its
 subfolders'). This is the worker's work too. What
 is kept per folder is its own, smaller cache - each file's size, mtime and
@@ -43,14 +43,13 @@ is kept per folder is its own, smaller cache - each file's size, mtime and
 thousands of instances is read back as one short entry a file; it is keyed and
 invalidated the same way.
 """
-import hashlib
-import json
 import os
 import re
 import struct
 
 from core import placement as P
-from core import safewrite
+from core import filecache
+from core.folderwalk import sql_files
 from core.weenie.sqlread import MAX_FILE_BYTES, SqlParseError, read_text
 
 STATIC_FIRST = 0x70000000
@@ -166,41 +165,12 @@ class ServerGuids:
         return self.by_guid.get(guid, [])
 
 
-def _cache_path(folder, root):
-    full = os.path.abspath(folder)
-    safe = re.sub(r"[^0-9A-Za-z]+", "-", full).strip("-")
-    stamp = hashlib.sha1(full.encode("utf-8")).hexdigest()[:10]
-    return os.path.join(root, f"{safe[-60:]}-{stamp}.json")
-
-
 def _load(path):
-    try:
-        with open(path, encoding="utf-8") as fh:
-            blob = json.load(fh)
-    except (OSError, ValueError):
-        return {}
-    if isinstance(blob, dict) and blob.get("version") == CACHE_VERSION \
-            and isinstance(blob.get("files"), dict):
-        return blob["files"]
-    return {}
+    return filecache.load(path, CACHE_VERSION)
 
 
 def _save(path, files):
-    """Never raises: a folder that cannot be cached is read again, not lost."""
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        safewrite.write_text(path, json.dumps({"version": CACHE_VERSION, "files": files}))
-    except (OSError, ValueError, TypeError):
-        pass
-
-
-def sql_files(folder):
-    """Every .sql file under a folder, in a stable order, skipping dot-folders."""
-    for dirpath, dirs, names in os.walk(folder):
-        dirs[:] = [d for d in sorted(dirs) if not d.startswith(".")]
-        for name in sorted(names):
-            if name.lower().endswith(".sql"):
-                yield os.path.join(dirpath, name)
+    filecache.save(path, CACHE_VERSION, files)
 
 
 def _each_file(folders, cache_root, should_stop, on_progress, load, save, read):
@@ -215,7 +185,7 @@ def _each_file(folders, cache_root, should_stop, on_progress, load, save, read):
         if not os.path.isdir(folder):
             yield folder, None, None, "the folder is not there"
             continue
-        cache_file = _cache_path(folder, cache_root) if cache_root else None
+        cache_file = filecache.path_for(folder, cache_root) if cache_root else None
         old = load(cache_file) if cache_file else {}
         new, changed = {}, False
         paths = list(sql_files(folder))
@@ -325,24 +295,11 @@ class BaseIndex:
 
 
 def _load_base(path):
-    try:
-        with open(path, encoding="utf-8") as fh:
-            blob = json.load(fh)
-    except (OSError, ValueError):
-        return {}
-    if isinstance(blob, dict) and blob.get("base") == BASE_CACHE_VERSION \
-            and isinstance(blob.get("files"), dict):
-        return blob["files"]
-    return {}
+    return filecache.load(path, BASE_CACHE_VERSION, key="base")
 
 
 def _save_base(path, files):
-    """Never raises, as `_save`."""
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        safewrite.write_text(path, json.dumps({"base": BASE_CACHE_VERSION, "files": files}))
-    except (OSError, ValueError, TypeError):
-        pass
+    filecache.save(path, BASE_CACHE_VERSION, files, key="base")
 
 
 def _base_of_file(path):

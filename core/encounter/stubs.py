@@ -72,7 +72,16 @@ def current_gate(projects):
     if projects is None:
         return Gate([], "Building needs the Project panel, which is not available here: new "
                         "weenies take their folder and their WCIDs from a project.")
-    name = projects.current()
+    return gate_of(projects, projects.current())
+
+
+def gate_of(projects, name):
+    """`current_gate` for a project named (a Quest tab stays on the project it opened on): the
+    same answers, `name` None as "no project picked"."""
+    if projects is None:
+        return current_gate(None)
+    if name is not None and projects.registry.find(name) is None:
+        name = None
     if name is None:
         if not projects.registry.projects:
             return Gate([], "There is no project yet. In the Project panel, make a project, assign it its "

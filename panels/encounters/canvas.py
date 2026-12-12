@@ -77,7 +77,7 @@ FW = FH = 1.0                                          # how much wider and tall
 
 def two_lines(fm, text):
     """The least width `text` takes on at most two lines, broken at a space: a button's words
-    ("Open weenie", "Emotes (opens NPC Builder)") on the left of a box."""
+    ("Open weenie", "Emotes (weenie tab, Outline)") on the left of a box."""
     words = text.split()
     best = fm.horizontalAdvance(text)
     for i in range(1, len(words)):
@@ -131,7 +131,7 @@ def sizes():
 
 def use_sizes(sz):
     """Put back sizes a canvas measured: the sizes are shared by every canvas, and another
-    (the Quest builder's, its NPC's button "Emotes (opens NPC Builder)" on two lines) may have
+    (the Quest builder's, its NPC's button "Emotes (weenie tab, Outline)" on two lines) may have
     measured since; a canvas draws and is clicked with its own."""
     global W, H, BX, BW, BH, FW, FH
     W, H, BX, BW, BH, FW, FH, body, buttons, flag = sz
@@ -148,7 +148,7 @@ INK = QColor("#141414")
 PICKED = QColor("#ff8c00")
 TICKED = QColor("#1b8a3a")
 # a signal line and its words, per theme: each at 4.5:1 or more against the canvas it is drawn on, the canvas being the palette's Base - #5a189a on
-# white 10.3:1, #e58cff on the Night canvas #15181d 8.1:1 - and a hue the tree's grey lines and the boxes' purple do not have
+# white 10.3:1, #e58cff on the Night canvas #0f0a18 - and a hue the tree's grey lines and the boxes' purple do not have
 SIGNAL_LINE = {"light": "#5a189a", "dark": "#e58cff"}
 SIGNAL_WIDTH = 2.0
 SIGNAL_DASH = [6, 4]                # in pen widths: long dashes that read as a line, and still not a solid spawn line
@@ -345,8 +345,8 @@ def fit(boxes, fonts, labels=None):
 class BoxItem(QGraphicsItem):
     """One box and its buttons. Everything it draws is made ready here, not in `paint`."""
 
-    def __init__(self, box, fonts, buttons=None, labels=None):
-        """`buttons`: the names of the buttons this box carries, where not all of them;
+    def __init__(self, box, fonts, buttons=None, labels=None, tip=""):
+        """`tip`: one more line of the box's tooltip (the Scripted fight tab's facts). `buttons`: the names of the buttons this box carries, where not all of them;
         `labels` their words, where a page names one otherwise."""
         super().__init__()
         self.box = box
@@ -373,7 +373,7 @@ class BoxItem(QGraphicsItem):
         words = " ".join(self.texts[3:])
         self.loot = cv.hidden_words(box.drops_hidden) if box.drops_hidden else ""
         said = [f"{self.texts[1]} {box.name}".strip(), box.how, box.words, ", ".join(box.marks),
-                self.loot and self.loot + ': tick "Show loot" to draw them']
+                self.loot and self.loot + ': tick "Show loot" to draw them', tip]
         self.setToolTip("\n".join(t for t in said if t))
         # every word, uncut: what the box means, whatever fits in it
         self.full = [box.name or "(no name)", self.texts[1], box.how, words]
@@ -500,6 +500,7 @@ class Canvas(QGraphicsView):
         button is the NPC's "Emotes")."""
         super().__init__(parent)
         self.buttons_of = buttons_of
+        self.tips_of = None            # tips_of(box): a line more for a box's tooltip, or None
         self.labels = {**LABELS, **(labels or {})}
         self.grey = False              # every box drawn faint: a picture of what cannot be changed here
         self._cell = None              # the cell's size the tree was laid out with
@@ -560,7 +561,7 @@ class Canvas(QGraphicsView):
         lines = QPainterPath()
         for box in tree.boxes:
             item = BoxItem(box, self.fonts, self.buttons_of(box) if self.buttons_of is not None else None,
-                           self.labels)
+                           self.labels, self.tips_of(box) if self.tips_of is not None else "")
             scene.addItem(item)
             self.items_by_key[box.key] = item
             # a Base ACE weenie used as it is (not in the folder: UNKNOWN) draws its Icon from the built-in

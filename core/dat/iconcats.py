@@ -1,6 +1,6 @@
 """Icon groups by what the thing is, not by what pointed at the image.
 
-The sort (tools/sort_icons.py) first grouped images by the *kind of reference*:
+The sort (tools/sort icons.py) first grouped images by the *kind of reference*:
 "inventory icon" for anything a weenie names as an icon, "clothing icon" for the
 per-colour icons a ClothingBase lists. That is how the evidence is found, and a
 poor way to browse: a weapon's recolours sat under "clothing" (a weapon has a

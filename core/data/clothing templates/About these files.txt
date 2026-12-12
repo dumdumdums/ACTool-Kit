@@ -1,4 +1,0 @@
-Base templates: the looks the toolkit ships with, read by the Models panel's
-Templates tab and listed above your own. Each is a .json file with an
-"ACToolkit" property (core/dat/tailor.py says what it holds). Nothing here is
-written by the program.

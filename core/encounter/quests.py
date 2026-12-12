@@ -107,7 +107,8 @@ as ItemUseable already does on the Actions tab).
 **The calls, for the tab** (all pure but `read_project`'s file reads; none needs Qt):
 
 * `read_project(weenie_folders, quest_folders=(), lib=None, on_progress=None,
-  should_stop=None)` -> `Reading`: `.quests` [QuestGraph] (editable first, then those
+  should_stop=None, cache_root=None)` -> `Reading` (with a `cache_root`, what each file gave is
+  kept there and a file not changed since is not opened: its docstring): `.quests` [QuestGraph] (editable first, then those
   with an NPC, by name), `.boxes` {WCID: Box(wcid, kind, name, where OWN/ACE/MISSING,
   path, fmt, reasons)}, `.facts` {WCID: Facts} of every project weenie, `.rows` {folded
   name: (questevent.Quest, path)} of the project's quest files, `.base_quests` {folded:
@@ -158,15 +159,20 @@ for placed under a generator (only a creature's drop is written).
 """
 import copy
 import dataclasses
+import hashlib
+import marshal
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from .. import filecache
 from .. import npcaction as D
+from .. import readfile
 from .. import questevent as qe
 from ..enums._generated import ENUMS
 from ..projects import weenie_kind
 from ..weenie import sqlread
-from ..weenie.index import facts_of as facts_of_raw
+from ..weenie.index import cache_path_for, facts_of as facts_of_raw
 from ..weenie.identity import filename_for, suggest_class_name
 from ..weenie.emotescript import ace_order, parse, render, same_action
 from ..weenie.identity import safe_filename
@@ -183,6 +189,12 @@ TALK_FLAG, HAND_IN, FETCH, KILL_TASK, BOSS_FLAG, OTHER = "I", "G", "D", "A", "H"
 SHAPE_WORDS = {TALK_FLAG: "Talk to the NPC", HAND_IN: "Hand in an item", FETCH: "Fetch a drop and hand it in",
                KILL_TASK: "Kill some creatures and return", BOSS_FLAG: "Kill the boss and return",
                OTHER: "Not in the builder's format"}
+# a quest's kind in the Quest builder's words: the Explorer's Quests rows and the builder's list (`shape_of`)
+KIND_WORDS = {TALK_FLAG: "Talk to me", HAND_IN: "Bring me an item", FETCH: "Bring me an item",
+              KILL_TASK: "Kill creatures", BOSS_FLAG: "Kill the boss", OTHER: "not in the builder's format"}
+# the kinds a new quest may take, in the Actions tab's words (the quest form's and the New quest window's)
+QUEST_KINDS = ((D.BRING, "Bring me an item"), (D.TALK_TO, "Talk to me"), (D.KILL, "Kill creatures"),
+               (D.BOSS, "Kill the boss"))
 # how a graph read (npcaction.describe; KEPT: `described`, the quest beside the NPC's own sets)
 FULL, PART, KEPT, NONE = "full", "part", "kept", "none"
 # where a box's weenie is
@@ -650,19 +662,40 @@ class Reading:
         return f"{name} ({wcid})" if name else f"WCID {wcid}"
 
 
-def read_quest_rows(folders):
+def read_quest_rows(folders, cache=None, raws=None):
     """{folded name: (Quest, path)} of every quest file under the folders, and [(path,
-    why)] of the files that are not one quest row."""
+    why)] of the files that are not one quest row. `cache` a `_Kept` (`read_project`'s): a
+    file not changed since is not opened; `raws` {path: text as read} to fill with the files
+    opened here that the weenie read will want too, so that it opens none of them again."""
     rows, bad = {}, []
-    for path in M.sql_files([f for f in folders if f and os.path.isdir(f)]):
-        try:
-            with open(path, encoding="utf-8-sig") as fh:
-                q = qe.read_quest(fh.read())
-        except (OSError, UnicodeDecodeError, qe.RowError) as err:
-            bad.append((path, str(err)))
+    for folder, path in M._files_by_folder([f for f in folders if f and os.path.isdir(f)]):
+        got = cache.get(folder, path) if cache is not None else None
+        if got is None:
+            try:
+                raw = readfile.read_text(path)
+            except (OSError, UnicodeDecodeError) as err:
+                got = (_BAD, str(err), isinstance(err, UnicodeDecodeError))
+            else:
+                if raws is not None and path in raws:
+                    raws[path] = raw
+                try:                    # read as text mode reads it: every line end made \n
+                    got = (_ROW, astuple_quest(qe.read_quest(raw.replace("\r\n", "\n").replace("\r", "\n"))), True)
+                except qe.RowError as err:
+                    got = (_BAD, str(err), True)
+            if cache is not None and got[2]:          # one that would not open is tried again
+                cache.put(folder, path, got[:2])
+        if got[0] == _BAD:
+            bad.append((path, got[1]))
             continue
+        q = qe.Quest(*got[1])
         rows.setdefault(q.name.casefold(), (q, path))
     return rows, bad
+
+
+def astuple_quest(q):
+    """A Quest as a tuple of its fields (what the cache keeps, and what a weenie's facts are
+    checked against), or None."""
+    return None if q is None else tuple(getattr(q, f.name) for f in dataclasses.fields(qe.Quest))
 
 
 def base_quest_rows(lib):
@@ -677,51 +710,250 @@ def base_quest_rows(lib):
     return out
 
 
-def read_project(weenie_folders, quest_folders=(), lib=None, on_progress=None, should_stop=None):
+# ---- what a file gave, kept on disk (`read_project`'s `cache_root`) -------------------------
+
+# Raise it when what `facts_of` or a quest row keeps changes shape or meaning. It starts at 11: these
+# files were read and written through the encounter model's own number until this one was, and that
+# number was 11, so the files kept then are still read; from here the two numbers move apart.
+CACHE_VERSION = 11
+_ROW, _BAD, _LAND, _EVENT, _OTHER, _FACTS, _NONE = "row", "bad", "landblock", "event", "other", "facts", "none"
+
+
+class _Kept:
+    """One kind of entry (" quests.bin" for the weenie folders, " quest rows.bin" for the quest
+    folders) kept a folder a file beside the other panels' caches, each file's entry under its
+    path by its size and mtime (nanoseconds), the whole by `CACHE_VERSION` and the Python version,
+    written with `marshal` as the encounter cache is (`model.py`). Never trusted past its key: an
+    entry of another shape is read from the file again. Read and written on the read's thread."""
+
+    def __init__(self, folders, cache_root, suffix):
+        self.root, self.suffix = cache_root, suffix
+        self.old, self.new, self.fresh = {}, {}, set()
+        for folder in folders:
+            self.old[folder] = filecache.load_bin(self._file(folder), CACHE_VERSION)
+
+    def _file(self, folder):
+        return cache_path_for(folder, self.root)[:-5] + self.suffix
+
+    def get(self, folder, path):
+        """What the file gave when it had the size and time it has now, or None."""
+        try:
+            st = os.stat(path)
+            kept = self.old[folder].get(path)
+            if kept is not None and kept[:2] == [st.st_size, st.st_mtime_ns]:
+                got = marshal.loads(kept[2])
+                if isinstance(got, tuple) and len(got) >= 2:
+                    self.new.setdefault(folder, {})[path] = kept
+                    return got
+        except (OSError, ValueError, TypeError, EOFError, KeyError):
+            pass
+        return None
+
+    def put(self, folder, path, got):
+        try:
+            st = os.stat(path)
+            self.new.setdefault(folder, {})[path] = [st.st_size, st.st_mtime_ns, marshal.dumps(got)]
+            self.fresh.add(folder)
+        except (OSError, ValueError, KeyError):    # a value marshal will not take: not kept
+            pass
+
+    def save(self):
+        """Each folder's entries, written only when they would say something new."""
+        for folder, old in self.old.items():
+            entries = self.new.get(folder, {})
+            if folder in self.fresh or entries.keys() != old.keys():
+                filecache.save_bin(self._file(folder), CACHE_VERSION, entries)
+
+
+class _Asked(Mapping):
+    """The quest rows as `facts_of` sees them, noting what it asked of them: each name looked up
+    (and the row it found, or None), whether it asked if there are any, and whether it went
+    through them all. A weenie's facts kept on disk are used again only while every answer it
+    was given is still the same (`_still`): a quest row changed, added or deleted that it asked
+    of reads the weenie again; one it never asked of does not."""
+
+    def __init__(self, rows):
+        self._rows, self.names, self.any, self.whole = rows, {}, None, False
+
+    def __getitem__(self, k):
+        self.names[k] = astuple_quest(self._rows.get(k))
+        return self._rows[k]
+
+    def get(self, k, default=None):
+        self.names[k] = astuple_quest(self._rows.get(k))
+        return self._rows.get(k, default)
+
+    def __contains__(self, k):
+        self.names[k] = astuple_quest(self._rows.get(k))
+        return k in self._rows
+
+    def __bool__(self):
+        self.any = bool(self._rows)
+        return self.any
+
+    def __iter__(self):
+        self.whole = True
+        return iter(self._rows)
+
+    def __len__(self):
+        self.whole = True
+        return len(self._rows)
+
+    def deps(self, every):
+        """What the answers depended on, as the cache keeps it: [every row's digest or None,
+        whether there were any or None, [(name, row tuple or None)]]."""
+        return [every if self.whole else None, self.any, sorted(self.names.items())]
+
+
+def _every_row(rows):
+    """Every quest row at once, as a digest: what a weenie that went through them all depends on."""
+    return hashlib.sha1(marshal.dumps(sorted((k, astuple_quest(q)) for k, q in rows.items()))).hexdigest()
+
+
+def _still(deps, rows, every):
+    """Whether a kept weenie's answers from the quest rows are what `rows` would give now."""
+    whole, any_, names = deps
+    if whole is not None and whole != every:
+        return False
+    if any_ is not None and any_ != bool(rows):
+        return False
+    return all(astuple_quest(rows.get(k)) == (tuple(q) if q is not None else None) for k, q in names)
+
+
+_FACT_FIELDS = None
+
+
+def _pack_facts(f):
+    global _FACT_FIELDS
+    if _FACT_FIELDS is None:
+        _FACT_FIELDS = [x.name for x in dataclasses.fields(Facts)]
+    out = [getattr(f, n) for n in _FACT_FIELDS]
+    d = f.described
+    out[_FACT_FIELDS.index("described")] = None if d is None else \
+        tuple(getattr(d, x.name) for x in dataclasses.fields(D.Described))
+    return tuple(out)
+
+
+def _unpack_facts(t):
+    f = Facts(*t)
+    if f.described is not None:
+        f.described = D.Described(*f.described)
+    return f
+
+
+def read_project(weenie_folders, quest_folders=(), lib=None, on_progress=None, should_stop=None,
+                 cache_root=None):
     """Read a project's weenie folders and quest folders into a Reading (no widget:
     safe on a worker thread). `lib` the Base ACE library (`core.baselib.open()`), read
     for the names of weenies a project weenie points at and Base ACE's quest names;
-    None reads without it. Never raises on a file."""
+    None reads without it. Never raises on a file.
+
+    **Where the work happens:** on the caller's thread, which should be a worker's. With a
+    `cache_root` (Explorer ▸ Quests, `core/questfolder.py`, gives the Encounters panel's
+    cache folder), what each file gave is kept on disk by its size and time (`_Kept`): a
+    quest row, a weenie's Facts with what it asked of the quest rows (`_Asked`), or what the
+    file is when it is no weenie (a landblock, event or other table's file, or why it was
+    not read), so a read with nothing changed opens no file, and one after a change opens
+    only the files changed and the weenies whose facts asked of a quest row that changed. A
+    file in a quest folder and a weenie folder both is opened once. How the quests join up
+    (`_join`) is worked out each time from the facts, never kept. Without a `cache_root`
+    nothing is kept and every file is read, as the Quest tab and the Landblock editor read."""
     import time
     t0 = time.perf_counter()
-    rows, bad = read_quest_rows(quest_folders)
+    files = M._files_by_folder([f for f in weenie_folders if f and os.path.isdir(f)])
+    raws = dict.fromkeys(p for _f, p in files) if quest_folders else None
+    qcache = _Kept([f for f in quest_folders if f and os.path.isdir(f)], cache_root, " quest rows.bin") \
+        if cache_root else None
+    rows, bad = read_quest_rows(quest_folders, qcache, raws)
     have = {k: q for k, (q, _p) in rows.items()}
-    files = M.sql_files([f for f in weenie_folders if f and os.path.isdir(f)])
-
+    every = _every_row(have)
+    wcache = _Kept([f for f in weenie_folders if f and os.path.isdir(f)], cache_root, " quests.bin") \
+        if cache_root else None
+    r = _reading(lib)
     skipped, event_files, others = [], [], []
+    stopped = False
+    for i, (folder, path) in enumerate(files):
+        if should_stop is not None and should_stop():
+            stopped = True
+            break
+        if on_progress is not None:
+            on_progress(i, len(files))
+        got = wcache.get(folder, path) if wcache is not None else None
+        if got is not None and got[0] in (_FACTS, _NONE) and not _still(got[2], have, every):
+            got = None                              # a quest row it asked of has changed: read again
+        if got is None:
+            got = _read_one(path, raws.pop(path, None) if raws else None, have, every)
+            if wcache is not None and got[-1]:
+                wcache.put(folder, path, got[:-1])
+        kind, what = got[0], got[1]
+        if kind == _LAND:
+            skipped.append(path)
+        elif kind == _EVENT:
+            event_files.append(path)
+        elif kind == _OTHER:
+            others.append((path, what))
+        elif kind == _BAD:
+            bad.append((path, what))
+        elif kind == _FACTS:
+            f = _unpack_facts(what)
+            r.facts.setdefault(f.wcid, f)
+    if not stopped:
+        for c in (qcache, wcache):
+            if c is not None:
+                c.save()
+    _join(r, have)
+    r.rows = rows
+    r.unread = bad
+    r.landblocks = skipped
+    r.events = event_files
+    r.others = others
+    r.seconds = time.perf_counter() - t0
+    return r
 
-    def items():
-        for i, path in enumerate(files):
-            if should_stop is not None and should_stop():
-                return
-            if on_progress is not None:
-                on_progress(i, len(files))
-            try:
-                text, newline = sqlread.read_text(path)
-                if M.is_landblock_file(text):       # the one test the Complex Encounter reader uses
-                    skipped.append(path)
-                    continue
-                if M.is_event_file(text):           # likewise: an event file is not a weenie that failed
-                    event_files.append(path)
-                    continue
-                what = M.other_file_kind(text) if "INSERT INTO `weenie`" not in text else None
-                if what:
-                    others.append((path, what))     # a recipe, a treasure table: not a weenie that failed
-                    continue
-                w = sqlread.parse(text, path)
-                w.newline = newline
-            except (OSError, UnicodeDecodeError, sqlread.SqlParseError, ValueError) as err:
-                bad.append((path, str(getattr(err, "said", None) or err)))
-                continue
-            yield path, w
-    out = read_weenies(items(), have, lib)
-    out.rows = rows
-    out.unread = bad
-    out.landblocks = skipped
-    out.events = event_files
-    out.others = others
-    out.seconds = time.perf_counter() - t0
-    return out
+
+def _read_one(path, raw, rows, every):
+    """What one weenie folder's file gave: (kind, what[, deps], lasting), `lasting` whether it may
+    be kept (a file that would not open is tried again). `raw` its text when the quest rows' read
+    opened it already."""
+    try:
+        if raw is not None:                         # as `sqlread.read_text` reads it
+            size = os.path.getsize(path)
+            if size > sqlread.MAX_FILE_BYTES:
+                raise sqlread.SqlParseError(f"file is {size / 1e6:.1f} MB ({size:,} bytes); the limit "
+                                            f"is {sqlread.MAX_FILE_BYTES / 1e6:g} MB", path)
+            text, newline = raw.replace("\r\n", "\n"), sqlread.detect_newline(raw)
+        else:
+            text, newline = sqlread.read_text(path)
+        if M.is_landblock_file(text):       # the one test the Complex Encounter reader uses
+            return _LAND, "", True
+        if M.is_event_file(text):           # likewise: an event file is not a weenie that failed
+            return _EVENT, "", True
+        what = M.other_file_kind(text) if "INSERT INTO `weenie`" not in text else None
+        if what:
+            return _OTHER, what, True       # a recipe, a treasure table: not a weenie that failed
+        w = sqlread.parse(text, path)
+        w.newline = newline
+    except OSError as err:
+        return _BAD, str(getattr(err, "said", None) or err), False
+    except (UnicodeDecodeError, sqlread.SqlParseError, ValueError) as err:
+        return _BAD, str(getattr(err, "said", None) or err), True
+    asked = _Asked(rows)
+    try:
+        f = facts_of(w, path, asked)
+    except Exception:                       # noqa: BLE001 - one odd weenie never ends the read (and is
+        return _NONE, None, asked.deps(every), True     # not listed: what `read_weenies` said of it was not kept)
+    return _FACTS, _pack_facts(f), asked.deps(every), True
+
+
+def _reading(lib):
+    """An empty Reading with Base ACE's quest names."""
+    r = Reading(_lib=lib)
+    if lib is not None:
+        try:
+            r.base_quests = {k.casefold(): k for k, _n in lib.list("quests")}
+        except Exception:                          # noqa: BLE001 - a library of another shape reads as none
+            r.base_quests = {}
+    return r
 
 
 def read_weenies(items, rows=None, lib=None):
@@ -729,12 +961,7 @@ def read_weenies(items, rows=None, lib=None):
     is read), `rows` {folded name: Quest} the NPCs' hours are read from. The
     measurement over all of Base ACE runs this with the library's every weenie."""
     rows = dict(rows or {})
-    r = Reading(_lib=lib)
-    if lib is not None:
-        try:
-            r.base_quests = {k.casefold(): k for k, _n in lib.list("quests")}
-        except Exception:                          # noqa: BLE001 - a library of another shape reads as none
-            r.base_quests = {}
+    r = _reading(lib)
     for path, w in items:
         try:
             f = facts_of(w, path, rows)
@@ -1063,9 +1290,11 @@ def plan(g, reading, next_free=None, folder_of=None, quests_folder=None, lookups
         if not copy_of and note:
             out.warnings.append(f"{reading.label(wcid)}'s file does not come back unchanged when read and written "
                                 f"by the toolkit ({note}): it is rewritten in the toolkit's format.")
+        # worked out here, not inside the f-string: a backslash there will not parse before Python 3.12
+        whose = "the project's own" if copy_of in reading.facts else "Base ACE's"
         out.changes.append(Change(path=path, wcid=w.class_id, what=NEW if copy_of else CHANGE, text=text,
                                   before=before, copy_of=copy_of,
-                                  said=([f"A copy of {'the project\'s own' if copy_of in reading.facts else 'Base ACE\'s'} {reading.label(copy_of)} for the project, under "
+                                  said=([f"A copy of {whose} {reading.label(copy_of)} for the project, under "
                                          f"WCID {w.class_id}: every row of it, its class name {w.class_name}."]
                                         if copy_of else []) + said.get(w.class_id, said.get(wcid, []))))
     for row in rows_of(new_g):
@@ -1186,7 +1415,7 @@ def kept_script_name(wcid, name, folder):
 
 def _script_difference(a, b):
     """The first set of `a` (in ACE's order) that script `b` does not give back as ACE
-    would run it, [index, why] - `tools/check_script.py`'s `compare` - or None."""
+    would run it, [index, why] - `tools/check script.py`'s `compare` - or None."""
     if len(a) != len(b):
         return None, f"{len(a)} sets went in, {len(b)} came back"
     a, b = ace_order(a), ace_order(b)

@@ -3007,8 +3007,6 @@ TEMPLATES += [
 # started the same way, by its start signal; it has no stop signal, so stopping it is refused.
 
 AOE_START, AOE_STOP = "Start it", "Stop it"
-AOE_HOW = ("This adds a small building block nobody sees. When it hears the signal below, it sends the pattern's own start "
-           "or stop signal. The pattern's building block must stand on the same landblock, within 70 m of it.")
 AOE_DETAIL = ("It is made by the box you add it to, or, added to a creature or a building block, by the generator "
               "above that box. It hears the signal only from things on its own landblock within 70 m of it, and the "
               "pattern hears it only on the same landblock within the pattern's own reach (70 m as the AoE Hot Spots "

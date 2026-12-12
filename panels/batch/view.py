@@ -24,7 +24,7 @@ row the panel put there; a rule he has typed, added or removed is never replaced
 any weenie is chosen the row is an example of the shape ("Copy 1", "Copy {n}").
 
 **What writes a file.** Only File ▸ "Write the files" (Ctrl+S; a row of the window's
-File menu, `file_rows`), after the checks: a WCID problem is a
+File menu, the heading's `write_row`), after the checks: a WCID problem is a
 warning he may accept; a file that is there already is never overwritten without its own
 yes, and declining writes nothing at all. Previewing writes nothing. Files are named
 `<WCID> <Name>.sql` (`identity.filename_for`, as "Save as" names them) in the folder he
@@ -38,13 +38,26 @@ anything is written, and the first WCID is the project's next free number of tha
 kind's band. A folder he chooses himself wins until the Project menu changes; with no
 current project the folder is his, remembered, as before.
 
-Every question asked of him goes through one method of the panel (`ask_source`,
-`ask_folder`, `confirm`, `tell`), so a test can replace them.
+Every question asked of him goes through one method of the panel (`ask_folder`,
+`confirm`, `tell`), so a test can replace them.
+
+**On a weenie's tab** (step 12 of the window's rebuild, piece 1; `ontab.py`): the only way this class is
+made, with `on_tab` (the tab's id), as the Icon Editor's is. The weenie copied is the tab's (`host`'s file,
+read when the heading is shown), so there is no step for choosing it, and the four steps are numbered 1 to 4.
+"What will be written" is not laid out: its rows go to the bottom dock's Files to write (`file_cells`) and
+its notes to Problems (`note_lines`), from the same plan. Nothing is offered to File or held under the
+panel's own hold: the heading's File row is the weenie tab's, under a small heading, and its numbers are
+held under the tab's id. Its copies not written are the window's unsaved work (registered the same way; the
+frame adds them to the tab's), and `edits_note` is the heading's line saying the weenie has edits not
+saved. Its folder's read is asked of the thread only while the heading is shown (`shown`); one wanted while
+it is hidden is asked when it is shown again. Step 14's pruning took out what only the whole panel used (its
+"Use the weenie open in the Weenie panel", File's "Open a weenie file…", the in-panel table and notes, the
+hand-off of "Open the first", `build`); the panel is out of the panel list (`meta.py`, `listed=False`).
 """
 import dataclasses
 import os
 
-from PySide6.QtCore import QFile, QMetaObject, QObject, Qt, QThread, QTimer, Signal, Slot
+from PySide6.QtCore import QMetaObject, QObject, Qt, QThread, QTimer, Signal, Slot
 from PySide6.QtCore import Q_ARG
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFileDialog, QFormLayout,
                                QHeaderView, QLabel, QLineEdit, QMessageBox, QPlainTextEdit,
@@ -52,14 +65,14 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFile
                                QVBoxLayout, QWidget)
 
 from core import places as places_mod
+from core import gcwindow
 from core import projectfolders
 from core.projects import NO_PROJECT
 from core import projects as pj
 from core import emotefiles, safewrite, settings
 from core.enums._generated import ENUMS
-from core.fileact import FileRow, offer
+from core.fileact import FileRow
 from core import rightclick
-from core.filemenu import hint as file_hint
 from core.roomy import Flow, loose, narrow, scrolling
 from core.weenie import batch
 from core.weenie.sqlread import parse_file
@@ -71,7 +84,11 @@ MOST_COPIES = 500
 
 
 WRITE = "Write the files"          # File's row
-OPEN_SOURCE = "Open a weenie file\u2026"   # File's Open row, once "Choose a weenie file…"
+OPEN_FIRST_TAB = "Open the first copy"     # it opens as a weenie tab (step 12)
+FILE_COLUMNS = ("WCID", "Name", "Class name", "File name", "Problems")
+# "What will be written"'s notes as the dock's Problems list them on a tab (step 12): the level of each
+NOTE, WARNING = "note", "warning"
+NO_PROBLEMS = "No problems found."
 
 HOLD_KEY = "batch"                  # `Projects.hold`: the numbers of copies not written
 
@@ -95,10 +112,13 @@ def _names(owner):
 
 
 class BatchPanel(QWidget):
-    def __init__(self, services):
+    def __init__(self, services, on_tab=None, shown=None, opener=None):
         super().__init__()
         self.services = services
-        self.handoff = services["handoff"]
+        self.on_tab = on_tab          # a weenie tab's id: the heading on that tab (`ontab.py`), else the whole panel
+        self.shown = shown            # () -> whether the heading is shown: its folder is read only then
+        self.opener = opener          # (path): "Open the first copy" opens a weenie tab (the tab's lending)
+        self._scan_wanted = False     # a folder read wanted while the heading was hidden
         self.projects = services.get("projects")
         self.lookups = services.get("lookups")
         self.source = None            # the parsed weenie
@@ -113,8 +133,6 @@ class BatchPanel(QWidget):
         self._written_key = None      # `_key()` when the copies shown were last written or let go (core/unsaved.py)
         self._first_touched = False
         # asking him: a test answers in his place
-        self.ask_source = lambda: QFileDialog.getOpenFileName(
-            self, "Choose a weenie", self.source_path or self.folder, "Weenie SQL (*.sql)")[0]
         self.ask_folder = lambda: QFileDialog.getExistingDirectory(
             self, "Write the copies into", self.folder)
         self.confirm = lambda title, text: QMessageBox.question(
@@ -122,6 +140,7 @@ class BatchPanel(QWidget):
             QMessageBox.No) == QMessageBox.Yes
         self.tell = lambda text: QMessageBox.information(self, "Batch maker", text)
 
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self.thread = QThread(self)
         self.reader = _Folder()
         self.reader.moveToThread(self.thread)
@@ -139,30 +158,58 @@ class BatchPanel(QWidget):
         self.timer.setSingleShot(True)
         self.timer.setInterval(REFRESH_MS)
         self.timer.timeout.connect(self.refresh)
-        if services.get("unsaved") is not None:       # copies made and not written (core/unsaved.py)
+        self.hold_key = HOLD_KEY if on_tab is None else f"{HOLD_KEY}:{on_tab}"
+        if services.get("unsaved") is not None:           # copies made and not written (core/unsaved.py), on a tab too
             services["unsaved"].register("Batch maker", self.unsaved_work, self.save_unsaved,
                                          self.discard_unsaved)
-        offer(services, "batch", self.file_rows, self.unsaved_work)
         if getattr(self.projects, "hold", None) is not None:
-            self.projects.hold(HOLD_KEY, self.held_wcids)     # the copies' numbers not written, for every panel
+            self.projects.hold(self.hold_key, self.held_wcids)     # the copies' numbers not written, for every panel
 
         inner = QWidget()
         lay = QVBoxLayout(inner)
-        # ---- source
-        lay.addWidget(self._heading("1. The weenie to copy"))
-        row = Flow()
-        # the file to copy is opened from File
-        self.open_row = FileRow(OPEN_SOURCE, self, self.choose_source, tip="Choose the weenie .sql file to copy")
-        use = QPushButton("Use the weenie open in the Weenie panel")
-        use.clicked.connect(self.use_open)
-        row.addWidget(use)
-        lay.addLayout(row)
-        self.source_label = QLabel(f"No weenie chosen: {file_hint(OPEN_SOURCE)} (Ctrl+O), or the weenie open "
-                                   "in the Weenie panel")
+        step = iter(range(1, 9))
+        # ---- source: the weenie copied is the tab's (`ontab.py` fills this label, which is not laid out)
+        self.source_label = QLabel("No weenie chosen")
         self.source_label.setWordWrap(True)
-        lay.addWidget(self.source_label)
+        self.edits_note = QLabel("")        # on a tab: the weenie has edits not saved, so not in the copies
+        self.edits_note.setWordWrap(True)
+        self.edits_note.hide()
+        lay.addWidget(self.edits_note)
+        self._build_numbers(lay, step)
+        self._build_rules(lay, step)
+        self._build_also_set(lay, step)
+        self._build_folder_row(lay, step)
+        self._build_preview_and_write(lay)
+        lay.addStretch(1)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scrolling(inner))
+
+        for w in (self.count, self.step, self.start_n):
+            w.valueChanged.connect(self.changed)
+        self.first.textEdited.connect(self._first_typed)
+        self.first.textChanged.connect(self.changed)
+        self.name.textChanged.connect(self.changed)
+        self.gender.currentIndexChanged.connect(self.changed)
+        self.heritage.currentIndexChanged.connect(self.changed)
+
+        folder = settings.load_value(K + "folder") or ""
+        if folder and os.path.isdir(folder):
+            self.set_folder(folder, remember=False)
+        if self.projects is not None:
+            self.projects.listen(self._project_changed)
+        self._follow_project(True)
+        # the dat: the Folders menu's (core/places.py), heard when it changes
+        self.places = services.get("places") or places_mod.Places()
+        self.places.listen(self._place_changed)
+        self.set_dat(self.places.get(places_mod.DAT))
+        self.refresh()
+
+    def _build_numbers(self, lay, step):
+        """Step 1, how many and which numbers."""
         # ---- numbers
-        lay.addWidget(self._heading("2. How many, and which numbers"))
+        lay.addWidget(self._heading(f"{next(step)}. How many, and which numbers"))
         form = QFormLayout()
         form.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self.count = QSpinBox()
@@ -183,8 +230,11 @@ class BatchPanel(QWidget):
         self.first_note = QLabel("")
         self.first_note.setWordWrap(True)
         lay.addWidget(self.first_note)
+
+    def _build_rules(self, lay, step):
+        """Step 2, the text to change in each copy: the rules and their buttons."""
         # ---- text rules
-        lay.addWidget(self._heading("3. Text to change in each copy"))
+        lay.addWidget(self._heading(f"{next(step)}. Text to change in each copy"))
         hint = QLabel("Each rule replaces its text in every string value of the weenie: names, "
                       "descriptions, emote messages, quest names and the rest. Numbers are "
                       "never changed. Rules run from the top, and capitals matter. In the "
@@ -218,8 +268,11 @@ class BatchPanel(QWidget):
         lay.addLayout(rr)
         self._auto_rule = None             # the rule the panel put there, while it is still the only one
         self._default_rule()
+
+    def _build_also_set(self, lay, step):
+        """Step 3, what is also set on every copy: Name, Gender, Heritage group."""
         # ---- name, body
-        lay.addWidget(self._heading("4. Also set on every copy (all optional)"))
+        lay.addWidget(self._heading(f"{next(step)}. Also set on every copy (all optional)"))
         form2 = QFormLayout()
         form2.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self.name = QLineEdit()
@@ -234,8 +287,11 @@ class BatchPanel(QWidget):
         self.body_label = QLabel("")
         self.body_label.setWordWrap(True)
         lay.addWidget(self.body_label)
+
+    def _build_folder_row(self, lay, step):
+        """Step 4, where to write them."""
         # ---- folder
-        lay.addWidget(self._heading("5. Where to write them"))
+        lay.addWidget(self._heading(f"{next(step)}. Where to write them"))
         fr = Flow()
         fb = QPushButton("Choose the folder…")
         fb.clicked.connect(lambda _=False: self.choose_folder())
@@ -244,29 +300,27 @@ class BatchPanel(QWidget):
         self.folder_label = QLabel("No folder chosen")
         self.folder_label.setWordWrap(True)
         lay.addWidget(self.folder_label)
-        # ---- preview
-        lay.addWidget(self._heading("What will be written"))
+
+    def _build_preview_and_write(self, lay):
+        """The preview's table and notes, File's Write row, Open the first copy and the status line."""
+        # ---- preview: on a tab, the bottom dock's Files to write and Problems (`file_cells`, `note_lines`)
         self.shared_label = QLabel("")
         self.shared_label.setWordWrap(True)
         loose(self.shared_label)
-        lay.addWidget(self.shared_label)
         self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["WCID", "Name", "Class name", "File name",
-                                              "Problems"])
+        self.table.setHorizontalHeaderLabels(list(FILE_COLUMNS))
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setMinimumHeight(220)
         self.table.horizontalHeader().setStretchLastSection(True)
-        lay.addWidget(self.table)
         self.notes = QPlainTextEdit()
         self.notes.setReadOnly(True)
         self.notes.setFixedHeight(80)
-        lay.addWidget(self.notes)
         # ---- write
         go = Flow()
         # a row of File, its main one
         self.write_button = FileRow(WRITE, self, lambda: self.write(),
                                     tip="Write every copy in the table into the folder chosen, after the checks")
-        self.open_button = QPushButton("Open the first in the Weenie panel")
+        self.open_button = QPushButton(OPEN_FIRST_TAB)
         self.open_button.clicked.connect(lambda _=False: self.open_first())
         self.open_button.setEnabled(False)
         go.addWidget(self.open_button)
@@ -275,31 +329,6 @@ class BatchPanel(QWidget):
         self.status.setWordWrap(True)
         loose(self.status)
         lay.addWidget(self.status)
-        lay.addStretch(1)
-
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(scrolling(inner))
-
-        for w in (self.count, self.step, self.start_n):
-            w.valueChanged.connect(self.changed)
-        self.first.textEdited.connect(self._first_typed)
-        self.first.textChanged.connect(self.changed)
-        self.name.textChanged.connect(self.changed)
-        self.gender.currentIndexChanged.connect(self.changed)
-        self.heritage.currentIndexChanged.connect(self.changed)
-
-        folder = settings.load_value(K + "folder") or ""
-        if folder and os.path.isdir(folder):
-            self.set_folder(folder, remember=False)
-        if self.projects is not None:
-            self.projects.listen(self._project_changed)
-        self._follow_project(True)
-        # the dat: the Folders menu's (core/places.py), heard when it changes
-        self.places = services.get("places") or places_mod.Places()
-        self.places.listen(self._place_changed)
-        self.set_dat(self.places.get(places_mod.DAT))
-        self.refresh()
 
     # ---- small helpers ---------------------------------------------------------
     def _heading(self, text):
@@ -336,19 +365,6 @@ class BatchPanel(QWidget):
         self.first_note.setText("")
 
     # ---- the source ------------------------------------------------------------
-    def choose_source(self):
-        path = self.ask_source()
-        if path:
-            self.load_source(path)
-
-    def use_open(self):
-        path = self.handoff.fetch_weenie_file()
-        if not path:
-            self.tell("There is no weenie file to take from the Weenie panel: open a weenie "
-                      "there that was read from a file.")
-            return False
-        return self.load_source(path)
-
     def load_source(self, path):
         try:
             w = parse_file(path)
@@ -490,6 +506,10 @@ class BatchPanel(QWidget):
     def scan_folder(self):
         if self._stopped:
             return
+        if self.shown is not None and not self.shown():
+            self._scan_wanted = True           # on a tab: asked of the thread once the heading is shown
+            return
+        self._scan_wanted = False
         self.reader.cancel = False
         told = getattr(self.projects, "told", None)
         self._since = told(self.folder) if told is not None else None
@@ -526,7 +546,7 @@ class BatchPanel(QWidget):
         owner = self.owner()
         if owner is None or not owner.ranges or self._first_touched:
             return
-        nxt = self.projects.next_free(owner.name, kind=self.kind(), by=HOLD_KEY)
+        nxt = self.projects.next_free(owner.name, kind=self.kind(), by=self.hold_key)
         if nxt is None:
             self.first_note.setText(f"Project \"{owner.name}\" has no free number left in its "
                                     "ranges.")
@@ -578,35 +598,57 @@ class BatchPanel(QWidget):
             self.table.setRowCount(0)
             self.shared_label.setText("")
             self.notes.setPlainText("Choose a weenie to copy.")
+            self._told()
             return
-        spec = self.spec()
-        self.plan = batch.plan(self.source, spec, self.folder, self.lookup())
+        self.plan = batch.plan(self.source, self.spec(), self.folder, self.lookup())
         t = self.table
-        t.setRowCount(len(self.plan.rows))
-        for i, r in enumerate(self.plan.rows):
-            for c, text in enumerate((str(r.wcid), r.name, r.class_name, r.filename, r.says())):
+        cells = self.file_cells()
+        t.setRowCount(len(cells))
+        for i, row in enumerate(cells):
+            for c, text in enumerate(row):
                 item = QTableWidgetItem(text)
                 item.setToolTip(text)
                 t.setItem(i, c, item)
         for c in range(4):
             t.resizeColumnToContents(c)       # the columns take their text; the last takes the rest
+        self.shared_label.setText("\n".join(f"Every copy: {w.text}." for w in self.plan.shared))
+        self.notes.setPlainText("\n".join(text for _level, text in self.note_lines()))
+        self._told()
+
+    def _told(self):
+        """A tab's heading: the dock and File follow the plan (`ontab.py` sets it)."""
+        fn = getattr(self, "plan_changed", None)
+        if fn is not None:
+            fn()
+
+    def file_cells(self):
+        """"What will be written", a row of cells a copy: WCID, Name, Class name, File name, Problems."""
+        if self.plan is None:
+            return []
+        return [(str(r.wcid), r.name, r.class_name, r.filename, r.says()) for r in self.plan.rows]
+
+    def note_lines(self):
+        """The notes under the table, in order, each with its level (NOTE, WARNING): [(level, text)].
+        "No problems found." is a NOTE line of its own."""
+        if self.plan is None:
+            return [(NOTE, "Choose a weenie to copy.")]
+        spec = self.spec()
         said = [f"Every copy: {w.text}." for w in self.plan.shared]
-        self.shared_label.setText("\n".join(said))
-        lines = list(self.plan.notes) + said
+        lines = [(NOTE, n) for n in self.plan.notes] + [(WARNING, s) for s in said]
         own = sum(1 for r in self.plan.rows if r.warnings)
         if own:
-            lines.append(f"{own} of {len(self.plan.rows)} copies have problems: see the last "
-                         "column.")
+            lines.append((WARNING, f"{own} of {len(self.plan.rows)} copies have problems: see the last "
+                          "column."))
         for i in self.plan.empty_rules:
-            lines.append(f"Rule {i + 1} has nothing to find and does nothing.")
+            lines.append((WARNING, f"Rule {i + 1} has nothing to find and does nothing."))
         for i in self.plan.unused_rules:
-            lines.append(f"Rule {i + 1} (\"{spec.rules[i].find}\") matches nothing in any "
-                         "copy - check it for a typo.")
+            lines.append((WARNING, f"Rule {i + 1} (\"{spec.rules[i].find}\") matches nothing in any "
+                          "copy - check it for a typo."))
         if not self.folder:
-            lines.append("No folder chosen yet.")
+            lines.append((WARNING, "No folder chosen yet."))
         if not own and not said:
-            lines.append("No problems found.")
-        self.notes.setPlainText("\n".join(lines))
+            lines.append((NOTE, NO_PROBLEMS))
+        return lines
 
     # ---- writing ---------------------------------------------------------------
     def write(self):
@@ -661,10 +703,10 @@ class BatchPanel(QWidget):
         done, es_done = [], []
         try:
             for r in plan.rows:
-                w = batch.make_copy(self.source, r.k, spec)
+                w = batch.make_copy(self.source, r.k, spec, wcid=r.wcid)
                 text = writer.write(w)
                 # each copy with its own EmoteScript copy, or neither (core/emotefiles.py)
-                nl, to_bin = getattr(w, "newline", "\n") or "\n", lambda q: QFile.moveToTrash(q)
+                nl, to_bin = getattr(w, "newline", "\n") or "\n", safewrite.trash
                 p = emotefiles.write_pair(r.path, text, nl, w.emotes, bin=to_bin)
                 done.append(r.path)
                 if p.action != "nothing" or p.error:
@@ -693,11 +735,6 @@ class BatchPanel(QWidget):
         if self.source is None:
             return None
         return (self.source_path, self.folder, repr(dataclasses.replace(self.spec(), bodies={})))
-
-    def file_rows(self):
-        """File's rows for this panel (core/filemenu.py): Open a weenie file… (Ctrl+O);
-        Write the files (Ctrl+S)."""
-        return [(self.open_row, "open"), (self.write_button, "save")]
 
     def held_wcids(self):
         """The WCIDs of the copies in the table while they are not written: no other panel
@@ -733,10 +770,8 @@ class BatchPanel(QWidget):
     def open_first(self):
         if not self.written:
             return ""
-        said = self.handoff.send_open_file(self.written[0])
-        self.status.setText(str(said))
+        tid = self.opener(self.written[0]) if self.opener is not None else None   # a weenie tab of the window (step 12)
+        said = (f"Opened {os.path.basename(self.written[0])} as a tab" if tid is not None
+                else f"{os.path.basename(self.written[0])} could not be opened as a tab")
+        self.status.setText(said)
         return said
-
-
-def build(services):
-    return BatchPanel(services)

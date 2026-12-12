@@ -19,6 +19,14 @@ stay in the space drawn (a zoom scales its point; a drag moves by unit vectors).
 `point_at` off the model is some point on the ray under the cursor; which one
 does not matter to a zoom, which keeps that whole ray still.
 
+**A view put into another window** (a tab popped out with its ▢, `shell/popout.py`): Qt makes the
+view's context again there and calls `initializeGL` once more. What the old context held - the
+scene's buffers and textures, the particle models - goes with it (`_context_going`, run as the old
+context is let go, while it is still current), and the new context is given the scene shown and the
+particle models again. Before this, the first frame in the new window bound the old context's
+textures and the process died (step 10 of the window's rebuild, piece 3: the Appearance editor's tab
+popped out).
+
 `GLView.set_motion` moves parts without building anything again: a part's
 mesh stays as uploaded and is drawn through a matrix of its own (the Appearance
 editor playing a Setup's animation, core.dat.meshes.motion). Picking reads the
@@ -56,6 +64,7 @@ the cursor.
 """
 import math
 import struct
+import weakref
 
 from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import (QImage, QMatrix4x4, QOffscreenSurface, QOpenGLContext,
@@ -71,7 +80,6 @@ GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT = 0x4000, 0x0100
 GL_DEPTH_TEST, GL_TRIANGLES, GL_FLOAT = 0x0B71, 0x0004, 0x1406
 GL_BLEND, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA = 0x0BE2, 0x0302, 0x0303
 GL_ZERO, GL_ONE = 0, 1
-GL_DYNAMIC_DRAW = 0x88E8
 GL_TEXTURE_2D, GL_ARRAY_BUFFER = 0x0DE1, 0x8892
 
 VERTEX = """#version 120
@@ -215,6 +223,14 @@ class Drawer:
     def draw(self, f, mvp, selected=None, highlight=False, background=(0.16, 0.17, 0.19, 1.0),
              motion=None):
         """`motion`: {part index: QMatrix4x4} moving those parts, or None."""
+        # the state this draws with, set every frame: Qt hands a QOpenGLWidget's frame over
+        # with blending already on (seen in the linked VM, Dec 1), and whatever blend or
+        # depth mask was used last - here, by the particle pass, or by Qt - would otherwise
+        # carry into the next model (a tester's note 2: models drawn see-through after a
+        # see-through texture, then another model). The depth mask also decides whether
+        # the clear below empties the depth buffer.
+        f.glDisable(GL_BLEND)
+        f.glDepthMask(True)
         f.glClearColor(*background)
         f.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
         if self.program is None or not self.buffers:
@@ -262,7 +278,11 @@ class Drawer:
             if isinstance(look, QOpenGLTexture):
                 look.release()
         if blending:
+            # put back both: blending left on carried into the next frame and every model
+            # after, until a particle pass turned it off (a tester's note 2, models drawn
+            # see-through after a helm, on and off)
             f.glDepthMask(True)
+            f.glDisable(GL_BLEND)
         p.release()
 
 
@@ -553,9 +573,21 @@ class GLView(QOpenGLWidget):
         self.moved = False
         self.gl_ok = False
         self.gl_said = ""
+        self.released = False        # `release_gl` called: nothing is uploaded after it
 
     # ---- GL ------------------------------------------------------------------
     def initializeGL(self):
+        kept = getattr(self, "_kept", None)
+        if kept is not None and kept.get("gone"):      # a context made again: the view in another window
+            self.pending_kit = {**kept.get("kit", {}), **self.pending_kit}
+            if self.pending is None and self.scene is not None:
+                self.pending = self.scene
+        self._kept = kept = {}
+        ctx = self.context()
+        # weakly: the connection, let go inside Qt's own destructors, must not be what ends them
+        ctx.aboutToBeDestroyed.connect(
+            lambda c=ctx, d=weakref.ref(self.drawer), s=weakref.ref(self.sparks), k=kept: _context_going(c, d(), s(), k),
+            Qt.DirectConnection)
         ok, log = self.drawer.build(self)
         ok = self.sparks.build(self) and ok
         fmt = self.context().format()
@@ -578,6 +610,8 @@ class GLView(QOpenGLWidget):
             self.distance = scene.radius * self.reach
             self.pan = QVector3D(0, 0, 0)
         self.scene = scene
+        if self.released:
+            return
         if self.context() is None or not self.isValid():
             self.pending = scene
             return
@@ -638,6 +672,8 @@ class GLView(QOpenGLWidget):
     def set_particle_models(self, kit, replace=False):
         """Upload particle models (core.dat.particles.kit): added to those held, or
         in place of them all when `replace`."""
+        if self.released:
+            return
         if self.context() is None or not self.isValid():
             self.pending_kit = dict(kit) if replace else {**self.pending_kit, **kit}
             return
@@ -777,12 +813,48 @@ class GLView(QOpenGLWidget):
         self.update()
 
     def release_gl(self):
+        """Free the GL objects, for good: the view's panel is closing. A scene or particle models a
+        worker sends after this are not uploaded (one answering a tab just closed was, into a context
+        about to go), and a context made again is given nothing back."""
+        self.released = True
+        self._kept = None
+        self.pending, self.pending_kit = None, {}
         if self.context() is None:
             return
         self.makeCurrent()
         self.drawer.clear()
         self.sparks.clear()
         self.doneCurrent()
+
+
+def _context_going(ctx, drawer, sparks, kept):
+    """A view's context let go (its widget put into another window, or gone): what it held freed with
+    that context current (on a surface of its own when Qt has not left it current), the particle
+    models kept for the next one. Touches no widget: at the widget's own end this runs inside its
+    destructor."""
+    if drawer is None or sparks is None:
+        return
+    kept["kit"] = {mid: m for mid, (m, _look, _batches) in sparks.models.items()}
+    kept["gone"] = True
+    if not (drawer.buffers or drawer.textures or sparks.models or sparks.buffer is not None):
+        return
+    surface = None
+    try:
+        if QOpenGLContext.currentContext() is not ctx:
+            surface = QOffscreenSurface()
+            surface.setFormat(ctx.format())
+            surface.create()
+            current = ctx.makeCurrent(surface)
+        else:
+            current = True
+    except RuntimeError:          # the context's wrapper already gone (the widget's own end)
+        current = False
+    if not current:               # nothing can free them now: left as they were, as before
+        return
+    drawer.clear()
+    sparks.clear()
+    if surface is not None:
+        ctx.doneCurrent()
 
 
 def screen_point(view, point):

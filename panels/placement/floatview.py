@@ -32,6 +32,19 @@ A map may have more than one (`MapView.overlays`): the Landblock page's legend i
 second, titled "Legend", whose corners are tried lower right first (`LOW_CORNERS`).
 Each takes a corner no earlier panel stands in.
 
+**No two cover each other** (the coordinator's, Dec 3, after the bottom dock opened over a short
+map cut "Flag closer than" to "Flag c" under the Legend; the way): a corner is
+clear only where the panel's rect also misses every earlier panel's (`earlier_rects`, the ones in
+corners and the ones he dragged). Where no corner is clear open, a later panel
+first takes one that misses the earlier panels though it covers the thing picked (as any panel
+but the Legend did before), else shows its header alone for the moment (`aside`, as below) in a
+corner where that fits. One made with `steps_aside` (the Legend) that finds no corner even for its
+header shows its header alone beside one, along the corner's edge as near it as misses the other
+panels (`spot`, asked whether the Legend should fold rather than stay open over View:
+"yes"), and where not even that fits, its header alone in its corner all the same. Any
+other panel, where even its header fits nowhere (a map smaller than the headers), stands in its
+corner as before. The first panel (View) never gives way: the later ones do.
+
 **One made with `steps_aside` folds for the moment where no corner is clear** (the
 Legend, mine): a panel as wide as its words need - on Windows, in a small window,
 more than half the map - can find no corner clear of a thing picked under it, and
@@ -61,6 +74,7 @@ class FloatPanel(QFrame):
         self.corner = self.corners[0]
         self.steps_aside = steps_aside
         self.aside = False                 # folded for the moment: no corner is clear of the thing picked
+        self.spot = None                   # (x, y) of its header alone, beside a corner none was clear in
         self._queued = False
         self.setFrameShape(QFrame.StyledPanel)
         self.setAutoFillBackground(True)
@@ -92,6 +106,7 @@ class FloatPanel(QFrame):
         self.scroll.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         v.addWidget(self.head)
         v.addWidget(self.scroll, 1)
+        self.head_row = None               # the header with a control beside it (`beside_head`), once
         self.head.setChecked(not settings.load_value(key, False, bool))
         self.head.toggled.connect(self._toggled)
         self._show_open()
@@ -102,6 +117,23 @@ class FloatPanel(QFrame):
     # -- what it holds --
     def add(self, widget):
         self.rows.addWidget(widget)
+        self.place()
+        return widget
+
+    def beside_head(self, widget):
+        """A control at the header's right (the landblock tab's View box: Fit),
+        shown folded or open; the header still folds and drags."""
+        if self.head_row is None:
+            from PySide6.QtWidgets import QHBoxLayout
+            self.head_row = QWidget()
+            h = QHBoxLayout(self.head_row)
+            h.setContentsMargins(0, 0, 0, 0)
+            h.setSpacing(4)
+            lay = self.layout()
+            lay.removeWidget(self.head)
+            h.addWidget(self.head, 1)
+            lay.insertWidget(0, self.head_row)
+        self.head_row.layout().addWidget(widget)
         self.place()
         return widget
 
@@ -127,7 +159,7 @@ class FloatPanel(QFrame):
         or as `opened` says."""
         if opened is None:
             opened = self.is_open() and not self.aside
-        head = self.head.sizeHint()
+        head = (self.head_row or self.head).sizeHint()
         m = self.layout().contentsMargins()
         w, h = head.width(), head.height()
         if opened:
@@ -187,6 +219,8 @@ class FloatPanel(QFrame):
     def wanted_rect(self):
         """Where it should stand now: where he put it, else its corner."""
         size = self.wanted_size()
+        if self.at is None and self.spot is not None:
+            return QRect(self.spot[0], self.spot[1], int(size[0]), int(size[1]))
         if self.at is None:
             return self.rect_at(self.corner, size)
         rw, rh = self._room(size)
@@ -211,32 +245,77 @@ class FloatPanel(QFrame):
             out.append(mp.knob(i))
         return out
 
-    def _clear_corner(self, size):
-        """The first of its corners no earlier panel takes whose rect at `size` leaves the
-        thing picked and its knob in view; None where there is none."""
-        points = self.keep_clear()
-        mine = self.map.overlays.index(self) if self in self.map.overlays else 0
-        taken = {o.corner for o in self.map.overlays[:mine] if o.at is None}
+    def earlier_rects(self):
+        """Where the panels before it on the map stand (or will, once placed): a corner of its own
+        must miss them all. (None is ever hidden: each folds to its header instead.)"""
+        overlays = self.map.overlays
+        mine = overlays.index(self) if self in overlays else 0
+        return [o.wanted_rect() for o in overlays[:mine]]
+
+    def _clear_corner(self, size, points=True):
+        """The first of its corners whose rect at `size` misses every earlier panel (so none
+        takes a corner another stands in) and (with `points`) leaves the thing picked and its knob in view; None
+        where there is none."""
+        points = self.keep_clear() if points else []
+        others = self.earlier_rects()           # a corner an earlier panel stands in is among them
         for corner in self.corners:
-            if corner in taken:
+            at = self.rect_at(corner, size)
+            if any(at.intersects(o) for o in others):
                 continue
-            r = self.rect_at(corner, size).adjusted(-CLEAR, -CLEAR, CLEAR, CLEAR)
+            r = at.adjusted(-CLEAR, -CLEAR, CLEAR, CLEAR)
             if not any(r.contains(QPointF(p).toPoint()) for p in points):
                 return corner
         return None
 
-    def wanted(self):
-        """(corner, aside): a corner clear at its open size; else, for one that steps aside,
-        a corner clear folded, for the moment; else where it is (a tiny map), as it is."""
+    def _clear_spot(self, size):
+        """(corner, (x, y)): along the edge of the first of its corners where it can be, the place
+        nearest that corner that misses every earlier panel, beside one of them; None where there
+        is none."""
+        others = self.earlier_rects()
+        w, h = int(size[0]), int(size[1])
+        lo, hi = MARGIN, self.map.width() - w - MARGIN
+        for corner in self.corners:
+            home = self.rect_at(corner, size)
+            xs = sorted({x for o in others for x in (o.left() - MARGIN - w, o.right() + 1 + MARGIN)
+                         if lo <= x <= hi}, key=lambda x: abs(x - home.x()))
+            for x in xs:
+                if not any(QRect(x, home.y(), w, h).intersects(o) for o in others):
+                    return corner, (x, home.y())
+        return None
+
+    def wanted_place(self):
+        """(corner, aside, spot): a corner clear at its open size; else, for one that steps aside,
+        a corner clear folded, for the moment; else one that misses the earlier panels though
+        it covers the thing picked; else its header alone where that misses them; else, for one
+        that steps aside (the Legend), its header alone beside a corner where that
+        misses them (`spot`), or where nothing does, its header alone in its corner all the same;
+        else where it is (a map smaller than the headers), as it is."""
         opened = self.is_open()
-        corner = self._clear_corner(self.wanted_size(opened))
+        open_size, folded_size = self.wanted_size(opened), self.wanted_size(False)
+        corner = self._clear_corner(open_size)
         if corner is not None:
-            return corner, False
+            return corner, False, None
         if self.steps_aside and opened:
-            corner = self._clear_corner(self.wanted_size(False))
+            corner = self._clear_corner(folded_size)
             if corner is not None:
-                return corner, True
-        return self.corner, False
+                return corner, True, None
+        corner = self._clear_corner(open_size, points=False)
+        if corner is not None:
+            return corner, False, None
+        if opened:
+            corner = self._clear_corner(folded_size, points=False)
+            if corner is not None:
+                return corner, True, None
+        if self.steps_aside and opened:
+            got = self._clear_spot(folded_size)
+            if got is not None:
+                return got[0], True, got[1]
+            return self.corner, True, None
+        return self.corner, False, None
+
+    def wanted(self):
+        """(corner, aside): see `wanted_place`."""
+        return self.wanted_place()[:2]
 
     def wanted_corner(self):
         return self.wanted()[0]
@@ -248,13 +327,13 @@ class FloatPanel(QFrame):
         """Size it and put it in the corner wanted now."""
         self._queued = False
         if self.at is None:
-            self.corner, aside = self.wanted()
+            self.corner, aside, self.spot = self.wanted_place()
             if aside != self.aside:
                 self.aside = aside
                 self.head.setText(f"{self.title} {'▾' if self.is_open() and not aside else '▸'}")
                 self.scroll.setVisible(self.is_open() and not aside)
         elif self.aside:
-            self.aside = False
+            self.aside, self.spot = False, None
             self._show_open()
             return
         self.setGeometry(self.wanted_rect())
@@ -265,7 +344,7 @@ class FloatPanel(QFrame):
         queued, never inside the paint."""
         if self._queued:
             return
-        moved = self.at is None and self.wanted() != (self.corner, self.aside)
+        moved = self.at is None and self.wanted_place() != (self.corner, self.aside, self.spot)
         if moved or self.geometry() != self.wanted_rect():
             self._queued = True
             QTimer.singleShot(0, self.place)

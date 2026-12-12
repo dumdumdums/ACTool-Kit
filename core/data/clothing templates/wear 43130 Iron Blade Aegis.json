@@ -1,9 +1,0 @@
-{
-  "ACToolkit": {
-    "Name": "Wear / Shield: Iron Blade Aegis (43130)",
-    "Kind": "item",
-    "Setup": "0x02001A06",
-    "Icon": "0x06006E03",
-    "Weenie": 43130
-  }
-}

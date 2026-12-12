@@ -133,14 +133,21 @@ class TexturePane(QWidget):
         self.no_colour.setEnabled(rgb is not None)
         self.search_changed.emit()
 
-    def show_current(self, tid):
-        """Mark the texture the part shows now (Qt scrolls to it). Choosing
-        the one already shown changes nothing, so the panel ignores it."""
+    def show_current(self, tid, scroll=True):
+        """Mark the texture the part shows now. With `scroll` Qt scrolls to it;
+        without, the grid stays where it was (the panel's list is unchanged, and
+        the texture just used stays in view). Choosing the one already shown
+        changes nothing, so the panel ignores it."""
         row = self.model.row_of(tid)
+        bars = (self.grid.verticalScrollBar(), self.grid.horizontalScrollBar())
+        at = [b.value() for b in bars]
         if row >= 0:
             self.grid.setCurrentIndex(self.model.index(row, 0))
         else:
             self.grid.clearSelection()
+        if not scroll:
+            for b, v in zip(bars, at):
+                b.setValue(v)
 
     def show_picked(self, row):
         """Mark the surface picked now among the part's own. Picking the one

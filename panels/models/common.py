@@ -20,6 +20,7 @@ THUMB_ROLE = Qt.UserRole + 1          # the id whose thumbnail a row shows
 # id last. A weenie row's key is its WCID with the library it came from above it.
 CREATURES, GEAR, OBJECTS = looks.CREATURES, looks.GEAR, looks.OBJECTS
 PROJECT, ANIMATED = "project", "animated"
+EFFECT_SETUPS = "fxsetups"      # Setups the shipped graphic sizes library says show an effect only
 ALL_SETUPS, ALL_WEARABLES, ALL_MODELS = "setups", "wearables", "models"
 # the effect libraries
 FX_KINDS, FX_SCRIPTS, FX_EMITTERS = "fxkinds", "fxscripts", "fxemitters"
@@ -30,12 +31,12 @@ FX_KINDS, FX_SCRIPTS, FX_EMITTERS = "fxkinds", "fxscripts", "fxemitters"
 DONOR_SHARES = (45, 25, 30)
 DONOR_VIEW_LEAST = 90
 EFFECT_LIBRARIES = (FX_KINDS, FX_SCRIPTS, FX_EMITTERS)
-BASE_LIBRARIES = (CREATURES, GEAR, OBJECTS, PROJECT, ANIMATED, FX_KINDS, FX_SCRIPTS, FX_EMITTERS,
+BASE_LIBRARIES = (CREATURES, GEAR, OBJECTS, PROJECT, ANIMATED, EFFECT_SETUPS, FX_KINDS, FX_SCRIPTS, FX_EMITTERS,
                   ALL_SETUPS, ALL_WEARABLES)
-DONOR_LIBRARIES = (CREATURES, GEAR, OBJECTS, PROJECT, ANIMATED, ALL_SETUPS, ALL_MODELS)
+DONOR_LIBRARIES = (CREATURES, GEAR, OBJECTS, PROJECT, ANIMATED, EFFECT_SETUPS, ALL_SETUPS, ALL_MODELS)
 WEENIE_LIBRARIES = (CREATURES, GEAR, OBJECTS, PROJECT)
 LIBRARY_WORDS = {CREATURES: "Creatures", GEAR: "Armor/Weapons", OBJECTS: "Objects",
-                 ANIMATED: "Animated Setups", ALL_SETUPS: "All Setups (by id)",
+                 ANIMATED: "Animated Setups", EFFECT_SETUPS: "Effect Setups", ALL_SETUPS: "All Setups (by id)",
                  ALL_WEARABLES: "All wearables (by id)", ALL_MODELS: "All models (by id)",
                  FX_KINDS: "Effects: kinds", FX_SCRIPTS: "All effect scripts (by id)",
                  FX_EMITTERS: "All emitters (by id)"}
@@ -45,13 +46,15 @@ NO_PROJECT = "Project: none chosen"
 PICK_PROJECT = ("No project is chosen. Pick one in the Project menu at the top of the window: "
                 "its weenies are then listed here.")
 PLAY_RATE = 30                        # frames a second
-KINDS_LIMIT = 460                      # the widest the first column grows to for "Effects: kinds" rows
 NOTHING_CHANGED = "Nothing was changed"
 OWN_TABLE = "The model's own"          # the effect table drop-down's first entry
 NO_TABLE = ("This model has no effect table: its weenie names no PhysicsEffectTable and its Setup no "
             "default one. Pick one under \"Effect table\" to try its effect kinds on it.")
 NO_TABLE_ALONE = ("Nothing is shown. Pick an effect table under \"Effect table\" to list its effect "
                   "kinds: they play alone at the origin.")
+NO_EFFECT_SETUPS = ("The toolkit's library of graphic sizes lists no Setup that shows an effect only (it ships empty "
+                    "until it is built from a dat).")
+NEEDS_DAT = "No dat is set: the row is listed from the toolkit's library, but drawing it needs the dat."
 NO_SCRIPTS = "This dat has no effect scripts."
 NO_EMITTERS = "This dat has no emitters."
 NO_EFFECTS = effectlib.Index(None)     # before a dat is read
@@ -80,15 +83,6 @@ def mod_file_ids(folder):
             except ValueError:
                 pass
     return out
-
-
-# how a staged template stands against the server's copy, as the Templates tab
-# says it: by content - a file there that differs is an old copy of this one
-SHOWN_STATE = {"differs from the server's": "changed since it was put on the server"}
-
-
-def shown_state(state):
-    return SHOWN_STATE.get(state, state)
 
 
 def is_effect(key):

@@ -139,6 +139,7 @@ from core import placescatter
 from core import placement as P
 from core import placephysics as PP
 from core.dat import cells as C
+from core.dat import datmath
 from core.dat import land as L
 from core.dat import models as M
 
@@ -293,16 +294,6 @@ def _to_local(origin, rot, v):
                     (v[0] - origin[0], v[1] - origin[1], v[2] - origin[2]))
 
 
-def _multiply(a, b):
-    """Quaternion.Multiply(a, b), (w, x, y, z)."""
-    aw, ax, ay, az = a
-    bw, bx, by, bz = b
-    return (aw * bw - ax * bx - ay * by - az * bz,
-            aw * bx + ax * bw + ay * bz - az * by,
-            aw * by - ax * bz + ay * bw + az * bx,
-            aw * bz + ax * by - ay * bx + az * bw)
-
-
 class Obstacle:
     """One thing standing in the world: its name, where, its collision facts and
     the cells its shadow is in. `creature`: a weenie made as a Creature, whose spheres
@@ -336,7 +327,7 @@ class Obstacle:
                 fo, fr = sh.frames[i]
                 at = 1.0 if grown else s
                 o = _to_global(self.origin, self.rotation, (fo[0] * at, fo[1] * at, fo[2] * at))
-                r = _multiply(self.rotation, fr)
+                r = datmath.multiply(self.rotation, fr)
             if self.static and not grown:            # CreateSetup alone (PartArray.cs:348-352)
                 zs = sh.scales[i][2] if sh.scales and len(sh.scales) == len(sh.parts) else 1.0
             elif sh.scales and len(sh.scales) > i:   # SetScaleInternal (:529-545)

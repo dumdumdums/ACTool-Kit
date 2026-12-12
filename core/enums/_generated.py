@@ -1,4 +1,4 @@
-"""Generated from ACE's C# source by tools/gen_enums.py. Do not edit.
+"""Generated from ACE's C# source by tools/gen enums.py. Do not edit.
 
 source : /tmp/claude-0/-home-claude/10e21ac2-dac0-500a-a7ef-9ad83ff82edf/scratchpad/acesrc/Source
 written: 2026-10-30 02:49:09Z

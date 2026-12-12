@@ -26,7 +26,6 @@ from . import texture
 from .container import Dat, DatError
 
 TEXTURE_KIND = 0x06
-PALETTE_KIND = 0x04
 
 # The header is 24 bytes; reading one block of a chain covers it.
 _HEADER_BYTES = 24

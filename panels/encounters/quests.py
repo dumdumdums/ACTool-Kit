@@ -19,8 +19,12 @@ The rules are all
   the item to bring (and under that each creature that drops it), each creature to
   kill or boss, and the reward, each joined to the NPC by a line and saying how it
   is tied in ("handed in", "counts as a kill"...: `quests.links_of`). Edit opens the
-  weenie in the Weenie panel; "Emotes" on the NPC's box opens it in the NPC Builder's
-  advanced emote editor (the hand-off, `send_emotes`), every emote shown as it is; Remove takes that link away (`quests.without`); "+ Add"
+  weenie in the Weenie panel; "Emotes" on the NPC's box opens its weenie's tab on its
+  Emotes tab's Outline (the hand-off, `send_outline`), every emote shown as it is - with
+  the quest's emotes for it not yet in its file it asks to save first, Yes saving and
+  then opening the file written, No handing the NPC as the save would write it to a weenie
+  tab as an unsaved draft (the hand-off's Outline with text), nothing written; "Save the
+  quest" then asks before writing over that tab's unsaved NPC; Remove takes that link away (`quests.without`); "+ Add"
   sits on the NPC's box (a creature, an item, a reward) and the item's (a creature
   that drops it), each picked in the same search window. A quest not in the
   builder's format is drawn from its names and links, faint, with its reasons on
@@ -56,12 +60,12 @@ import copy
 import os
 import types
 
-from PySide6.QtCore import QFile, QPoint, Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (QLabel, QPlainTextEdit, QPushButton, QSplitter, QVBoxLayout, QWidget)
 
 from core.fileact import DISCARD, RELOAD, FileRow
-from core import baseace, emotefiles, handoff as HO, projectfolders, prompts, rightclick, sqlcolour, weenielist
+from core import baseace, emotefiles, handoff as HO, projectfolders, prompts, sqlcolour, weenielist
 from core import projects as PROJ
 from core import npcaction as D
 from core import questevent as qe
@@ -69,7 +73,6 @@ from core import safewrite
 from core import scriptedit
 from core import templateproject
 from core.templatelist import TemplateList
-from core.elidedlines import LinesLabel
 from core.encounter import canvas as cv
 from core.encounter import links as lk
 from core.encounter import quests as Q
@@ -86,17 +89,28 @@ from core.encounter.questblanks import run_blanks
 from .placelink import PlaceLink
 from .questform import KINDS, QuestForm
 
-QUESTS_TAB = "Quest builder"
-EMOTES = "Emotes (opens NPC Builder)"     # the NPC's box: its emotes in the NPC Builder's advanced editor
+EMOTES = "Emotes (weenie tab, Outline)"     # the NPC's box: its weenie's tab, its emotes on Outline
 SAVE_PROMPT = "encounters.quest"          # core/prompts.py
-KIND_WORDS = {Q.TALK_FLAG: "Talk to me", Q.HAND_IN: "Bring me an item", Q.FETCH: "Bring me an item",
-              Q.KILL_TASK: "Kill creatures", Q.BOSS_FLAG: "Kill the boss", Q.OTHER: "not in the builder's format"}
+# the NPC's Emotes with its emotes only in this quest: save first, then open
+EMOTES_SAVE_ASK = ("The emotes {npc} gets from the quest {quest} are only here so far: its file does not have them "
+                   "until the quest is saved, so the weenie tab would not show them.\n\nSave the quest first, then "
+                   "open {npc}'s emotes in the weenie tab? Saving writes these {n} file(s):\n\n{files}\n\n"
+                   "No writes nothing: {npc} opens in a weenie tab as an unsaved draft, as the quest would write it, "
+                   "and that tab's Save writes {file}.")
+EMOTES_HANDED = "Nothing written: {npc} handed to a weenie tab unsaved, as the quest would write it. The weenie tab says: {said}"
+EMOTES_STALE = ("Not opened: {file} has changed on disk since the quest was worked out, so the quest's NPC would not "
+                "be what the file holds. File \u25b8 Reload from disk (F5) works from the file as it is now.")
+EMOTES_MADE = ("Not opened: {file} is there now, made since the quest was worked out. File \u25b8 Reload from disk "
+               "(F5) works from the files as they are now.")
+# "Save the quest" with the NPC's file open unsaved in a weenie tab (item 33's No, or any edit there)
+SAVE_OVER_TAB = ("{file} is also open with changes not saved, in the weenie tab \"{tab}\" (the emotes handed over "
+                 "from here, and anything changed there since).\n\nSaving the quest writes {file} as the quest "
+                 "has it; what that tab has not saved is not in it, and that tab's Save afterwards would write "
+                 "over the quest's. Save the quest anyway?")
 ROLE_WORDS = {"npc": "NPC: gives the quest", "item": "item to bring", "creature": "creature to kill",
               "boss": "boss: its death marks the killer", "dropper": "creature that drops the item",
               "reward": "reward item", "part": "part of another of its quests"}
-NOT_EDITABLE_TIP = ("Not editable here: these quests' emotes are not written in a shape the builder writes, so they "
-                    "are drawn and never changed. Pick one in the list to see why.")
-NO_QUEST = "Pick a quest on the left, or File \u25b8 New quest… (Ctrl+N)."
+NO_QUEST = "Pick a quest on the left, or make one with File \u25b8 New quest…"
 EMOTES_TAB = "Its emotes now"
 EMOTES_LINE = "What this NPC does now, as its file has it. Nothing here is changed until you save."
 # with changes not saved: what Save will make
@@ -115,7 +129,6 @@ AS_TEMPLATE = "Save as template…"
 SAVE_QUEST = "Save the quest"                    # File's row
 AS_TEMPLATE_TIP = ("Keep the quest shown as a template: its kind, replies, lines, timers and numbers, with the NPC, "
                    "creatures and items left as blanks to fill when it is used. Kept in your templates folder")
-TEMPLATES_TAB = "Templates"
 CANNOT_ADD = "\"" + ADD_WORDS + "\" cannot be used: {why} \"" + REPLACE_WORDS + "\" is the other way."
 
 
@@ -131,6 +144,7 @@ class QuestPage(QWidget):
         self.adding = False             # the quest is added beside its NPC's own emotes (`quests.plan(add=True)`)
         self.dirty = False
         self.plan = None
+        self.saved_plan = None          # the plan the last save wrote
         self.said = ""
         self.keys = {}                  # a box's key -> (role, wcid, Link or None)
         self.window = None              # the search window, while it is open
@@ -145,13 +159,29 @@ class QuestPage(QWidget):
         self.saved_words = ""           # what the last save said, kept until the read after it is shown
         self.fresh = None               # the graph "New quest…" made, while it has never been saved
         self.npc_asked = None           # {"quest", "project"}: "New NPC…" pressed, its NPC not back yet
+        self.pinned = None              # a Quest tab's project: it stays on it whatever the Project picker says
+        self.from_form = False          # the change being shown came from the form (a Quest tab's Undo groups them)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 4, 0, 0)
+        self._build_bar(outer)
+
+        self.split = QSplitter(Qt.Horizontal)
+        self.split.setChildrenCollapsible(False)
+        self._build_templates(panel)
+        self._build_boxes(panel)
+        self._build_form_pages(panel, rows_model, table)
+        self.split.setStretchFactor(0, 3)
+        self.split.setStretchFactor(1, 2)
+        outer.addWidget(self.split, 1)
+        if panel.projects is not None:
+            panel.projects.listen(self._project_changed)
+        self._show()
+
+    def _build_bar(self, outer):
+        """The row over the boxes: File's and Edit's rows, Fit, and what must stand in the world."""
         bar = QWidget()
         flow = Flow(bar)
-        self.project_label = QLabel("")
-        flow.addWidget(self.project_label)
         self.buttons = {}
         # New quest…, New NPC… and Reload from disk are rows of File, Discard changes… one of
         # Edit, while this page is shown
@@ -177,22 +207,10 @@ class QuestPage(QWidget):
         flow.addWidget(self.place.button)
         outer.addWidget(bar)
         outer.addWidget(self.place.line)         # after a save: how many must be placed, how many are
-        self.status = LinesLabel("", 2)         # two whole lines at most, then "…", whole in its tooltip
-        outer.addWidget(self.status)
 
-        self.split = QSplitter(Qt.Horizontal)
-        self.split.setChildrenCollapsible(False)
-        # left: the project's quests
-        self.model = rows_model(["Quest", "Kind", "NPC"])
-        self.list = table(self.model, whole=(0, 1, 2))  # Quest, Kind and NPC as wide as their names need
-        self.list.setMinimumWidth(60)
-        self.list.clicked.connect(lambda idx: self.open_row(idx.row()))
-        # a right click on a quest: Reload from disk (File's row, with its key), and Save as template…
-        # on the quest that is open; it picks nothing, a left click opens the quest (core/rightclick.py)
-        rightclick.attach(self.list, self._quest_rows, pick=False)
-        self.left = Pages()                     # the project's quests, and the quest templates (each scrolls)
-        self.left.setMinimumWidth(60)
-        self.left.addTab(self.list, "Quests")
+    def _build_templates(self, panel):
+        """The quest templates, with Rename… and Remove…: a Quest tab's small window."""
+        # the quest templates: a Quest tab's small window "Quest templates…" (`questtab.py`)
         tpl = QWidget()
         tl = QVBoxLayout(tpl)
         tl.setContentsMargins(0, 0, 0, 0)
@@ -216,10 +234,11 @@ class QuestPage(QWidget):
         # a right click on a template: Rename… and Remove…, after the list's own rows (core/rightclick.py)
         self.templates.more = lambda: [None, self.template_buttons["rename"], self.template_buttons["remove"]]
         self.templates.list.itemSelectionChanged.connect(self._template_picked)
-        self.left.addTab(tpl, TEMPLATES_TAB)
         self.templates_page = tpl
         self._template_picked()
-        self.split.addWidget(self.left)
+
+    def _build_boxes(self, panel):
+        """The middle: the boxes, the two lines under them, and the two ways to give an NPC a quest."""
         # middle: the boxes
         mid = QWidget()
         ml = QVBoxLayout(mid)
@@ -258,6 +277,9 @@ class QuestPage(QWidget):
         self.ways = ways
         ml.addWidget(ways)
         self.split.addWidget(mid)
+
+    def _build_form_pages(self, panel, rows_model, table):
+        """The right: the form, what will be written, and the emotes."""
         # right: the form, and what will be written
         self.right = Pages()
         self.right.setMinimumWidth(80)
@@ -302,23 +324,17 @@ class QuestPage(QWidget):
         el.addWidget(self.emotes_box, 1)
         self.emotes_page = emotes
         self._emotes_seen = None        # (what the box was made from, its text, its line)
+        self.findings = []              # the notes under "What will be written" as (level, words) (`_fill_files`)
         self.right.addTab(emotes, EMOTES_TAB)
         self.right.currentChanged.connect(lambda _i: self._fill_emotes())
         self.split.addWidget(self.right)
-        self.split.setStretchFactor(1, 3)
-        self.split.setStretchFactor(2, 2)
-        outer.addWidget(self.split, 1)
-        if panel.projects is not None:
-            panel.projects.listen(self._project_changed)
-        if panel.handoff is not None:
-            panel.handoff.accept_npc_made(self.npc_made)
-        self._show()
 
     # ---- the project ------------------------------------------------------------------
     def gate(self):
         """(project, "") when quests can be read and written in the current project, else
         (None, the one plain line saying what to set)."""
-        g = stubs.current_gate(self.panel.projects)
+        g = (stubs.current_gate(self.panel.projects) if self.pinned is None
+             else stubs.gate_of(self.panel.projects, self.pinned))
         if not g.ok:
             return None, g.message
         return self.panel.projects.registry.get(g.ready[0]), ""
@@ -374,7 +390,6 @@ class QuestPage(QWidget):
         project, why = self.gate()
         if project is None:
             self.project, self.reading, self.reading_wait = None, None, False
-            self.model.set_rows([], [])
             self.say(why)
             self._show()
             return False
@@ -400,10 +415,11 @@ class QuestPage(QWidget):
         self.reading = reading
         self.reading_wait = False
         qs = reading.quests
-        self.model.set_rows([(g.name, KIND_WORDS[Q.shape_of(g)], reading.label(g.npc) if g.npc else "none")
-                             for g in qs], list(range(len(qs))))
         qf = os.path.normcase(os.path.abspath(self.quests_folder() or "\0"))
         unread = [(p, why) for p, why in reading.unread
+                  if not os.path.normcase(os.path.abspath(p or "\0")).startswith(qf + os.sep)]
+        # the quests folder's own files are its quest rows, read as such: not said as passed over
+        others = [(p, w) for p, w in reading.others
                   if not os.path.normcase(os.path.abspath(p or "\0")).startswith(qf + os.sep)]
         mine = sum(1 for g in qs if g.editable)
         odd = len(qs) - mine
@@ -415,45 +431,32 @@ class QuestPage(QWidget):
                     f"{names_said(reading.landblocks)}." if reading.landblocks else "")
                  + (f" {len(reading.events):,} event file(s), read by Quests/Events SQL Editor"
                     f"{names_said(reading.events)}." if reading.events else "")
-                 + (f" {len(reading.others)} file(s) of recipes, treasure tables or other tables passed over, "
-                    f"not weenies{names_said([p for p, _w in reading.others])}." if reading.others else ""))
+                 + (f" {len(others)} file(s) of recipes, treasure tables or other tables passed over, "
+                    f"not weenies{names_said([p for p, _w in others])}." if others else ""))
         wanted, self.wanted = self.wanted, None
         if not self.dirty:
             g = reading.graph_of(wanted) if wanted is not None else None
             if g is not None:
                 self.open_graph(g)
-                self.list.selectRow(qs.index(g))
             else:
                 self.graph = None
                 self._show()
         else:
             self._show()
         self.say((self.saved_words + " " + words) if self.saved_words else words)
-        if odd:
-            self.status.setToolTip(self.status.toolTip() + "\n" + NOT_EDITABLE_TIP)
         self.saved_words = ""
         if self.place.waiting:
             self.place.go()             # saved for "Place in the Landblock editor…": the files are read again
 
     def say(self, text):
+        """Say it: on a Quest tab, on the window's status bar (`tell_line`); kept as the last words said."""
         self.said = text
         self.panel.said = text
-        self.status.setText(text)
-        self.status.setToolTip(text)
+        tell = getattr(self.panel, "tell_line", None)       # a Quest tab: the window's status bar
+        if tell is not None:
+            tell(text)
 
     # ---- the quest shown ---------------------------------------------------------------
-    def open_row(self, row):
-        if self.reading is None or not 0 <= row < len(self.reading.quests):
-            return False
-        g = self.reading.quests[row]
-        if g is self.graph:
-            return True
-        if self.dirty and not self.panel.ask_yes(f"The quest {self.graph.name} is not saved. Leave it and lose "
-                                                 f"its changes?"):
-            return False
-        self.open_graph(g)
-        return True
-
     def open_graph(self, g):
         self.graph = copy.deepcopy(g)
         self.replace = self.adding = False
@@ -539,7 +542,7 @@ class QuestPage(QWidget):
         self.add_line.setVisible(bool(line))
 
     def file_rows(self):
-        """File's rows while this page is shown (core/filemenu.py): New quest… (Ctrl+N) and
+        """File's rows while this page is shown (core/filemenu.py): New quest… and
         New NPC…; Reload from disk (F5), the project's quests read again; Save the quest
         (Ctrl+S) and Save as template…; a greyed Save the quest says why."""
         b = self.buttons["save"]
@@ -574,7 +577,9 @@ class QuestPage(QWidget):
         ok = bool(self.dirty and self.plan is not None and not self.plan.refused
                   and any(c.what != Q.SKIP for c in self.plan.changes))
         self.buttons["save"].setEnabled(ok)
-        self.list.setEnabled(has)
+        told = getattr(self.panel, "quest_changed", None)   # a Quest tab: its title, dock, Undo and Save
+        if told is not None:
+            told()
 
     def _plan(self):
         g, r = self.graph, self.reading
@@ -673,19 +678,9 @@ class QuestPage(QWidget):
                         ln.words, ln)
         return tree
 
-    def _quest_rows(self, hit):
-        """The Quests list's right click: Reload from disk always (it acts on the list); Save as
-        template… only on the row of the quest open (it saves that one)."""
-        rows = rightclick.from_rows(self.file_rows, self.buttons["again"])
-        g, r = self.graph, self.reading
-        if (hit is not None and g is not None and r is not None and 0 <= hit.row() < len(r.quests)
-                and r.quests[hit.row()].name == g.name):
-            rows += rightclick.from_rows(self.file_rows, self.buttons["template"])
-        return rows
-
     def box_menu(self, key):
         """A right click on a box: the box's own buttons, as the canvas draws them and in their
-        words (Open weenie, Emotes (opens NPC Builder), Remove, + Add), run as pressing them."""
+        words (Open weenie, Emotes (weenie tab, Outline), Remove, + Add), run as pressing them."""
         box = self.canvas.box(key)
         if box is None:
             return None
@@ -722,31 +717,107 @@ class QuestPage(QWidget):
         return None
 
     def emotes(self, key):
-        """"Emotes" on the NPC's box: the NPC opened in the NPC Builder's advanced emote
-        editor (the hand-off), its file as it is on disk, or one of ACE's own by its WCID."""
+        """"Emotes" on the NPC's box: the NPC's weenie tab opened on its Emotes tab's Outline
+        (the hand-off's `send_outline`; step 2 of the window's rebuild, piece 3), its file as
+        it is on disk, or one of ACE's own by its WCID (saved into the project, same WCID). With the quest's
+        emotes for it not yet in its file, it asks to save first (`_emotes_unsaved`; his item 33, Dec 7)."""
         role, wcid, _ln = self.keys.get(key, (None, None, None))
         if not wcid:
             return self.say("This box has no weenie to open.")
         p = self.panel
         if p.handoff is None:
-            return self.say("The NPC Builder cannot be reached from here.")
+            return self.say("A weenie's tab cannot be opened from here.")
+        if role == "npc" and self.npc_unsaved() is not None:
+            return self._emotes_unsaved()
         f = self.reading.facts.get(wcid) if self.reading is not None else None
         req = {"wcid": wcid, "path": f.path} if f is not None else {"wcid": wcid, "base": True}
-        said = p.handoff.send_emotes(req)
-        self.say(f"The NPC Builder says: {said}" + (" This quest's changes to it are not saved yet: the advanced "
-                                                     "editor has the file as it is on disk." if self.dirty and
-                                                     f is not None else ""))
+        said = p.handoff.send_outline(req)
+        self.say(f"The weenie tab says: {said}" + (" This quest's changes to it are not saved yet: the weenie tab "
+                                                    "has the file as it is on disk." if self.dirty and
+                                                    f is not None else ""))
         return said
 
+    def npc_unsaved(self, plan=None):
+        """The plan's change to the NPC's own file when the quest has emotes for it not on disk (a new file, or
+        one Save changes), else None: what its weenie tab would not show."""
+        p = self.plan if plan is None else plan
+        if not self.dirty and plan is None or p is None or p.refused or p.graph is None or not p.graph.npc:
+            return None
+        return next((c for c in p.changes if c.wcid == p.graph.npc and c.what != Q.SKIP and not c.script), None)
+
+    def _emotes_unsaved(self):
+        """Emotes on the NPC whose emotes are only in this quest: asks to save first, naming every file the save
+        writes. Yes saves the quest and its NPC, then opens the NPC's file, as written, on Outline. No writes
+        nothing and hands the NPC, as the save would write it, to a weenie tab as an unsaved draft
+        (`_hand_unsaved`)."""
+        p, g = self.plan, self.graph
+        label = self.reading.label(g.npc) if self.reading is not None else str(g.npc)
+        todo = [c for c in p.changes if c.what != Q.SKIP]
+        files = "\n".join(("new" if c.what == Q.NEW else "changed") + f": {c.path}" for c in todo)
+        npc = self.npc_unsaved()
+        if not self.panel.ask_yes(EMOTES_SAVE_ASK.format(npc=label, quest=g.name, n=len(todo), files=files,
+                                                         file=npc.path)):
+            return self._hand_unsaved(npc, label)
+        if not self.save(confirmed=True):
+            return None                     # the save said why
+        c = self.npc_unsaved(self.saved_plan)
+        said = self.panel.handoff.send_outline({"wcid": c.wcid, "path": c.path})
+        self.say(f"{self.saved_words} The weenie tab says: {said}")
+        return said
+
+    def _hand_unsaved(self, c, label):
+        """Item 33's No: the NPC's file as the save would write it (`c`, the plan's change to it) handed to a
+        weenie tab as an unsaved draft, its Save writing `c.path`; nothing written here. Refused, and said,
+        when the file is not what the quest was worked out from (changed, or made since)."""
+        if c.what == Q.NEW and os.path.exists(c.path):
+            return self.say(EMOTES_MADE.format(file=c.path))
+        if c.what != Q.NEW:
+            try:
+                with open(c.path, "rb") as fh:
+                    now = fh.read().decode("utf-8-sig")
+            except (OSError, UnicodeDecodeError):
+                now = None
+            if now != c.before:
+                return self.say(EMOTES_STALE.format(file=c.path))
+        said = self.panel.handoff.send_outline({"wcid": c.wcid, "path": c.path, "text": c.text})
+        self.say(EMOTES_HANDED.format(npc=label, said=said))
+        return said
+
+    def _over_tab(self, todo):
+        """"Save the quest" with its NPC's file open unsaved in a weenie tab (item 33): asked first. True to go on."""
+        npc = self.npc_unsaved(self.plan)
+        unsaved = getattr(self.panel, "unsaved", None)
+        if npc is None or unsaved is None or npc not in todo:
+            return True
+        tab = unsaved.holds(npc.path)
+        return tab is None or self.panel.ask_yes(SAVE_OVER_TAB.format(file=npc.path, tab=tab))
+
     def edit(self, key):
-        """Open the box's weenie in the Weenie panel (the hand-off)."""
+        """Open the box's weenie in the Weenie panel (the hand-off); the NPC's box opens the NPC's
+        weenie tab on its Actions heading (step 4 of the window's rebuild, piece 2; the hand-off's
+        `send_npc_actions`), its file as it is on disk, or one of ACE's own by its WCID."""
         role, wcid, _ln = self.keys.get(key, (None, None, None))
         if not wcid:
             return self.say("This box has no weenie to open.")
         p = self.panel
+        if role == "npc" and p.handoff is not None:
+            f = self.reading.facts.get(wcid) if self.reading is not None else None
+            req = {"wcid": wcid, "path": f.path} if f is not None else {"wcid": wcid, "base": True}
+            said = p.handoff.send_npc_actions(req)
+            self.say(f"The weenie tab says: {said}" + (" This quest's changes to it are not saved yet: the weenie "
+                                                        "tab has the file as it is on disk." if self.dirty and
+                                                        f is not None else ""))
+            return said
+        f = self.reading.facts.get(wcid) if self.reading is not None else None
+        opener = getattr(p, "weenie_opener", None)          # a Quest tab: a weenie tab, the frame's (`questtab.py`)
+        if opener is not None:
+            name = os.path.basename(f.path) if f is not None else self.reading.label(wcid)
+            tid = opener(f.path, None) if f is not None else opener("", wcid)
+            return self.say((f"Opened {name} as a tab." if tid else f"{name} could not be opened as a tab.")
+                            + (" This quest's changes to it are not saved yet: the file is as it is on disk."
+                               if tid and f is not None and self.dirty else ""))
         if p.handoff is None:
             return self.say("The Weenie panel cannot be reached from here.")
-        f = self.reading.facts.get(wcid) if self.reading is not None else None
         if f is not None:
             said = p.handoff.send_open_file(f.path)
             self.say(f"The Weenie panel says: {said or 'opened ' + os.path.basename(f.path)}."
@@ -838,12 +909,16 @@ class QuestPage(QWidget):
         if g is None or not g.editable:
             return
         self.form.read_into(g.does)
-        if g.does.get("wide"):                            # names read from an NPC stay as written until edited
-            g.name = g.does["quest"]["name"]              # (`npcaction.rename_part` makes an edited one safe)
-            return self._edited()
-        name = D.quest_name(g.does["quest"]["name"])
-        g.does["quest"]["name"] = g.name = name           # one name: the graph's is the description's
-        self._edited()
+        self.from_form = True
+        try:
+            if g.does.get("wide"):                        # names read from an NPC stay as written until edited
+                g.name = g.does["quest"]["name"]          # (`npcaction.rename_part` makes an edited one safe)
+                return self._edited()
+            name = D.quest_name(g.does["quest"]["name"])
+            g.does["quest"]["name"] = g.name = name       # one name: the graph's is the description's
+            self._edited()
+        finally:
+            self.from_form = False
 
     def widen_with(self, reply, group, button=None, kind=None):
         """"+ line", "+ reward" or "+ other" under one of a new quest's replies: the quest made
@@ -901,6 +976,7 @@ class QuestPage(QWidget):
     def _fill_files(self):
         p, g = self.plan, self.graph
         rows, notes = [], []
+        found = self.findings = []          # (level, words) of the notes: a Quest tab's Problems
         if p is not None:
             for c in p.changes:
                 name = os.path.basename(c.path)
@@ -920,9 +996,12 @@ class QuestPage(QWidget):
                 rows.append((name, what))
             if p.refused:
                 notes.append("<b>Not saved as it is:</b> " + " ".join(_esc(t) for t in p.refused))
+                found.append(("error", "Not saved as it is: " + " ".join(p.refused)))
             elif p.kept:
                 notes.append(_esc(Q.KEPT_LINE))
+                found.append(("note", Q.KEPT_LINE))
             notes += [_esc(t) for t in p.warnings]
+            found += [("warning", t) for t in p.warnings]
         if g is not None and self.reading is not None and g.editable and p is not None and not p.refused:
             mine = {g.name.casefold()} | {q.name.casefold() for q in Q.rows_of(g)}
             boxes = {w for w, _k in Q.boxes_of(g)}
@@ -932,12 +1011,15 @@ class QuestPage(QWidget):
                 if pr.quest.casefold() in mine or (set(pr.wcids) & boxes
                                                    and pr.kind not in (Q.ROWS_DIFFER, Q.NO_SOURCE)):
                     notes.append(_esc(pr.words))
+                    found.append(("warning", pr.words))
             new_rows = [c for c in p.changes if c.wcid is None and c.what == Q.NEW and not c.script]
             if new_rows:
                 names = [qe.read_quest(c.text).name for c in new_rows]
                 notes.append(_esc(IMPORT_LINE.format(cmds=" and ".join(f"/import-sql quest {n}" for n in names))))
+                found.append(("note", IMPORT_LINE.format(cmds=" and ".join(f"/import-sql quest {n}" for n in names))))
         if g is not None and p is not None and not p.refused and not any(c.what != Q.SKIP for c in p.changes):
             notes.insert(0, "Nothing to write: the files already say this.")
+            found.insert(0, ("note", "Nothing to write: the files already say this."))
         self.files_model.set_rows(rows, list(range(len(rows))))
         self.notes.setText("<br>".join(notes))
         self.notes.setVisible(bool(notes))
@@ -1035,9 +1117,10 @@ class QuestPage(QWidget):
                                       note=(lead + clash[key][0]) if clash.get(key) else "")
                               for key, word in KINDS], pos)
 
-    def new_quest(self, npc=None):
+    def new_quest(self, npc=None, kind=None, name=None):
         """"New quest…": the NPC (the project's or Base ACE's), the kind, the name. With
-        `npc` (one "New NPC…" made) the NPC is not asked."""
+        `npc` (one "New NPC…" made) the NPC is not asked; with `kind` and `name` too (the New quest
+        window's answer, a Quest tab) neither are they, and how it joins the NPC's quest is asked after."""
         if self.project is None or self.reading is None:
             return self.say(self.gate()[1] or "Wait for the project's quests to be read.")
         if self.dirty and not self.panel.ask_yes(f"The quest {self.graph.name} is not saved. Leave it and lose "
@@ -1057,10 +1140,13 @@ class QuestPage(QWidget):
             return None
         w, dsc = first
         kept = Q.kinds_kept(dsc.does)
-        kind = self._ask_kind(pos, kept, KIND_KEPT)
+        if kind is not None and kept.get(kind):
+            return self.say(f"No quest was started: {self.reading.label(npc)} cannot be given a quest of this "
+                            f"kind. {kept[kind][0]}")
+        kind = kind if kind is not None else self._ask_kind(pos, kept, KIND_KEPT)
         if kind is None or kept.get(kind):
             return self.say("No quest was started.")
-        name = self.panel.ask_text("Quest name (one word, e.g. FindTheCrystal)", "")
+        name = name if name is not None else self.panel.ask_text("Quest name (one word, e.g. FindTheCrystal)", "")
         if not name or not D.quest_name(name):
             return self.say("No quest was started: it needs a name.")
         way = self._npc_way(w, dsc, npc, kind, name, pos)
@@ -1070,7 +1156,6 @@ class QuestPage(QWidget):
         g = Q.new_quest(npc, kind, name, does=dsc.does if dsc.does is not None else None)
         self.graph, self.replace, self.adding, self.dirty = g, replace, add, True
         self.fresh = g
-        self.list.clearSelection()
         self._show(fill=True)
         self.canvas.fit_soon = True
         self.canvas.fit()
@@ -1126,14 +1211,16 @@ class QuestPage(QWidget):
         return ""
 
     def new_npc(self):
-        """"New NPC…": the NPC Builder shown with a blank NPC made for the quest shown (or a
+        """"New NPC…": a new NPC's tab (the shell's) with a blank NPC made for the quest shown (or a
         new one); this page keeps everything as it is meanwhile, and takes the NPC back
-        when it is saved there (`npc_made`)."""
+        when it is saved there (`npc_made`), this page's tab (or the Encounters panel) shown again."""
         why = self.new_npc_blocked()
         if why:
             return self.say(why)
         g = self.graph
         quest = g.name if g is not None and g.editable else ""
+        shows = getattr(self.panel, "tab_id", None)     # the Quest tab that asked
+        self.panel.handoff.accept_npc_made(self.npc_made, shows=shows)   # the NPC comes back to this page
         self.npc_asked = {"quest": quest, "project": self.project.name}
         said = self.panel.handoff.send_new_npc(self.npc_asked)
         self.say(f"The NPC Builder: {said}. Save it there and it comes back here"
@@ -1333,8 +1420,6 @@ class QuestPage(QWidget):
                             f"Base ACE. Give it another name.")
         self.graph, (self.replace, self.adding), self.dirty = g, way, True
         self.fresh = g
-        self.list.clearSelection()
-        self.left.setCurrentWidget(self.list)
         self._show(fill=True)
         self.canvas.fit_soon = True
         self.canvas.fit()
@@ -1533,6 +1618,9 @@ class QuestPage(QWidget):
                                   if only_new else self.panel.ask_yes(question)):
             self.say("Nothing was written.")
             return False
+        if not self._over_tab(todo):
+            self.say("Nothing was written.")
+            return False
         # nothing changed on disk since the plan read it, and no new file's name taken since
         for c in todo:
             if c.what == Q.NEW:
@@ -1577,13 +1665,19 @@ class QuestPage(QWidget):
                                                      "Not all of it could be taken back: " + "; ".join(back)))
             return False
         self.panel.tell_saved([path for path, _r in done], "quests")     # the one door every save goes through
+        self.saved_plan = p                  # what was written (Emotes opens the NPC's file from it)
         npc = p.graph.npc
         names = [os.path.basename(path) for path, _r in done]
         self.dirty, self.replace, self.adding = False, False, False
         self.wanted = npc
-        self.saved_words = f"Saved the quest {p.graph.name}: {len(done)} file(s) written ({', '.join(names)})."
+        try:
+            where = os.path.commonpath([os.path.dirname(path) for path, _r in done])
+        except ValueError:                   # two drives (Windows): the first file's folder
+            where = os.path.dirname(done[0][0])
+        self.saved_words = (f"Saved the quest {p.graph.name}: {len(done)} file(s) written ({', '.join(names)}) "
+                            f"under {where}.")       # what and where (the rules of saving)
         es_said = emotefiles.said(emotefiles.sync_files([path for path, _r in done],
-                                                        bin=lambda q: QFile.moveToTrash(q)))
+                                                        bin=safewrite.trash))
         if es_said:
             self.saved_words += " " + es_said + "."
         self.read()

@@ -1,47 +1,34 @@
-"""The recipe editor: open a recipe .sql, change any part of it, save it.
+"""The recipe editor's form: every part of a recipe, changed in the fields, with the SQL it writes.
 
 What a recipe is and what every field does is in `core/recipe/` (the model, the
 reader and writer that reproduce ACE's own files byte for byte, the meaning of each
-field read from ACE's source, and the checks). This panel is the form over that.
+field read from ACE's source, and the checks). This is the form over that.
+
+Step 14 took out the whole panel this file once built (its Library and Templates
+pages, its own top bar and its own Open, New and Save): what is left is the half a
+Recipe tab is made of. `RecipeTab` (`recipetab.py`) subclasses `RecipePanel` and does
+not run its `__init__`: it builds the pieces itself and the form below is drawn on
+them.
 
 **Where the work happens.** A recipe file is a few kilobytes (the largest in ACE-World
 is 9068, with 0.4 MB of cook book): it is read on the GUI thread and the preview is
 written on it, a hundred milliseconds after the last edit rather than on each key. The
 one bulk job is reading the folder the file is in, to see whether a pair or an id is
 used twice there (the 2,766 retail recipes take 0.8s in the container): it runs on a
-`QThread`, and its answer is a dictionary lookup per check (`SetIndex`). Nothing
-computes while drawing.
+`QThread` (`_Scan`), and its answer is a dictionary lookup per check (`SetIndex`). The
+facts of the cook book's weenies are read on another (`_Facts`). The tab stops both
+when it closes (`RecipeTab.let_go`). Nothing computes while drawing.
 
-**What changes a file.** Only File ▸ "Save recipe" (the open file, Ctrl+S) and "Save
-recipe as…" (Ctrl+Shift+S; rows of the window's File menu, `file_rows`, not buttons: a name he
-chooses, with a default named the way ACE-World names recipe files, and refused if
-it holds an underscore). Opening, editing and checking write nothing. A problem found
-is shown and never fixed.
+**What changes a file.** Only the tab's File rows (Save recipe, Ctrl+S; Save recipe
+as\u2026, Ctrl+Shift+S): a name he chooses, with a default named the way ACE-World names
+recipe files, and refused if it holds an underscore. Opening, editing and checking
+write nothing. A problem found is shown and never fixed. A save into the base ACE
+folder is refused, whatever the recipe came from (`_write`, the tab's).
 
-**The library.** The first page, "Library", lists every stock recipe
-(`panels/recipes/library.py`, over `core/recipe/library.py`); "Open a copy" there
-starts a new recipe from one, under the next free id (`next_id`: one past the highest
-of the library's and the folder's), with no file. A recipe that came from the library
-is refused a save into the base ACE folder, as is any recipe, from a file of his own or
-new: the base folder is ACE's own, so a save there is refused and the status says to save in
-a project folder (`_write`).
-
-**Templates**. The third page lists the templates folder's recipe
-files (`core/templatelist.py`): "Use a copy" starts a new recipe from one under the
-current project's next free id, with no file, as a library copy does; "Edit this
-template" opens the template's own file. "Save as template…" writes a copy of the
-recipe open, as it is now, into the templates folder's `recipes` folder
-(`core/templateproject.py`) under its own id (a template has no ranges), and the recipe
-open is not changed.
-
-**The current project** (the Project menu, `services["projects"].current()`; the
-panel has no project choice of its own) makes `next_id` its next free recipe id when
-it has recipe id ranges, and `_write` ask before a save under an id in another
-project's range (`_gate_id`); with no "projects" service it does neither. A line at
-the top names it, and follows a change made in the menu at once. "Save as..." of a
-recipe with no file yet starts in the project's `recipes` folder
-(`core/projectfolders.py`), made just before the save dialog opens and taken away
-again when nothing was saved into it.
+**Templates**. "Save as template\u2026" writes a copy of the recipe open,
+as it is now, into the templates folder's `recipes` folder
+(`core/templateproject.py`) under its own id (a template has no ranges), and the
+recipe open is not changed.
 
 **Editing keeps what it was not told to change.** An editor writes its own field when
 the person types in it. A message he did not touch stays null or empty as the file had
@@ -50,36 +37,27 @@ shown, editable, and kept.
 """
 import os
 
-from PySide6.QtCore import Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QFontDatabase
-from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-                               QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox,
-                               QPlainTextEdit, QPushButton, QSplitter, QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtWidgets import (QCheckBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+                               QPushButton, QVBoxLayout, QWidget)
 
-from core import baseace, pathsay, projectfolders, prompts, safewrite, settings, sqlcolour, templateproject
-from core.fileact import RELOAD, FileRow, may_reload, offer
-from core.filemenu import hint
-from core.projects import NO_PROJECT
-from core.recipe import cook, library, meaning, rules, usable
-from core.recipe.files import default_file_name, description, read_folder
-from core.recipe.model import ModGroup, Recipe, new_recipe
+from core import baseace, gcwindow, projectfolders, prompts, settings, templateproject
+from core.recipe import meaning, rules, usable
+from core.recipe.offer import next_id as offered_id
+from core.recipe.files import default_file_name, read_folder
+from core.recipe.model import ModGroup, Recipe
 from core.recipe.sqlread import RecipeError, SqlParseError, parse_file
 from core.recipe.sqlwrite import write
-from core.roomy import Flow, Pages, loose
-from core.templatelist import TemplateList
+from core.roomy import Flow
 
-from .cookbook import CookTab
 from .groups import GroupBox
-from .library import LibraryPage
 from .rows import RequirementTable
-from .widgets import NameIndex, NumEdit, PickCombo, WcidEdit
+from core.recipe.recipewidgets import NumEdit, PickCombo, WcidEdit
 
 K = "panel.recipes."
 AS_TEMPLATE = "Save as template…"
 SAVE, SAVE_AS = "Save recipe", "Save recipe as\u2026"      # File's rows
-NEW_WORDS, OPEN_WORDS = "New recipe\u2026", "Open a recipe .sql\u2026"     # rows of File (Ctrl+N, Ctrl+O)
 TEMPLATE_PROMPT = "recipes.template"          # core/prompts.py: the save confirmation that can be turned off
-TEMPLATES_PAGE = "Templates"
 COOK_TAB = "Cook Book (source \u2192 target pairs)"
 MODS_TAB = "Modifications"
 # The Recipes panel's labels follow ACEForge's recipe screen: its names for the fields, with the SQL column beside each. ACEForge is MIT
@@ -93,21 +71,13 @@ def ask(parent, title, text):
                                 QMessageBox.No) == QMessageBox.Yes
 
 
-def ask_leave(parent, title, text):
-    """Save, Discard or Cancel: "save", "discard" or "cancel" (closing the box is Cancel)."""
-    box = QMessageBox(QMessageBox.Question, title, text,
-                      QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, parent)
-    box.setDefaultButton(QMessageBox.Save)
-    got = box.exec()
-    return {QMessageBox.Save: "save", QMessageBox.Discard: "discard"}.get(got, "cancel")
-
-
 class _Scan(QThread):
     """Reads the recipes in a folder, off the GUI thread."""
     done = Signal(object, object, str)
 
     def __init__(self, folder, parent=None):
         super().__init__(parent)
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self.folder = folder
 
     def run(self):
@@ -125,6 +95,7 @@ class _Facts(QThread):
 
     def __init__(self, wcids, folder, parent=None):
         super().__init__(parent)
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self.wcids, self.folder = sorted(wcids), folder
 
     def run(self):
@@ -139,158 +110,9 @@ class _Facts(QThread):
 
 
 class RecipePanel(QWidget):
-    def __init__(self, services):
-        super().__init__()
-        self.services = services
-        self.lk = services["lookups"]
-        self.names = self.lk.weenie_names
-        self.name_index = NameIndex(self.names)      # one search shared by every id box
-        self.rf = None
-        self.path = None
-        self.dirty = False
-        self._let_go = False          # Discard all was answered for a recipe that has no file
-        self.problems = []
-        self.folder = settings.load_value(K + "folder", "") or ""
-        self._scan = None
-        self._scanned = None          # [RecipeFile] of the folder last read
-        self._scanned_folder = None
-        self._skipped = []
-        self._index = None
-        self._facts = {}              # weenie id -> usable.Facts, or None when not found
-        self._facts_thread = None
-        self._loading = False
-        self.fields = {}
-        self.from_stock = False       # the recipe open came from the library
-        self.id_note = ""             # whose recipe id range the id offered came from
-        self._gated = None            # the id the user said "Save anyway" to
-        # closing the window asks about an unsaved recipe with every panel's work
-        # (core/unsaved.py)
-        if services.get("unsaved") is not None:
-            services["unsaved"].register("Recipes", self.unsaved_work, self.save_unsaved,
-                                         self.discard_unsaved)
-
-        # the user answers these; a test replaces them
-        self.confirm = lambda title, text: ask(self, title, text)
-        self.ask_leave = lambda title, text: ask_leave(self, title, text)
-        self._confirm_own = self.confirm      # so a save confirmation knows a test from him
-        self.alert = lambda title, text: QMessageBox.warning(self, title, text)
-        self.ask_open = self._ask_open
-        self.ask_save = self._ask_save
-        self.ask_new = self._ask_new
-
-        lay = QVBoxLayout(self)
-        bar = QWidget()
-        flow = Flow(bar)
-        # New, Open and Reload from disk are rows of File too, as Save, Save as… and Save as template… are
-        self.new_button = FileRow(NEW_WORDS, self, self.new_dialog)
-        self.open_button = FileRow(OPEN_WORDS, self, self.open_dialog)
-        self.reload_row = FileRow(RELOAD, self, self.reload)
-        self.save_button = FileRow(SAVE, self, self.save)
-        self.save_as_button = FileRow(SAVE_AS, self, self.save_as)
-        self.as_template = FileRow(AS_TEMPLATE, self, lambda: self.save_as_template())
-        offer(services, "recipes", self.file_rows, self.unsaved_work)
-        self.project_line = QLabel("")
-        self.project_line.setToolTip("The project a new recipe belongs to, chosen in the Project menu: its "
-                                     "recipe id ranges (set in the Project panel) decide the id a new recipe "
-                                     "is offered, and saving under another project's id is asked about.")
-        flow.addWidget(self.project_line)
-        self.projects = services.get("projects")
-        self.project_line.setVisible(self.projects is not None)
-        if self.projects is not None:
-            self.projects.listen(self._project_changed)
-        self._project_changed("current")
-        lay.addWidget(bar)
-        self.file_label = QLabel("No recipe open: open a recipe .sql, or start a new one.")
-        self.file_label.setWordWrap(True)
-        lay.addWidget(self.file_label)
-        self.status = QLabel("")
-        self.status.setWordWrap(True)
-        loose(self.status)
-        lay.addWidget(self.status)
-
-        self.split = QSplitter(Qt.Vertical)
-        self.tabs = Pages()
-        self._build_recipe_tab()
-        self.cook_tab = CookTab(self)
-        self.tabs.addTab(self.cook_tab, COOK_TAB)
-        self._build_requirements_tab()
-        self._build_groups_tab()
-        self.preview = QPlainTextEdit()
-        self.preview.setReadOnly(True)
-        self.preview.setLineWrapMode(QPlainTextEdit.NoWrap)
-        self.preview.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
-        sqlcolour.attach(self.preview)
-        self.tabs.addTab(self.preview, "SQL that will be saved")
-        self.split.addWidget(self.tabs)
-
-        low = QWidget()
-        ll = QVBoxLayout(low)
-        ll.setContentsMargins(0, 0, 0, 0)
-        self.problem_header = QLabel("Problems")
-        ll.addWidget(self.problem_header)
-        self.problem_list = QListWidget()
-        self.problem_list.setMinimumHeight(48)
-        ll.addWidget(self.problem_list)
-        self.split.addWidget(low)
-        self.split.setStretchFactor(0, 4)
-        self.split.setStretchFactor(1, 1)
-        # the library beside the editor: the library is what is seen with nothing open
-        self.library = LibraryPage(self)
-        self.pages = Pages()
-        self.pages.addTab(self.library, "Library")
-        self.pages.addTab(self.split, "The recipe open")
-        self.templates = TemplateList(self.projects, projectfolders.RECIPES, noun="recipe")
-        self.templates.use.connect(lambda path: self.open_template(path))
-        self.templates.edit.connect(lambda path: self.edit_template(path))
-        self.pages.addTab(self.templates, TEMPLATES_PAGE)
-        lay.addWidget(self.pages, 1)
-        settings.restore_splitter(self.split, K + "split")
-        self.split.splitterMoved.connect(lambda *_a: settings.keep_splitter(self.split, K + "split"))
-
-        self._timer = QTimer(self)
-        self._timer.setSingleShot(True)
-        self._timer.timeout.connect(self._refresh)
-        self.tabs.setEnabled(False)
-        self._update_buttons()
 
     # ---- dialogs (replaced by a test) ----------------------------------------------
-    def _ask_open(self, start):
-        p, _ = QFileDialog.getOpenFileName(self, "Open a recipe", start, "Recipe SQL (*.sql)")
-        return p or None
 
-    def _ask_save(self, start):
-        p, _ = QFileDialog.getSaveFileName(self, "Save the recipe as", start, "Recipe SQL (*.sql)")
-        return p or None
-
-    def _ask_new(self, start):
-        """The new recipe's id and its first three answers, or None when cancelled:
-        {"id": text, "source": wcid or None, "target": ..., "made": ...}."""
-        dlg = QDialog(self)
-        dlg.setWindowTitle("New recipe")
-        form = QFormLayout(dlg)
-        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        form.addRow(self._about(
-            "A recipe is: use the crafting item on another item, and get something. Fill in "
-            "what you know; everything can be changed afterwards, and nothing is saved "
-            f"until {hint(SAVE_AS)}."))
-        rid = QLineEdit(start)
-        if self.id_note:
-            form.addRow(self._about(self.id_note))
-        rid.setToolTip("The recipe's own number. A recipe file with this number replaces any "
-                       "recipe the server already has under it.")
-        source, target, made = (WcidEdit(self.name_index) for _ in range(3))
-        form.addRow("Recipe id (a number)", rid)
-        form.addRow("Crafting item is (the item the player uses)", source)
-        form.addRow("Used on item is (more can be added after)", target)
-        form.addRow("Success gets you (leave empty to make nothing)", made)
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.accepted.connect(dlg.accept)
-        buttons.rejected.connect(dlg.reject)
-        form.addRow(buttons)
-        if dlg.exec() != QDialog.Accepted:
-            return None
-        return {"id": rid.text().strip(), "source": source.value() or None,
-                "target": target.value() or None, "made": made.value() or None}
 
     # ---- the recipe tab -----------------------------------------------------------
     def _page(self):
@@ -522,155 +344,25 @@ class RecipePanel(QWidget):
         self.tabs.addTab(page, MODS_TAB)
 
     # ---- loading ---------------------------------------------------------------------
-    def open_dialog(self):
-        if not self._leave("open another recipe"):
-            return False
-        path = self.ask_open(self.path and os.path.dirname(self.path) or self.folder)
-        return self.open_path(path) if path else False
 
-    def new_dialog(self):
-        if not self._leave("start a new recipe"):
-            return False
-        got = self.ask_new(self.next_id())
-        if got is None:
-            return False
-        text = str(got.get("id") or "")
-        if not text.isdecimal() or int(text) > 0xFFFFFFFF:
-            self.status.setText(f"{text!r} is not a recipe id: it must be a whole number.")
-            return False
-        return self.new_path(int(text), got.get("source"), got.get("target"), got.get("made"))
 
     def project_name(self):
         """The current project's name (the Project menu's), or None."""
         return self.projects.current() if self.projects is not None else None
 
-    def _project_changed(self, _what):
-        if hasattr(self, "as_template") and hasattr(self, "save_button"):
-            self._update_buttons()
-        self._facts = {}              # a project's own weenie files may differ
-        name = self.project_name()
-        self.project_line.setText(f"Project: {name}" if name else NO_PROJECT)
-
-    def _plain_next_id(self):
-        top = [f.recipe_id for f in self._scanned or ()]
-        if self.library.lib is not None and self.library.lib.entries:
-            top.append(self.library.lib.highest())
-        return str(max(top) + 1) if top else ""
 
     def next_id(self):
-        """The id offered for a new recipe, as text: the current project's next free
-        recipe id when it has recipe id ranges with room (skipping every id a project's
-        file, base ACE, the folder read or the stock library uses), else one past the
-        highest of the folder read and of the stock recipes; "" when neither is in
-        hand. `id_note` says, in one line, whose range it came from or why not."""
-        text, self.id_note = self._plain_next_id(), ""
-        name, projects = self.project_name(), self.services.get("projects")
-        project = projects.registry.find(name) if projects is not None and name else None
-        if project is None:
-            if not name:
-                self.id_note = ("No project is chosen: the id is one past the highest recipe "
-                                "id in use (ACE's own included).")
-            return text
-        if not project.recipe_ranges:
-            lib = self.library.lib
-            top = lib.highest() if lib is not None and lib.entries else 0
-            if top and text == str(top + 1):
-                above = f"one past ACE's highest ({top})"
-            else:                         # the folder read has a higher one, or ACE's are not read yet
-                above = "one past the highest in use" + (f" ({int(text) - 1})" if text else "")
-            self.id_note = (f"No recipe id range in this project, so the id is {above}. Give "
-                            "the project its own in Project \u25b8 Recipes \u25b8 Recipe id ranges.")
-            return text
-        taken = {f.recipe_id for f in self._scanned or ()}
-        if self.library.lib is not None:
-            taken |= {e.id for e in self.library.lib.entries}
-        got = projects.next_recipe_id(project.name, taken)
-        if got is None:
-            self.id_note = f"{project.name}'s recipe id ranges are full."
-            return text
-        held = [r for n, r in projects.recipe_range_of(got) if n == project.name]
-        self.id_note = (f"{got} is the next free id in {project.name}'s recipe id range"
-                        + (f" {held[0].text()}." if held else "."))
-        return str(got)
+        """The id offered for a new recipe, as text (`core/recipe/offer.py`, which the New recipe
+        window asks too): the current project's next free recipe id when it has recipe id ranges
+        with room, else one past the highest of the folder read and of the stock recipes; "" when
+        neither is in hand. `id_note` says, in one line, whose range it came from or why not."""
+        text, self.id_note = offered_id(self.services.get("projects"), self.project_name(),
+                                            [f.recipe_id for f in self._scanned or ()], self.library.lib)
+        return text
 
-    def _gate_id(self, path):
-        """True to go ahead. A recipe whose id lies in ANOTHER project's recipe id
-        range is asked about once (`confirm`: save anyway, or go back); a recipe
-        outside its own project's ranges is only said, in the status line after."""
-        self._note = ""
-        projects = self.services.get("projects")
-        rid = self.rf.recipe_id
-        if projects is None or rid is None:
-            return True
-        own = self.project_name() or getattr(projects.project_of(path)[0], "name", None)
-        others = sorted({n for n, _r in projects.recipe_range_of(rid) if n != own})
-        if others and self._gated != rid:
-            if not self.confirm("Check the recipe id",
-                                f"Recipe id {rid} is inside the recipe id range of "
-                                + ", ".join(others) + ".\n\nSave it anyway?"):
-                self.status.setText(f"Not saved: recipe id {rid} is in {others[0]}'s recipe id range.")
-                return False
-            self._gated = rid
-        project = projects.registry.find(own) if own else None
-        if project is not None and project.recipe_ranges \
-                and not any(rid in r for r in project.recipe_ranges):
-            self._note = f"  Recipe {rid} is outside {project.name}'s recipe id ranges."
-        return True
-
-    def open_stock(self, entry, copy=True):
-        """Put a stock recipe into the editor with no file: a copy under the next
-        free id, or as it is under its own. False, with why on the status line."""
-        what = "open a copy of a stock recipe" if copy else "open a stock recipe"
-        if not self._leave(what):
-            return False
-        try:
-            rf = library.copy_as(entry, int(self.next_id())) if copy \
-                else library.open_whole(entry)
-        except (RecipeError, SqlParseError, OSError, UnicodeDecodeError, KeyError) as e:
-            self.status.setText(f"Not opened: {e}")
-            return False
-        self._adopt(rf, None)
-        self.from_stock = True
-        if copy:
-            self.status.setText(
-                f"A copy of stock recipe {entry.id}, as new recipe {rf.recipe_id}: nothing "
-                f"is saved until {hint(SAVE_AS)}." + (f" {self.id_note}" if self.id_note else ""))
-        else:
-            self.status.setText(
-                f"Stock recipe {entry.id}, as ACE-World has it, with no file. Save as would "
-                "write a file of your own under the same id, which replaces the stock "
-                "recipe on a server that imports it.")
-        return True
 
     # ---- the templates (core/templateproject.py) ------------------------------------
-    def open_template(self, path):
-        """Start a new recipe from a template: a copy under the next free id, with no
-        file. The template's file is not touched. False, with why on the status line."""
-        if not self._leave("start from a template"):
-            return False
-        try:
-            rf = parse_file(path)
-            if rf.recipe is None:
-                raise RecipeError("it only deletes a recipe")
-            rf.recipe.id = int(self.next_id())
-            rf.path = None
-        except (RecipeError, SqlParseError, OSError, UnicodeDecodeError, KeyError, ValueError) as e:
-            self.status.setText(f"Not opened: {os.path.basename(path)}: {e or 'no id is free'}")
-            return False
-        self._adopt(rf, None)
-        self.status.setText(f"A copy of the template {os.path.basename(path)}, as new recipe {rf.recipe_id}: "
-                            f"nothing is saved until {hint(SAVE_AS)}." + (f" {self.id_note}" if self.id_note else ""))
-        return True
 
-    def edit_template(self, path):
-        """Open a template's own file, to change the template itself."""
-        if not self._leave("open the template"):
-            return False
-        if not self.open_path(path):
-            return False
-        self.status.setText(f"Editing the template {os.path.basename(path)} itself: Save writes the "
-                            "template's own file.")
-        return True
 
     def _confirm_template(self, text):
         """The question before a copy is saved as a template: one that can be turned
@@ -716,90 +408,6 @@ class RecipePanel(QWidget):
                 return folder
         return None
 
-    def has_unsaved(self):
-        """The one test of unsaved work, for the closing window and for every way of
-        replacing the recipe open: it has edits not written, or it has no file yet (a
-        new recipe, a copy from the library, a stock recipe opened as it is) and was not
-        let go."""
-        if self.rf is None:
-            return False
-        return self.dirty or (self.path is None and not self._let_go)
-
-    def _leave(self, what):
-        """True when the recipe open may be replaced to `what`. With unsaved work it asks
-        Save / Discard / Cancel first: Save writes it (Save as... for one with no file,
-        which may itself be cancelled), Discard goes ahead, Cancel changes nothing."""
-        if not self.has_unsaved():
-            return True
-        why = ("has changes that are not saved" if self.dirty
-               else "has not been saved to a file yet")
-        answer = self.ask_leave(
-            "Unsaved recipe", f"Recipe {self.rf.recipe_id} {why}.\n\nSave it, or discard it "
-                              f"and {what}?")
-        if answer == "discard":
-            return True
-        if answer != "save":
-            return False
-        if self.path is None:
-            self.save_as()
-        else:
-            self.save()
-        return not self.has_unsaved()
-
-    def open_path(self, path):
-        """Read a recipe file into the editor. False, with the reason on the status
-        line and in a message, when it is not one."""
-        try:
-            rf = parse_file(path)
-        except (RecipeError, SqlParseError, OSError, UnicodeDecodeError, KeyError) as e:
-            self.status.setText(f"Not opened: {e}")
-            self.alert("Not a recipe file", f"{os.path.basename(path)}\n\n{e}")
-            return False
-        self._adopt(rf, path)
-        self.status.setText(f"Opened {os.path.basename(path)}.")
-        self._remember(os.path.dirname(path))
-        return True
-
-    def new_path(self, recipe_id, source=None, target=None, made=None):
-        """Start a recipe: its id and, when given, the crafting item, an item it is
-        used on (the two make its first cook book pair) and the item a success makes."""
-        rf = new_recipe(recipe_id)
-        if made:
-            rf.recipe.success_wcid = made
-            rf.recipe.success_amount = 1
-        if source and target:
-            cook.add_targets(rf, [source], [target])
-        self._adopt(rf, None)
-        if source and not target:
-            self.cook_tab.extra.append(source)
-            self.cook_tab.source = source
-            self.cook_tab.refresh()
-        left = []
-        if not (source and target):
-            left.append("say what it works on (the \"Cook Book\" page)")
-        if not made:
-            left.append("say what a success makes, or what it changes (Modifications)")
-        left.append("decide what is destroyed (Destroy Source / Target)")
-        self.status.setText(f"New recipe {recipe_id}: nothing is saved until {hint(SAVE_AS)}. Next: "
-                            + "; ".join(left) + "." + (f" {self.id_note}" if self.id_note else ""))
-        return True
-
-    def _remember(self, folder):
-        self.folder = folder
-        settings.save_value(K + "folder", folder)
-        if folder and folder != self._scanned_folder:
-            self.scan(folder)
-
-    def _adopt(self, rf, path):
-        self.rf, self.path, self.dirty = rf, path, False
-        self._let_go = False
-        self.from_stock = False
-        self._gated = None
-        self.pages.setCurrentWidget(self.split)
-        self.cook_tab.extra = []
-        self.cook_tab.source = None
-        self._load_all()
-        self._refresh()
 
     def start_recipe(self):
         if self.rf is None or self.rf.recipe is not None:
@@ -898,14 +506,6 @@ class RecipePanel(QWidget):
             self._rebuild_groups()
             self.changed()
 
-    def changed(self):
-        """Something was edited: mark it, and refresh the preview and the problems
-        shortly, not on each key."""
-        if self._loading or self.rf is None:
-            return
-        self.dirty = True
-        self._update_buttons()
-        self._timer.start(REFRESH_MS)
 
     def flush(self):
         """Do the pending refresh now."""
@@ -918,46 +518,6 @@ class RecipePanel(QWidget):
         """The exact text Save would write."""
         return write(self.rf, self.lk) if self.rf is not None else ""
 
-    def _refresh(self):
-        rf = self.rf
-        if rf is None:
-            return
-        self.preview.setPlainText(self.sql())
-        self.problems = rules.check(rf, self.lk, self._set_index(),
-                                    self.library.lib, self._facts_known())
-        self.problem_list.clear()
-        order = {rules.ERROR: 0, rules.WARNING: 1, rules.NOTE: 2}
-        for p in sorted(self.problems, key=lambda p: order[p.severity]):
-            self.problem_list.addItem(f"{p.severity.capitalize()}: {p}")
-        counts = {s: sum(1 for p in self.problems if p.severity == s) for s in order}
-        self.problem_header.setText(
-            "No problems found" if not self.problems else
-            "Problems: " + ", ".join(f"{n} {s}{'s' if n != 1 else ''}"
-                                     for s, n in counts.items() if n))
-        self.pair_label.setText(self._pair_text())
-        r = rf.recipe
-        name = description(rf, self.names) if r is not None else None
-        self.file_label.setText(
-            f"Recipe {rf.recipe_id}" + (f" - {name}" if name else "")
-            + (f"   |   {pathsay.said(self.path)}" if self.path else "   |   not saved yet")
-            + ("   |   UNSAVED CHANGES" if self.dirty else ""))
-
-    def _pair_text(self):
-        """The cook book in a sentence, for the top of the Recipe page."""
-        rf = self.rf
-        srcs = cook.sources(rf) if rf is not None else []
-        if not srcs:
-            return ("Nothing starts this recipe yet: it has no crafting item and no item it "
-                    "works on.")
-        def named(w):
-            return f"{self.names.get(w) or 'weenie'} ({w})"
-        parts = []
-        for s in srcs[:3]:
-            ts = cook.targets_of(rf, s)
-            on = named(ts[0]) if len(ts) == 1 else f"{len(ts)} items"
-            parts.append(f"{named(s)} used on {on}")
-        more = f"; and {len(srcs) - 3} more crafting items" if len(srcs) > 3 else ""
-        return "Crafting item: " + "; ".join(parts) + more + "."
 
     def _facts_known(self):
         """The facts read so far of this cook book's weenies; the ones not yet read are
@@ -982,8 +542,6 @@ class RecipePanel(QWidget):
         self._facts_thread = None
         self._refresh()
 
-    def waiting_for_facts(self):
-        return self._facts_thread is not None and self._facts_thread.isRunning()
 
     def library_arrived(self):
         """The stock recipes have been read: the checks that compare with them run again."""
@@ -999,40 +557,6 @@ class RecipePanel(QWidget):
             self._index = (key, rules.SetIndex(self._scanned, skip_path=self.path))
         return self._index[1]
 
-    def file_rows(self):
-        """File's rows for this panel (core/filemenu.py): New recipe… (Ctrl+N); Open a
-        recipe .sql… (Ctrl+O) and Reload from disk (F5); Save recipe (Ctrl+S), Save
-        recipe as… (Ctrl+Shift+S) and Save as template…."""
-        return [(self.new_button, "new"), (self.open_button, "open"), (self.reload_row, "reload"),
-                (self.save_button, "save"), (self.save_as_button, "save_as"), self.as_template]
-
-    def reload(self):
-        """File ▸ Reload from disk: the open recipe read again from its file, asking
-        first when it has changes not saved. False when nothing was read."""
-        if self.rf is None or self.path is None:
-            return False
-        if self.dirty and not may_reload(self, f"Recipe {self.rf.recipe_id}"):
-            return False
-        return self.open_path(self.path)
-
-    def _update_buttons(self):
-        has = self.rf is not None
-        self.reload_row.setEnabled(has and self.path is not None)
-        self.reload_row.setToolTip("Read the open recipe again from its file" if has and self.path is not None
-                                   else "Open a recipe first" if not has
-                                   else "A new recipe has no file to read again")
-        self.save_button.setEnabled(has)         # a recipe with no file yet: Save asks where (`save`)
-        self.save_button.setToolTip("Write the open recipe into its file" if has and self.path is not None else
-                                    "Open or start a recipe first" if not has else
-                                    "A new recipe has no file yet: this asks where to put it, as "
-                                    f"{hint(SAVE_AS)} does")
-        self.save_as_button.setEnabled(has)
-        self.save_as_button.setToolTip("Write the recipe into a file you choose" if has
-                                       else "Open or start a recipe first")
-        self.as_template.setEnabled(has)
-        self.as_template.setToolTip(
-            "Save a copy of the recipe open into your templates folder. The recipe open is not changed."
-            if has else "Open or start a recipe first")
 
     # ---- the folder ------------------------------------------------------------------------
     def scan(self, folder):
@@ -1047,54 +571,9 @@ class RecipePanel(QWidget):
         self._scan.done.connect(self._scanned_in)
         self._scan.start()
 
-    def _scanned_in(self, found, skipped, folder):
-        if folder != self._scanned_folder:
-            return
-        self._scanned, self._skipped = found, skipped
-        self._index = None
-        self.status.setText(self.status.text() + f"  Read {len(found)} recipe{'s' if len(found) != 1 else ''} in the "
-                            "folder for the checks across files.")
-        self._refresh()
-
-    def waiting_for_scan(self):
-        return self._scan is not None and self._scan.isRunning()
 
     # ---- saving ----------------------------------------------------------------------------
-    def save(self):
-        """Ctrl+S: into the file the recipe has; a new one has none, so it asks for one as Save
-        as does."""
-        if self.rf is None:
-            return False
-        if self.path is None:
-            return self.save_as()
-        return self._write(self.path)
 
-    def save_as(self):
-        if self.rf is None:
-            return False
-        base = default_file_name(self.rf, self.names)
-        where, made = (os.path.dirname(self.path) if self.path else self.folder), []
-        if not self.path:
-            _name, into = projectfolders.for_current(self.projects, projectfolders.RECIPES)
-            if into:
-                where, made = into, projectfolders.make_for_dialog(into)
-        path = self.ask_save(os.path.join(where, base))
-        if not path:
-            projectfolders.unmake(made)
-            return False
-        if not path.lower().endswith(".sql"):
-            path += ".sql"
-        name = os.path.basename(path)
-        if "_" in name:
-            self.status.setText(f"Not saved: {name!r} has an underscore. File names here "
-                                "may have spaces but never an underscore.")
-            self.alert("Not saved", f"The name {name!r} has an underscore; choose one "
-                                    "without (spaces are fine).")
-            projectfolders.unmake(made)
-            return False
-        written = self._write(path)
-        projectfolders.unmake(made)          # only a folder left empty: one saved into stays
-        return written
 
     def _stop_scan(self):
         """Stop the folder read before a file is swapped in: on Windows a file another
@@ -1106,70 +585,9 @@ class RecipePanel(QWidget):
         self._scan.wait()
         return self._scanned_folder
 
-    def _write(self, path):
-        """Write the recipe to `path`, unless that lies in a base ACE folder: that
-        folder is ACE's own, whatever the recipe came from (library, his own file,
-        or new), and a save there is refused."""
-        inside = self._in_base(path)
-        if inside:
-            self.status.setText(f"Not saved: {inside} is the Base ACE folder, which is ACE's own "
-                                "and only read. Save in a project folder.")
-            self.alert("Not saved", f"{inside} is the Base ACE folder, which is ACE's own: "
-                                    "save in a project folder.")
-            return False
-        self.flush()
-        if not self._gate_id(path):
-            return False
-        text = self.sql()
-        stopped = self._stop_scan()
-        try:
-            safewrite.write_text(path, text)
-        except OSError as e:
-            self.status.setText(f"Not saved: {e}")
-            self.alert("Not saved", str(e))
-            if stopped:
-                self.scan(stopped)
-            return False
-        self.path = path
-        self.rf.path = path
-        self.dirty = False
-        self.from_stock = False
-        self.status.setText(f"Saved {os.path.basename(path)}." + self._note)
-        self._remember(os.path.dirname(path))
-        if stopped and self._scanned_folder == stopped:
-            self.scan(stopped)           # the stopped read was cut short: read the folder again
-        self._rescan_saved(path)
-        if self.projects is not None and hasattr(self.projects, "wrote"):
-            self.projects.wrote(path)    # the one door every save goes through: the Project panel's Recipes page
-        self._update_buttons()
-        self._refresh()
-        return True
 
     # ---- the window closing: asked by the shell with every panel's work -------------------
-    def unsaved_work(self):
-        """The open recipe, when it has changes not saved; a new one says that Save
-        all cannot name its file."""
-        if not self.has_unsaved():
-            return []
-        what = f"recipe {self.rf.recipe_id}"
-        if self.path is None:
-            return [what + f" (new: {hint(SAVE_AS)} asks for its file name, so Save all skips it)"]
-        return [f"{what} ({os.path.basename(self.path)})"]
 
-    def save_unsaved(self):
-        """Save all: the recipe written into its own file; [why not]."""
-        if not self.has_unsaved():
-            return []
-        if self.path is None:
-            return [f"recipe {self.rf.recipe_id} not saved: it is new, so {hint(SAVE_AS)}, on the Recipes "
-                    "panel, asks for its file name"]
-        if self.save():
-            return []
-        return [f"recipe {self.rf.recipe_id} not saved: {self.status.text()}"]
-
-    def discard_unsaved(self):
-        self.dirty = False
-        self._let_go = True
 
     def _rescan_saved(self, path):
         """Put the file just written into the folder's set, so the checks see it."""
@@ -1184,16 +602,4 @@ class RecipePanel(QWidget):
         self._scanned = [f for f in self._scanned if os.path.normcase(os.path.abspath(f.path)) != here] + [fresh]
         self._index = None
 
-    def closeEvent(self, event):
-        if self._scan is not None:
-            self._scan.requestInterruption()
-            self._scan.wait()
-        if self._facts_thread is not None:
-            self._facts_thread.requestInterruption()
-            self._facts_thread.wait()
-        self.library.stop()
-        super().closeEvent(event)
 
-
-def build(services):
-    return RecipePanel(services)

@@ -165,7 +165,6 @@ F_HEARTBEAT, F_BUY, F_SELL = 1, 37, 38
 B_MAGIC = 39
 MERCH_MAX = 1000000
 SELL_PRICE, BUY_PRICE = 1.5, 0.9    # base ACE's commonest
-KILL_QUEST = 45                     # PropertyString.KillQuest
 
 # the gestures offered: (words, MotionCommand); the four the fact sheet's stock sets use
 GESTURES = (("None", 0), ("Bow", 0x1300007D), ("Wave", 0x13000087), ("Nod", 0x13000083),

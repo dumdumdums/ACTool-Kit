@@ -76,6 +76,7 @@ from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
 from PySide6.QtWidgets import QCheckBox, QDoubleSpinBox, QVBoxLayout, QWidget
 
 from core import look3d
+from core import gcwindow
 from core import places as P
 from core.dat import graphicsizes as GS
 from core.dat import particles
@@ -393,6 +394,7 @@ class GraphicView(look3d.LookView):
     def _start_effects(self, number, g):
         self.view.set_particle_models(g.kit, replace=True)
         if self.thread is None:
+            gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
             self.thread = QThread()
             self.runner = Runner()
             self.runner.moveToThread(self.thread)

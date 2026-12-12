@@ -56,6 +56,7 @@ import zlib
 
 from core.placement import rotate
 from . import cells, container, land, models
+from .. import safewrite
 
 VERSION = 1
 BLOCKS = 255                    # landblocks a side, 0x00 to 0xFE
@@ -251,13 +252,7 @@ def _write(where, s):
     head = json.dumps({"kinds": s.kinds, "buildings": s.buildings, "unread": s.unread}
                       ).encode("utf-8")
     parts = [head, zlib.compress(bytes(s.present), 6), zlib.compress(bytes(s.pixels), 6)]
-    tmp = where + ".part"
-    with open(tmp, "wb") as f:
-        f.write(MAGIC)
-        for p in parts:
-            f.write(struct.pack("<I", len(p)))
-            f.write(p)
-    os.replace(tmp, where)
+    safewrite.write_bytes(where, MAGIC + b"".join(struct.pack("<I", len(p)) + p for p in parts))
     folder = os.path.dirname(where)
     for name in os.listdir(folder):            # a kept file for other dats: thrown away
         full = os.path.join(folder, name)

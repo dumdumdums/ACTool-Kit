@@ -23,7 +23,7 @@ copies of ACE's own weenies (each reading the library above when no folder holds
 kind). Each used to ask for its
 own folders, in its own menu, and the user did not find them. So there is one
 setting - the folder of an ACE-World checkout, or several, **the most authoritative
-first** (the patches before ACE-World, as `tools/build_index.py`'s roots are) - kept
+first** (the patches before ACE-World, as `tools/build index.py`'s roots are) - kept
 under a key no panel owns (`base ace/folders`), handed to panels as the `baseace`
 service (`app.py`), and looked into here.
 

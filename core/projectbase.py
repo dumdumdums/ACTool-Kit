@@ -40,7 +40,8 @@ import json
 import os
 from dataclasses import dataclass, field
 
-from . import baseace
+from . import baseace, clothingstock
+from .folderwalk import sql_files
 from . import projectsql as psql
 
 # every table a file of ACE-World's begins with that the toolkit knows, so that a folder
@@ -62,6 +63,7 @@ class BaseLists:
     rows: dict = field(default_factory=dict)
     said: dict = field(default_factory=dict)
     recipe_ids: set = field(default_factory=set)
+    clothing_ids: frozenset = frozenset()    # the client portal dat's ClothingBase ids (`core.clothingstock`)
 
 
 def _key(kind, row):
@@ -70,14 +72,6 @@ def _key(kind, row):
     if kind == psql.RECIPE:
         return row[0]
     return (row[0], row[1])
-
-
-def sql_files(folder):
-    for dirpath, dirs, names in os.walk(folder):
-        dirs[:] = [d for d in sorted(dirs) if not d.startswith(".")]
-        for name in sorted(names):
-            if name.lower().endswith(".sql"):
-                yield os.path.join(dirpath, name)
 
 
 def shipped_treasure(kind):
@@ -124,12 +118,14 @@ def _from_library(out, kind, roots, stop):
                       f"Base ACE: the built-in library holds no {word}s.")
 
 
-def read(roots, recipe_folders, cache_root, should_stop=None):
+def read(roots, recipe_folders, cache_root, should_stop=None, dat=None):
     """The BaseLists of base ACE's folders `roots` (the most authoritative first)
-    and its recipe folders, caching under `cache_root`. Touches no widget."""
+    and its recipe folders, caching under `cache_root`, and the ClothingBase ids of the portal dat `dat`. Touches no widget."""
     from .recipe import library
     out = BaseLists()
     stop = should_stop or (lambda: False)
+    if dat:
+        out.clothing_ids = clothingstock.read_ids(dat)
     found, _missing = baseace.find_kinds(roots, TABLES)
     paths, where = [], {}
     for kind in WANTED:

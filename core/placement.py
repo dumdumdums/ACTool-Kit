@@ -71,6 +71,7 @@ import os
 import re
 
 from core import linkable
+from core.dat import datmath
 from core.weenie.sqlread import (BAD, COMMENT, LINE, PUNCT, WORD, plain_header, plain_row,
                                  read_text, tokenize)
 
@@ -92,6 +93,7 @@ PHYSICS_STATE = 93                      # PropertyInt.PhysicsState
 # PropertyInt MaxGeneratedObjects 81, InitGeneratedObjects 82; PropertyFloat
 # RegenerationInterval 41; PropertyString GeneratorEvent 34 (ACE.Entity/Enum/Properties)
 MAX_GENERATED, INIT_GENERATED, REGENERATION, GENERATOR_EVENT = 81, 82, 41, 34
+HEAR_SIGNALS, HEAR_SIGNALS_RADIUS = 290, 291   # PropertyInt HearLocalSignals, HearLocalSignalsRadius
 ETHEREAL = 13                           # PropertyBool
 
 # How a thing came to be where it is drawn
@@ -173,7 +175,7 @@ class Facts:
     """What placing a weenie needs to know about it."""
     __slots__ = ("wcid", "name", "setup", "scale", "radius", "generator_type", "path",
                  "weenie_type", "physics_state", "bools", "max_generated", "init_generated",
-                 "regeneration", "generator_event")
+                 "regeneration", "generator_event", "hears", "hear_radius")
 
     def __init__(self, wcid):
         self.wcid = wcid
@@ -191,6 +193,9 @@ class Facts:
         self.max_generated = self.init_generated = 0
         self.regeneration = 0.0
         self.generator_event = ""
+        # PropertyInt HearLocalSignals 290 and HearLocalSignalsRadius 291, an unset one reading 0
+        # (WorldObject_Properties.cs:3076-3079 at ACEmulator/ACE @ aadedb3 7aab12b)
+        self.hears = self.hear_radius = 0
 
 
 class Reading:
@@ -451,6 +456,10 @@ def read_sql(text, path=None):
                     fact(wcid).generator_event = str(v or "")
                 elif table == "weenie_properties_int" and kind == GENERATOR_TYPE:
                     fact(wcid).generator_type = v
+                elif table == "weenie_properties_int" and kind == HEAR_SIGNALS:
+                    fact(wcid).hears = v if isinstance(v, int) else 0
+                elif table == "weenie_properties_int" and kind == HEAR_SIGNALS_RADIUS:
+                    fact(wcid).hear_radius = v if isinstance(v, int) else 0
                 elif table == "weenie_properties_int" and kind == PHYSICS_STATE:
                     fact(wcid).physics_state = v if isinstance(v, int) else None
                 elif table == "weenie_properties_bool" and kind == ETHEREAL:
@@ -497,6 +506,9 @@ def rotation_for_heading(degrees):
     return (math.cos(z_rot / 2), 0.0, 0.0, math.sin(z_rot / 2))
 
 
+rotate = datmath.rotate           # others import it from here
+
+
 def multiply(a, b):
     """System.Numerics a * b, (w, x, y, z): b's turn first, then a's."""
     aw, ax, ay, az = a
@@ -530,18 +542,6 @@ def landblock_after(cell, x, y):
         elif axis == 1 and 0 <= by + off <= 254:
             by += off
     return (bx << 8) | by
-
-
-def rotate(q, v):
-    """Vector3.Transform(v, q)."""
-    w, x, y, z = q
-    vx, vy, vz = v
-    tx = 2 * (y * vz - z * vy)
-    ty = 2 * (z * vx - x * vz)
-    tz = 2 * (x * vy - y * vx)
-    return (vx + w * tx + (y * tz - z * ty),
-            vy + w * ty + (z * tx - x * tz),
-            vz + w * tz + (x * ty - y * tx))
 
 
 # ---- laying things out ------------------------------------------------------

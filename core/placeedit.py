@@ -368,11 +368,17 @@ def number(v):
     return fmt_single(v)
 
 
-def teleloc(cell, origin, rotation):
-    """ACE's @teleloc comment for a position (LandblockInstanceWriter.cs:62)."""
+def teleloc_command(cell, origin, rotation):
+    """The line /teleloc reads, as ACE writes it (LandblockInstanceWriter.cs:62; the command,
+    AdminCommands.cs:912-958): `@teleloc 0x01550100 [20.000000 20.000000 0.000000] w x y z`."""
     o = " ".join(fmt_f6_single(v) for v in origin)
     r = " ".join(fmt_f6_single(v) for v in rotation)
-    return f"/* @teleloc 0x{cell:08X} [{o}] {r} */"
+    return f"@teleloc 0x{cell:08X} [{o}] {r}"
+
+
+def teleloc(cell, origin, rotation):
+    """ACE's @teleloc comment for a position (LandblockInstanceWriter.cs:62)."""
+    return f"/* {teleloc_command(cell, origin, rotation)} */"
 
 
 def _pair(row):
@@ -556,6 +562,15 @@ class Building:
     def can_undo(self):
         return bool(self._undo)
 
+    def undo_words(self):
+        """What Undo would take back, in words ("turned to face 84.6\u00b0"), "" for a step
+        not named, or None with nothing to undo (a landblock tab's Edit \u25b8 Undo tip)."""
+        return (self._undo_info[-1][0] or "") if self._undo else None
+
+    def redo_words(self):
+        """What Redo would do again, in words, "" for a step not named, or None."""
+        return (self._redo_info[-1][0] or "") if self._redo else None
+
     def can_redo(self):
         return bool(self._redo)
 
@@ -576,6 +591,22 @@ class Building:
             self._undo_info.append(info)
             return True
         return False
+
+    def hold(self):
+        """Everything Undo and Redo know, as it is now: `back_to` puts it back exactly, the
+        history with it, so steps tried and then refused leave no trace (Write the traps…,
+        whose instances are added before Save's questions and taken away again if one is
+        refused)."""
+        return (self._state(), list(self._undo), list(self._undo_info), list(self._redo),
+                list(self._redo_info), self._saved_at, self.last_info, set(self.base_guids))
+
+    def back_to(self, held):
+        state, undo, undo_info, redo, redo_info, saved_at, last, base_guids = held
+        self.base_guids = set(base_guids)       # Include them's GUIDs passed over (`include`)
+        self._set_state(state)
+        self._undo, self._undo_info = list(undo), list(undo_info)
+        self._redo, self._redo_info = list(redo), list(redo_info)
+        self._saved_at, self.last_info = saved_at, last
 
     def changed(self):
         """Whether it differs from what was read or last written: the history is at
@@ -969,6 +1000,15 @@ class Building:
                 out.append((i, why))
             else:
                 out += [(i, what) for what in self._server_check(it, cell, origin, _r)]
+            if kind == IN_CELL and cell in getattr(self.plan, "past", ()):
+                # the landblock's own list of cells stops at its count
+                # (Physics/Common/Landblock.cs:676-694, ACE 7aab12b), but a cell named is
+                # loaded whatever its number (LScape.cs:146-160): made there, warned of
+                out.append((i, f"its cell 0x{cell:08X} is past this landblock's count of "
+                               f"{self.plan.num_cells:,} cells: the server makes it there "
+                               f"because the cell is named, but the landblock's own list of cells "
+                               f"leaves it out, and that part of the map is hidden unless the "
+                               f"Legend's \"Cells past the count\" is ticked"))
             if kind == IN_CELL and not outdoors:
                 found = self._cell_at(tuple(origin))
                 if found is None:
@@ -1157,16 +1197,7 @@ class Building:
                                + (";" if k == len(mine) - 1 else ""))
         return "\n".join(out) + "\n"
 
-    # -- one row's SQL, and SQL typed back in (the SQL tab) --
-    def row_sql(self, i, names=None, lookups=None):
-        """Row i alone as it would be written: an instance's INSERT with its
-        @teleloc line and its links, or one generator row's INSERT."""
-        if self.mode == INSTANCES:
-            one = copy.copy(self)
-            one.items = [self.items[i]]
-            return one.instances_sql(names).split("\n", 2)[2]       # without the landblock's DELETE
-        return generator_rows_sql(self.generator, [self.generator_rows()[i]], lookups)
-
+    # -- SQL typed back in (a landblock tab's SQL view) --
     def _fits(self, rows):
         """Why rows read from typed SQL cannot be this building's, or None."""
         for r in rows:
@@ -1189,26 +1220,6 @@ class Building:
         texts = {c: t for c, t in row.text.items() if c not in skip and item.text.get(c) != t}
         item.put(**texts)
         return bool(texts)
-
-    def take_row(self, i, reading):
-        """Row i from SQL typed for it (`placement.read_sql`): the one instance, or
-        the one generator row, it holds - every field that differs is set, as one
-        step to undo. Returns (changed, why not): why is said when the text is not
-        one row of this building's kind, and then nothing is changed."""
-        rows = reading.instances if self.mode == INSTANCES else reading.generators
-        other = reading.generators if self.mode == INSTANCES else reading.instances
-        kind = "landblock instance" if self.mode == INSTANCES else "generator row"
-        if len(rows) != 1 or other:
-            return False, f"this is the SQL of one {kind}: {len(rows)} read from it"
-        why = self._fits(rows)
-        if why:
-            return False, why
-        skip = ("object_Id",) if self.mode == GENERATOR else ()
-        if not any(self.items[i].text.get(c) != t for c, t in rows[0].text.items() if c not in skip):
-            return False, None
-        self._step()
-        self._take(self.items[i], rows[0], skip)
-        return True, None
 
     def take_all(self, reading):
         """Every row from SQL typed for the whole of what is built, as one step: an
@@ -1367,13 +1378,9 @@ def weenie_file_roundtrips(path, lookups=None):
     from core.weenie.sqlread import SqlParseError, parse, read_text
     from core.weenie.sqlwrite import WeenieWriter
     try:
-        if hasattr(path, "read_text"):          # one of the base ACE library's (baseace.LibPath)
-            raw = path.data() or b""
-            text, newline = path.read_text()
-        else:
-            with open(path, "rb") as fh:
-                raw = fh.read()
-            text, newline = read_text(path)
+        with open(path, "rb") as fh:          # never the library's: `_weenie_file` refuses it first
+            raw = fh.read()
+        text, newline = read_text(path)
         w = parse(text, path)
     except (OSError, UnicodeDecodeError, ValueError, SqlParseError) as err:
         return None, None, f"it will not read: {err}"
@@ -1471,14 +1478,45 @@ class HotReach:
         self.radius, self.words, self.what = radius, words, what
 
 
-def reach_row_text(reaches):
-    """The Legend's row for the circles, named for what is laid out: {WCID: HotReach}."""
-    kinds = {r.what for r in reaches.values()}
-    if kinds == {"Hot spot"}:
-        return "Hot spot reach"
-    if kinds == {"Pressure plate"}:
-        return "Pressure plate reach"
-    return "Hot spot and pressure plate reach"
+def reach_row_text(what):
+    """The Legend's row for one kind's circles ("Hot spot" or "Pressure plate"): each kind
+    has its own row and tick, shown only while that kind is laid out."""
+    return f"{what} reach"
+
+
+SIGNAL_HEARING = "Signal hearing"
+
+
+def hear_reach(f, bodies):
+    """The signal-hearing circle of a weenie placed on the map (`HotReach`, what "Signal hearing"),
+    or None when its weenie does not hear local signals (HearLocalSignals, PropertyInt 290, 0
+    or unset). Read in ACE (ACEmulator/ACE @ 7aab12b): Entity/Landblock.cs:986-999 `EmitSignal`
+    hands a signal to every object on the SAME landblock whose HearLocalSignals is set when
+    `emitter.IsWithinUseRadiusOf(wo, wo.HearLocalSignalsRadius)`; WorldObjects/Use.cs:50-64
+    compares the cylinder distance (edge to edge, both bodies' radius and height) with that
+    radius; an unset HearLocalSignalsRadius reads 0 (WorldObject_Properties.cs:3076-3079). So
+    the circle is the listener's radius plus its own body radius; the sender's body adds more,
+    and is not drawn. `bodies` the Setup's spheres [(x, y, z, radius)] as the dat has them
+    (None: not known); the body is the biggest sphere, times the weenie's scale. Where it is
+    not known the circle is the radius alone and the words say so."""
+    if f is None or not getattr(f, "hears", 0):
+        return None
+    reach = float(f.hear_radius or 0)
+    body = None
+    if bodies:
+        body = max(s[3] for s in bodies) * (f.scale if f.scale else 1.0)
+    if body is None:
+        circle = reach
+        size = "Body size not known, so the circle is the radius alone."
+    else:
+        circle = reach + body
+        size = f"Its own body's radius ({body:.2f} m) is included."
+    words = (f"Hears local signals within {reach:g} m of its edge; only on this landblock. "
+             f"{size} The sender's own body adds more, and is not drawn.")
+    if not circle:
+        return HotReach(None, words + " No circle: its radius is 0 and its body size is not known.",
+                        SIGNAL_HEARING)
+    return HotReach(circle, words, SIGNAL_HEARING)
 
 
 def _met(touch, scale, body):

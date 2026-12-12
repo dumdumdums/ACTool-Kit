@@ -53,13 +53,13 @@ The property and emote numbers are the generated enums', never typed here.
 Nothing here is used to edit or save. Opening a weenie still goes through
 `parse_file`, which is the only thing that has been proved to round-trip.
 """
-import hashlib
-import json
 import os
 import re
 from dataclasses import dataclass
 
 from ..propmeta import ENUMS
+from .. import filecache
+from ..folderwalk import sql_files as iter_sql_files
 from .sqlread import MAX_FILE_BYTES
 
 # Matched against bytes: decoding 171 MB of SQL to find two numbers is most of the
@@ -105,8 +105,9 @@ _ACTION = re.compile(rb"\(\s*@parent_id\s*,\s*\d+\s*,\s*(%s)\b" % b"|".join(
     b"%d" % n for n in sorted(_OWN_QUEST | _EVENTS | {_SIGNAL})), re.I)
 _CATEGORY = re.compile(rb"`weenie_properties_emote`[^;]*?VALUES\s*\(\s*\d+\s*,\s*(\d+)", re.I)
 
-CACHE_VERSION = 8    # 6 added the facts, 7 STARTS and every own-quest action in STAMPS,
-                     # 8 the Template label and Generation signals left out of STARTS
+CACHE_VERSION = 9    # 6 added the facts, 7 STARTS and every own-quest action in STAMPS,
+                     # 8 the Template label and Generation signals left out of STARTS,
+                     # 9 a file's time kept to the nanosecond, not the whole second
 
 
 @dataclass
@@ -219,7 +220,7 @@ def facts_of_weenie(w):
     return got
 
 
-def scan_file(path):
+def scan_file(path, kept=None):
     """An Entry, or None if the file does not define a weenie.
 
     Deliberately forgiving: a file this cannot read is left out of the list rather
@@ -228,6 +229,10 @@ def scan_file(path):
     A file over the parser's size limit is left out unread. It could not be opened
     anyway, and reading it would cost its whole size in memory - a stray database
     dump in a weenie folder would be read in full just to be dropped.
+
+    `kept`, a list, is handed the bytes of a file read that holds no weenie, so a
+    caller that wants them next (`projects.scan_folder`'s classifier) does not open
+    the file a second time; nothing is put in it for a weenie or a file not read.
     """
     try:
         if os.path.getsize(path) > MAX_FILE_BYTES:
@@ -238,6 +243,8 @@ def scan_file(path):
         return None
     m = _WEENIE.search(raw)
     if not m:
+        if kept is not None:
+            kept.append(raw)
         return None
     name = ""
     block = _STRING_BLOCK.search(raw)
@@ -249,23 +256,20 @@ def scan_file(path):
     return Entry(path, int(m.group(1)), name, _text(m.group(2)), wtype, facts_of(raw, wtype, block))
 
 
-def iter_sql_files(folder, recursive=True):
-    """Every .sql file under a folder, in a stable order, skipping dot-directories."""
-    for dirpath, dirs, names in os.walk(folder):
-        dirs[:] = [d for d in sorted(dirs) if not d.startswith(".")]
-        for name in sorted(names):
-            if name.lower().endswith(".sql"):
-                yield os.path.join(dirpath, name)
-        if not recursive:
-            break
-
-
 class Cache:
     """Index results from last time, keyed by path, size and mtime.
 
     A weenie file that has not changed is not read again, which turns reopening a
     large folder from seconds into nothing. The key includes the size as well as the
-    mtime because mtime alone has one-second granularity on some filesystems.
+    mtime (to the nanosecond) because mtime alone is coarse on some filesystems.
+
+    A file that holds no weenie is remembered too, as a row of its size and mtime
+    alone (`put_empty`), under the same key: forgotten instead, every such file (a
+    project's quests, events, landblocks) was opened and read in full on every scan,
+    however long unchanged. A cache written before those rows existed has the same
+    version and loads as it is; its weenies are answered from it and each file with no
+    weenie is read once more, then remembered. Code from before them reads such a row
+    as no entry and reads the file, as it always did.
     """
 
     def __init__(self, path):
@@ -277,23 +281,14 @@ class Cache:
         # rewrote all of it - 4.1MB and 0.44s for 20,773 weenies - to say the
         # same thing again.
         self.changed = True
-        self._load()
-
-    def _load(self):
-        try:
-            with open(self.path, encoding="utf-8") as fh:
-                blob = json.load(fh)
-        except (OSError, ValueError):
-            return
-        if isinstance(blob, dict) and blob.get("version") == CACHE_VERSION:
-            got = blob.get("files")
-            if isinstance(got, dict):
-                self.data = got
-                self.changed = False
+        got = filecache.read(self.path, CACHE_VERSION)
+        if got is not None:
+            self.data = got
+            self.changed = False
 
     def get(self, path, st):
         row = self.data.get(path)
-        if not row or len(row) != 7 or row[0] != st.st_size or row[1] != int(st.st_mtime):
+        if not row or len(row) != 7 or row[0] != st.st_size or row[1] != st.st_mtime_ns:
             return None
         if st.st_size > MAX_FILE_BYTES:
             return None             # cached before the limit existed; the rescan drops it
@@ -303,12 +298,21 @@ class Cache:
     def put(self, entry, st):
         self.misses += 1
         self.changed = True
-        self.data[entry.path] = [st.st_size, int(st.st_mtime), entry.class_id,
+        self.data[entry.path] = [st.st_size, st.st_mtime_ns, entry.class_id,
                                  entry.name, entry.class_name, entry.type, entry.facts]
 
-    def forget(self, path):
-        if self.data.pop(path, None) is not None:
+    def known_empty(self, path, st):
+        """True when the file was read before, as it is now, and held no weenie."""
+        row = self.data.get(path)
+        return bool(row) and len(row) == 2 and row[0] == st.st_size and row[1] == st.st_mtime_ns
+
+    def put_empty(self, path, st):
+        """Remember that the file, as it is now, holds no weenie."""
+        row = [st.st_size, st.st_mtime_ns]
+        if self.data.get(path) != row:
+            self.misses += 1
             self.changed = True
+            self.data[path] = row
 
     def save(self, keep=None):
         """Write the cache, dropping entries for files that are no longer there.
@@ -323,21 +327,12 @@ class Cache:
             self.data = kept
         if not self.changed:
             return
-        try:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            tmp = self.path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                # dumps, not dump: the same text from the C encoder (dump runs
-                # Python's own), 0.03s against 0.08s for 50,331 entries
-                fh.write(json.dumps({"version": CACHE_VERSION, "files": self.data}))
-            os.replace(tmp, self.path)
+        if filecache.save(self.path, CACHE_VERSION, self.data):
             self.changed = False
-        except (OSError, ValueError, TypeError):
-            pass
 
 
 def index_folder(folder, recursive=True, cache=None, on_batch=None,
-                 should_stop=None, batch=1000, entries=None, unread=None):
+                 should_stop=None, batch=1000, entries=None, unread=None, on_unread=None):
     """[(path, wcid, name)] for a folder.
 
     `on_batch(rows, done, total)` is called as results arrive, so a caller can show
@@ -349,6 +344,12 @@ def index_folder(folder, recursive=True, cache=None, on_batch=None,
     each file's whole entry (class name and type too), in the order walked, and
     `unread` the path of each file reached that gave none. Asking the cache again
     for them afterwards cost a second `os.stat` of every file and a second walk.
+
+    `on_unread(path, st, raw)` is called for each such file as it is reached: `st` its
+    `os.stat` (None when that failed or no cache was given), `raw` its bytes when this
+    walk read them, None when it did not (the cache knew it holds no weenie, or it
+    could not be read). With a cache, a file with no weenie is remembered as one
+    (`Cache.put_empty`) and not opened again until it changes.
     """
     files = list(iter_sql_files(folder, recursive))
     total = len(files)
@@ -357,26 +358,31 @@ def index_folder(folder, recursive=True, cache=None, on_batch=None,
         if should_stop is not None and should_stop():
             break
         seen.add(path)
-        entry = None
+        entry = st = None
+        kept = [] if on_unread is not None else None
         if cache is not None:
             try:
                 st = os.stat(path)
             except OSError:
                 if unread is not None:
                     unread.append(path)
+                if on_unread is not None:
+                    on_unread(path, None, None)
                 continue
             entry = cache.get(path, st)
-            if entry is None:
-                entry = scan_file(path)
+            if entry is None and not cache.known_empty(path, st):
+                entry = scan_file(path, kept)
                 if entry is not None:
                     cache.put(entry, st)
+                else:
+                    cache.put_empty(path, st)
         else:
-            entry = scan_file(path)
+            entry = scan_file(path, kept)
         if entry is None:
-            if cache is not None:
-                cache.forget(path)
             if unread is not None:
                 unread.append(path)
+            if on_unread is not None:
+                on_unread(path, st, kept[0] if kept else None)
             continue
         if entries is not None:
             entries.append(entry)
@@ -413,14 +419,4 @@ def names_said(paths, limit=3):
     return ": " + ", ".join(said) + (f" and {more:,} more" if more > 0 else "")
 
 
-def cache_path_for(folder, root):
-    """Where a folder's cache lives: one file per folder, named after it.
-
-    The digest is sha1 and not `hash()`, which is seeded per process for strings:
-    that would hand every run a different filename and the cache would never once
-    be read.
-    """
-    full = os.path.abspath(folder)
-    safe = re.sub(r"[^0-9A-Za-z]+", "-", full).strip("-")
-    stamp = hashlib.sha1(full.encode("utf-8")).hexdigest()[:10]
-    return os.path.join(root, f"{safe[-60:]}-{stamp}.json")
+cache_path_for = filecache.path_for      # where a folder's cache lives; the name every reader took from here

@@ -24,10 +24,9 @@ pick it is (a file, or a folder) and a sentence on what reads it:
     panel draws first and the icon browser's "Highres" choice;
   * `weenies` - the weenie folder: the one the Weenie panel lists, and the one the
     Appearance editor's names come from;
-  * `mod` - the CustomClothingBase mod's folder (read by the Appearance editor; written
-    only by its own "Put on server", after a question - that rule is the panel's
-    and is not touched here);
-  * `staging` - where templates are saved before they are put on the server;
+  * `mod` - the CustomClothingBase mod's folder (read by the Appearance editor; a
+    save of a look writes straight into it, the Appearance editor's and the NPC
+    Builder's - that is theirs and not touched here);
   * `baseace` - the base ACE folder, which is `core.baseace`'s setting: this
     reads it and sets it through that service and keeps no copy;
   * `serverlandblocks` - the server's landblock folders: every GUID their landblock
@@ -40,7 +39,7 @@ pick it is (a file, or a folder) and a sentence on what reads it:
     first-run prompt offers one it finds (`suggest_content`).
 
 **The menu, reduced**: the Folders menu shows the three dats,
-the content folder, the mod's folder and the staging folder (`MAIN`); the Weenie
+the content folder and the mod's folder (`MAIN`); the Weenie
 folder, the extra weenie folders, the server landblock folders and the base ACE
 folder (`OTHER`) sit under one sub-menu, "Other folders (optional)": projects in the
 content folder and the built-in library replace them. Each still works as before and
@@ -57,12 +56,9 @@ content folder is set (whatever dat was found), the shell offers one small windo
 a run (and from Folders \u25b8 "Set up folders\u2026" at any time). It asks for the
 client's dat folder (the portal, cell and highres dats are found in it by their
 contents), the content folder and the mod's folder, each with what was found by
-itself, and offers `Documents\\ACToolkit\\staging` for templates (`FIRST_STAGING`,
-which is `tailor.STAGING_PARTS`, also the staging place's default while nothing is
-set). Nothing is made on disk but that staging folder, on his OK. Templates saved in
-the old default, `Documents\\AC Toolkit\\Clothing staging`, are copied once into the
-new one when the default is first in use (`Places.carry_staging`); the old folder is
-left as it is.
+itself. Nothing is made on disk. There is no staging folder any more: a
+look is saved into the mod's folder, and what is left in the old staging folder is
+not read, copied or deleted.
 
 **Places that hold a list** (`SEVERAL`: base ACE, server landblock folders, extra
 weenie folders): `all(key)` is the list, `get(key)` its first, `add` appends (never
@@ -85,14 +81,12 @@ portal dat in use or in a client install, and the highres dat the same way, by
 its name (its header says portal dat, `core.dat.locate`); the weenie folder: the one set and nothing else - a folder he has forgotten
 stays "not set", never found by itself, and is not moved over again from an old
 key (each move is made once); the mod: the one
-set, else where a server keeps it if it is there (`ACTK_MOD` moves that); the
-staging folder: the one set, else "ACToolkit\\staging" in documents
-(`ACTK_DOCUMENTS` moves that). `how(key)` says which ("set", "found" or "").
-The sandbox sets all three environment overrides, so no suite reads a real dat,
-his mod or his templates.
+set, else where a server keeps it if it is there (`ACTK_MOD` moves that).
+`how(key)` says which ("set", "found" or ""). The sandbox sets the
+environment overrides, so no suite reads a real dat or his mod.
 
-**The settings it owns** are `places/dat`, `places/celldat`, `places/highdat`, `places/weenies`,
-`places/mod` and `places/staging`, through `core.settings` alone. They were kept
+**The settings it owns** are `places/dat`, `places/celldat`, `places/highdat`, `places/weenies`
+and `places/mod`, through `core.settings` alone. They were kept
 by the panels, each its own copy, and are moved in two steps (`MOVES`), each made
 once and marked done (`places/moved`, then `places/moved panels`): first the
 Appearance editor's `models/...` keys; then, for a place still empty, the other panels'
@@ -103,11 +97,6 @@ browser's) is kept. A dat whose name says it is client_highres.dat (the icon
 browser could open one) is not taken for the portal dat. The old keys are left,
 not deleted, so an older copy of the program still finds them, and are never read
 again. Forgetting a place stores "" under its key.
-
-**The one question kept here.** A staging folder that is where the mod reads its
-files makes every Save live on a server. `question(key, value)` gives the
-question to ask before such a value is taken, or None; the menu and the panel
-ask it with their own dialogs.
 
 **Listening.** `listen(method)` calls a bound method with the key that changed;
 held weakly, so a closed panel just stops hearing. A change made through
@@ -121,10 +110,9 @@ using, or which Folders entry sets what is missing (`hint`).
 import os
 import weakref
 
-from core.dat import tailor
 
-DAT, CELLDAT, HIGHDAT, WEENIES, MOD, STAGING, BASEACE, CONTENT = (
-    "dat", "celldat", "highdat", "weenies", "mod", "staging", "baseace", "content")
+DAT, CELLDAT, HIGHDAT, WEENIES, MOD, BASEACE, CONTENT = (
+    "dat", "celldat", "highdat", "weenies", "mod", "baseace", "content")
 SERVERLB, EXTRAWEENIES = "serverlandblocks", "extraweenies"
 SEVERAL = (BASEACE, SERVERLB, EXTRAWEENIES)       # the places that hold a list of folders
 LIST_MOVED = "places/moved lists"
@@ -134,8 +122,7 @@ FILE, FOLDER = "file", "folder"
 PREFIX = "places/"
 MOVED = "places/moved"
 FORGOTTEN = "places/forgotten/"
-OLD_KEYS = {DAT: "models/dat", WEENIES: "models/weenies", MOD: "models/mod",
-            STAGING: "models/staging"}
+OLD_KEYS = {DAT: "models/dat", WEENIES: "models/weenies", MOD: "models/mod"}
 # The other panels' own copies, moved after the Appearance editor's: for each place,
 # the old keys in the order they win.
 PANEL_KEYS = {DAT: ("panel.icons.dat", "panel.batch.dat", "panel.placement.portal"),
@@ -170,16 +157,13 @@ PLACES = (
           "The client's highres dat (client_highres.dat)", "Client dats (*.dat);;All files (*)"),
     Place(CONTENT, "Server content folder", FOLDER,
           "The server's content folder, as ACE's content_folder setting names it (for example "
-          "C:\\ACE\\Server\\Content): each project is a folder inside it, laid out as ACE lays out "
-          "a content folder - sql\\weenies, sql\\landblocks, json\\weenies and the rest.",
+          "C:\\ACE\\Server\\Content): each project is a folder inside it, with sql\\weenies, "
+          "sql\\landblocks, json\\weenies and the other sub folders AC Toolkit makes in it.",
           "The server's content folder"),
     Place(MOD, "Clothing mod folder", FOLDER,
           "The CustomClothingBase mod's folder (or its json folder): its files are merged over "
-          "the dat's ClothingBases. Read; written only by \"Put on server\", after a question.",
+          "the dat's ClothingBases, and a look you save is written into it, live on the server at once.",
           "The CustomClothingBase mod's folder"),
-    Place(STAGING, "Template staging folder", FOLDER,
-          "Where the Appearance editor's Templates tab saves templates. The server does not read it.",
-          "The folder templates are saved into"),
     Place(WEENIES, "Weenie folder", FOLDER,
           "The weenies the Weenie panel lists, and whose names name the Appearance editor's "
           "Setups, models and textures.",
@@ -202,7 +186,7 @@ PLACES = (
 )
 BY_KEY = {p.key: p for p in PLACES}
 DAT_KEYS = (DAT, CELLDAT, HIGHDAT)
-MAIN = (DAT, CELLDAT, HIGHDAT, CONTENT, MOD, STAGING)        # the Folders menu itself
+MAIN = (DAT, CELLDAT, HIGHDAT, CONTENT, MOD)        # the Folders menu itself
 OTHER = (WEENIES, EXTRAWEENIES, SERVERLB, BASEACE)          # under "Other folders (optional)"
 OTHER_TITLE = "Other folders (optional)"
 OTHER_TIP = ("Folders the toolkit read before projects lived in the server's content folder. "
@@ -218,8 +202,6 @@ DAT_WORDS = {"portal": "the client's portal dat (client_portal.dat)",
 # separator) replaces the list - the sandbox points it nowhere, so no test finds his
 CONTENT_FOLDERS = (r"C:\ACEmulator\Server\Content",
                    "~/ACE/Server/Content")
-STAGING_CARRIED = "places/moved staging"      # the old default staging folder was copied (or was not there)
-FIRST_STAGING = tailor.STAGING_PARTS          # the first-run prompt's staging folder, and the default: one constant
 
 
 def refusal(key, path, kind_of=None):
@@ -294,23 +276,6 @@ def documents_folder():
         return QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation)
     except Exception:
         return os.path.expanduser("~")
-
-
-def default_staging_folder(own, documents=None):
-    """Where templates are saved: the folder set, else one of its own in the
-    user's documents (core.dat.tailor.staging_default), made only when something
-    is first saved into it."""
-    if own:
-        return own
-    return tailor.staging_default(documents_folder() if documents is None else documents)
-
-
-def same_text(mod_folder):
-    """The question asked before templates would be saved where the mod reads."""
-    from core.dat import modjson
-    return (f"Templates would be saved straight into {modjson.json_dir(mod_folder)}, which the "
-            "server reads: every Save would be live at once, with no \"Put on server\" step "
-            "in between.\n\nAre you sure?")
 
 
 def short(path, room=32):
@@ -419,8 +384,6 @@ class Places:
         self._found_cell = None       # the cell dat likewise
         self._found_high = None       # the highres dat likewise: (portal dat, path)
         self._listeners = []
-        self._carried_checked = False
-        self.staging_said = ""        # what the carry of the old staging folder did, as a sentence
         migrate()
         migrate_lists(baseace)
         baseace.listen(self._baseace_changed)
@@ -472,42 +435,7 @@ class Places:
             return self._found_high[1]
         if key == MOD:
             return default_mod_folder(own)
-        if key == STAGING:
-            if not own:
-                self._carry_staging()
-            return default_staging_folder(own, self.documents)
         return own
-
-    def _carry_staging(self):
-        """With the default in use, copy the old default's files in, once (flag
-        `places/moved staging`; a set place is never touched, and the flag waits).
-        Runs on the thread that first asks: 500 small files took 0.07-0.12s (0.3s cold)
-        in the container; once only."""
-        if self._carried_checked:
-            return
-        self._carried_checked = True
-        from core import settings
-        if settings.load_value(STAGING_CARRIED, False, cast=bool):
-            return
-        docs = os.environ.get("ACTK_DOCUMENTS") or self.documents or documents_folder()
-        old, new = tailor.old_staging_default(docs), tailor.staging_default(docs)
-        if not os.path.isdir(old) or tailor.same_folder(new, self.get(MOD)) \
-                or os.path.normcase(os.path.realpath(old)) == os.path.normcase(os.path.realpath(new)):
-            settings.save_value(STAGING_CARRIED, True)
-            return
-        try:
-            copied, skipped = tailor.carry_staging(old, new)
-        except OSError as e:
-            self.staging_said = f"Templates in {old} could not be copied to {new}: {e}. {old} was left as it is."
-            return                    # not marked: tried again next run
-        settings.save_value(STAGING_CARRIED, True)
-        if not copied:
-            return                    # said only when something was copied
-        said = f"Copied {len(copied)} template file{'s' if len(copied) != 1 else ''} from {old} to {new}"
-        if skipped:
-            said += (f"; {len(skipped)} already there and not replaced: "
-                     + ", ".join(skipped[:3]) + (f" and {len(skipped) - 3} more" if len(skipped) > 3 else ""))
-        self.staging_said = said + f". {old} was left as it is."
 
     def forgotten(self, key):
         """True for a dat place he chose Forget on: it stays empty - no install found
@@ -536,15 +464,6 @@ class Places:
             return [f for f in was if f and isinstance(f, str)]
         value = self.get(key)
         return [value] if value else []
-
-    def question(self, key, value):
-        """What to ask before this value is taken, or None."""
-        from core.dat import tailor
-        if key == MOD and tailor.same_folder(self.get(STAGING), value):
-            return same_text(value)
-        if key == STAGING and tailor.same_folder(value, self.get(MOD)):
-            return same_text(self.get(MOD))
-        return None
 
     # ---- setting -----------------------------------------------------------------
     def set(self, key, value, forgetting=False):
@@ -599,20 +518,16 @@ class Places:
 
     def suggestions(self):
         """What the first-run prompt shows before he types anything: {"dats": the
-        folder of the portal dat in use or found, "content", "mod", "staging": the
-        Documents\\ACToolkit\\staging folder}, each "" when nothing was found."""
+        folder of the portal dat in use or found, "content", "mod"}, each "" when nothing was found."""
         dat = self.get(DAT)
         return {"dats": os.path.dirname(dat) if dat else "",
                 "content": self.stored(CONTENT) or suggest_content(),
-                "mod": self.get(MOD),
-                "staging": os.path.join(os.environ.get("ACTK_DOCUMENTS") or self.documents
-                                        or documents_folder(), *FIRST_STAGING)}
+                "mod": self.get(MOD)}
 
-    def apply_setup(self, dats="", content="", mod="", staging=""):
+    def apply_setup(self, dats="", content="", mod=""):
         """Set what the first-run prompt was given; returns (what was set, what
         could not be), each a list of sentences. A dat folder sets each of the three
-        dats it holds (`dats_in`); `staging`, when given, is made on disk - the one
-        thing the prompt makes - and set."""
+        dats it holds (`dats_in`). Nothing is made on disk."""
         said, problems = [], []
         if dats:
             found = dats_in(dats)
@@ -631,13 +546,6 @@ class Places:
                 said.append(f"{BY_KEY[key].label}: {value}")
             else:
                 problems.append(f"{value} is not a folder, so the {BY_KEY[key].label.lower()} was not set.")
-        if staging:
-            try:
-                os.makedirs(staging, exist_ok=True)
-                self.set(STAGING, staging)
-                said.append(f"{BY_KEY[STAGING].label}: {staging}")
-            except OSError as err:
-                problems.append(f"{staging} could not be made ({err.strerror or err}).")
         return said, problems
 
     def folder_name(self, folder):

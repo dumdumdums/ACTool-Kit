@@ -28,20 +28,26 @@ The layout:
   picked and split as the Gear Knight Creator does it - the race's colours or any
   palette in the dat, and "Split this band" into pieces, each with a colour of its own,
   saved as a look file of the NPC's own); Clothes
-  (clothes.py), Actions (npcaction.py), Save (the SQL it will write, "Save as a new NPC" and
-  "Open in the Weenie panel"), Many (many.py: many NPCs at once from this one, each
-  with its own name, WCID and quest name) and Advanced (advanced.py: the advanced emote
-  editor - any weenie's emotes as an outline, everything editable; the Weenie panel and
-  Encounters' Quest builder open a weenie in it through the hand-off).
+  (clothes.py), Actions (npcaction.py), SQL (the SQL it will write), Many (many.py: many NPCs at
+  once from this one, each with its own name, WCID and quest name).
+
+**Only tabs are made of it** (step 7 of the window's rebuild, piece 4, took the whole panel out of
+the panel list; step 14, piece
+8, took out its code): a new NPC's tab (`npctab.py`, with an Emotes heading, `emotestab.py`) and a
+saved NPC's headings on its weenie tab (`savedtab.py`) each make this class with a `tab_id` and
+lay its parts out their own way (`_build_tab`). Its rows are offered and its unsaved work
+registered under that id. The whole panel's own parts went with it: its two columns, its Advanced
+tab (a weenie tab's Emotes ▸ Outline is the advanced emote editor), "Open in the Weenie panel",
+File's "New NPC" and the race, sex and name it remembered between runs.
 
 **Where the code is** (the Landblock editor's split, #446, and the Weenie panel's,
 the Project panel's and the Appearance editor's, #458-#460, the pattern). This file
 holds `NpcBuilder` - its signals, `__init__` (every hook a test replaces: `confirm`,
 `ask_from_picks`), the unsaved work told to the shell, `showEvent` and the panel's room
-(`_fit_tabs`, `eventFilter`, `resizeEvent`, `changeEvent`) - and `build`. Its other
+(`_fit_tabs`, `eventFilter`, `resizeEvent`, `changeEvent`). Its other
 methods are in mixins beside it, each one job, moved whole and unchanged, and listed
-first among its bases: `window.py` (`Window`: the two columns, the Who box, the body
-strip, the Clothes and SQL tabs, the tab changed, File's and Edit's rows), `looktab.py`
+first among its bases: `window.py` (`Window`: the Who box, the body strip, the Clothes and
+SQL tabs, the tab changed, Save's greying), `looktab.py`
 (`LookSteps`: the Look tab's steps, the Face step's frames and bars, the swatches),
 `reading.py` (`Reading`: the worker started and stopped, the dat and the stock NPCs
 read, the Folders menu's places and the project followed), `filling.py` (`Filling`: the
@@ -50,9 +56,8 @@ race buttons, male and female, the bodies, the face's grids and the stats list f
 and those kept on disk), `clicks.py` (`Clicks`: what a click or a typed value does),
 `showing.py` (`Showing`: the 3D view, the Who box and the SQL tab brought up to date,
 and the weenie made from the picks), `sqltyped.py` (`SqlTyped`: typing in the SQL tab
-read back) and `saving.py` (`Saving`: the look file's id, the saves, a new NPC, the
-Quest builder's NPC, Put NPC on server, Open in the Weenie panel). The words, sizes and
-small helpers (`_DownOnly`, `_Panes`, `_Grip`, `_swatch`, ...) are `common.py`. Every
+read back) and `saving.py` (`Saving`: the look file's id, the saves, the Quest builder's
+NPC). The words, sizes and small helpers (`_DownOnly`, `_Grip`, `_swatch`, ...) are `common.py`. Every
 name they define is imported here too, so `panels.npcbuilder.view` still answers for each.
 
 **Where the work happens.** The dat and the base ACE library are read on the
@@ -64,8 +69,7 @@ whose shared worker builds the picture (the look is sent "built", core.dat.scene
 One stock weenie is parsed on the window thread when its stats are first wanted.
 
 Nothing with a least size of its own goes straight into the window: each tab's page
-scrolls, rows of buttons wrap (`core.roomy.Flow`), drop-downs are cut short, and the two
-columns stack where the window is narrower than both (`_Panes`).
+scrolls, rows of buttons wrap (`core.roomy.Flow`) and drop-downs are cut short.
 """
 import os
 import random
@@ -73,26 +77,19 @@ import re
 import time
 from types import SimpleNamespace
 
-from PySide6.QtCore import QBuffer, QByteArray, QEvent, QIODevice, QSize, QThread, Qt, QTimer, Signal
-from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout,
-                               QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
-                               QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStyle, QVBoxLayout, QWidget)
+from PySide6.QtCore import QEvent, QThread, Qt, QTimer, Signal
+from PySide6.QtWidgets import (QApplication, QFormLayout, QLabel, QMessageBox, QPushButton, QStyle, QWidget)
 
-from core.fileact import FileRow, changed, offer
+from core.fileact import changed, offer
 from core.filemenu import hint
-from core.pathsay import said as native
-from core import npc, npcanekshay, npcaction, npcpics, npcplating, npcsplit, npcsql, settings
+from core import npc, npcanekshay, npcaction, npcpics, npcplating, npcsplit, npcsql, saveasks, settings
 from core import places as P
 from core.look3d import LookView
 from core.dat import dress, modjson, tailor
 from core.enums._generated import ENUMS
-from core.roomy import Beside, Flow, Pages, loose, narrow
-from core.sqledit import SqlEditor
-from core.weenie.identity import clean_class_name, suggest_class_name
+from core.roomy import Pages, loose, narrow
 from core.weenie.sqlwrite import WeenieWriter
 
-from .advanced import AdvancedTab
 from .colours import ColoursTab
 from .plating import PLATING_BLOCKS, PlatingTab
 from .roll import RollBlock
@@ -101,15 +98,9 @@ from .looks import SavedLooks
 from .npcaction import NpcActionTab
 from .npcactiontemplates import NpcActionTemplates
 from .many import ManyTab
-from .clothes import ClothesPage
-from .grid import PictureGrid, RaceButton, SideBySide, pixmap_of
-from .worker import RACES, Worker
-from .common import (K, NO_DAT, READING, GIVE_NAME, SQL_HINT, SQL_ON, SQL_NOT_READ, SQL_READ_ONLY, FROM_PICKS,
-                     KEPT, REPLACED, WCID_TYPED, FIXED_TYPED, LOOK_TYPED, STATS_EDITED, RACE_TYPED,
-                     RANDOM_TYPED, SWATCH, STRIP_CELL, HEAD_CELL, HEAD_ROWS, STRIP_ROWS, MOUTH_ROWS, RACE_PIC,
-                     FACE_BAR, SQL_TAB, SAVE_NPC, SAVE_NEW, PUT_NPC, LOOK_TAB, CLOTHES_TAB, STEP_MARGIN, GRIP,
-                     RANDOM, ASK_MS, _DownOnly, _Panes, _Grip, _words, _template_words, _clear, _swatch,
-                     _no_time, _listed)
+from .worker import Worker
+from .common import (K, NO_DAT, READING, SQL_HINT, FROM_PICKS, KEPT, REPLACED, SWATCH, STRIP_ROWS, RACE_PIC, RANDOM,
+                     ASK_MS, _words, _clear, _listed)
 from .clicks import Clicks
 from .filling import Filling
 from .looktab import LookSteps
@@ -121,12 +112,8 @@ from .sqltyped import SqlTyped
 from .window import Window
 
 
-def build(services):
-    return NpcBuilder(services)
-
-
 class NpcBuilder(Window, LookSteps, Reading, Filling, Pictures, Clicks, Showing, SqlTyped, Saving,
-                 AdvancedTab, ManyTab, NpcActionTab, NpcActionTemplates, SavedLooks, RollBlock, ViewsRow, PlatingTab,
+                 ManyTab, NpcActionTab, NpcActionTemplates, SavedLooks, RollBlock, ViewsRow, PlatingTab,
                  ColoursTab, QWidget):
     RANDOM_WORDS = RANDOM
     looked = Signal(object)        # the look sent to the view (for tests)
@@ -139,20 +126,24 @@ class NpcBuilder(Window, LookSteps, Reading, Filling, Pictures, Clicks, Showing,
     want_counts = Signal(object)
     pictures_shown = Signal(str)   # a grid's pictures have been put in (for tests): its kind
 
-    def __init__(self, services):
+    def __init__(self, services, tab_id):
         super().__init__()
         self.services = services
+        # the tab's id: a new NPC's tab (`npctab.py`) or a saved NPC's headings (`savedtab.py`), which
+        # offers its rows and registers its unsaved work under it
+        self.tab_id = tab_id
         self.places = services.get("places")
         self.projects = services.get("projects")
+        from .many import HOLD_KEY
+        self.hold_key = f"{HOLD_KEY}:{tab_id}"
         if getattr(self.projects, "hold", None) is not None:
-            from .many import HOLD_KEY
-            self.projects.hold(HOLD_KEY, self.many_held_wcids)    # a batch's numbers not saved, for every panel
+            self.projects.hold(self.hold_key, self.many_held_wcids)    # a batch's numbers not saved, for every panel
         self.handoff = services.get("handoff")
         self.lookups = services.get("lookups")
         self.cat = None            # core.npc.catalogue of the dat read
         self.names = {}            # {Setup: SetupConst name}
         self.dat_read = None       # the dat the catalogue is of
-        self.stock = None          # core.npc.stock_npcs, once read
+        self.stock = None          # [core.npc.stock_record], once read (worker.py)
         self.stock_weenies = {}    # WCID -> its parsed Weenie, read when first wanted
         self.types = {}            # {heritage: {CreatureType or None: stock NPCs}}, with the stock
         self._stats_for = None     # the (race, sex) the stats list was last filled for
@@ -160,8 +151,16 @@ class NpcBuilder(Window, LookSteps, Reading, Filling, Pictures, Clicks, Showing,
         self.rng = random.Random()
         self.saved_path = None
         self.saved_here = None     # (path, WCID) of the file the NPC on screen was saved to: a further "Save" writes it again
+        self.look_failed = False   # the last save's look file was not written to the server: the NPC counts as unsaved
         self.saved_look = None     # (ClothingBase id, name, race id, sex id) of the look file the last save wrote
+        self.read_look = None      # core.npcsaved.LookBack of the look file the NPC's SQL points at (K25), or None
         self.for_quest = None      # {"quest", "project"}: the NPC being made is for the Quest builder's quest
+        self.saved_stamp = None    # the saved file's stamp when this NPC last wrote it: Save asks if it changed since
+        self.look_written = None   # (path, text) of the look file this NPC last wrote: its own, gone over unasked
+        # Save's two questions (core/saveasks.py; a test answers in their place): the NPC's file changed
+        # on disk since, and a look file there that is a different look
+        self.ask_changed = lambda path: saveasks.ask_changed(self, path)
+        self.ask_other_look = lambda path: saveasks.ask_other_look(self, path)
         # the question before the mod's folder is written to: never one that can be turned off
         self.confirm = lambda title, text: QMessageBox.question(
             self, title, text, QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
@@ -203,7 +202,6 @@ class NpcBuilder(Window, LookSteps, Reading, Filling, Pictures, Clicks, Showing,
         self._templates_state()    # its quest templates (npcactiontemplates.py)
         self._new_base = None      # `_new_key()` when the panel began or the last NPC was saved
         self._many_state()         # the Many tab's (many.py)
-        self._advanced_state()     # the Advanced tab's (advanced.py)
         self.pic_timer = QTimer(self)
         self.pic_timer.setSingleShot(True)
         self.pic_timer.setInterval(ASK_MS)
@@ -215,32 +213,30 @@ class NpcBuilder(Window, LookSteps, Reading, Filling, Pictures, Clicks, Showing,
             self.projects.listen(self._project_changed)
             if hasattr(self.projects, "watch_scans"):   # a save in any panel (`Projects.wrote`): the number follows
                 self.projects.watch_scans(self._folder_told)
-        if services.get("unsaved") is not None:       # an NPC open for editing (npcaction.py), emotes (advanced.py)
-            services["unsaved"].register("NPC Builder", self.all_unsaved, self.save_all_unsaved,
+        if services.get("unsaved") is not None:       # the NPC not saved, the Many batch
+            services["unsaved"].register(self.tab_title, self.all_unsaved, self.save_all_unsaved,
                                          self.discard_all_unsaved)
-        # File's rows follow the tab
-        offer(services, "npcs", self.file_rows, self.all_unsaved, self.edit_rows)
-        if self.handoff is not None:                  # a weenie sent to the advanced emote editor
-            self.handoff.accept_emotes(self.emotes_sent)
-            self.handoff.accept_new_npc(self.new_npc_for)   # the Quest builder's "New NPC…"
+        # File's rows follow the heading
+        offer(services, tab_id, self.file_rows, self.all_unsaved, self.edit_rows)
+        # a weenie sent to the advanced emote editor is a weenie tab on Outline since step 7 (the shell's
+        # `outline_sent`); the Quest builder's "New NPC…" is a new NPC's tab since step 4
+        # (`Frame.new_npc_sent`, which gives the tab the quest: `new_npc_for`)
         app = QApplication.instance()
         if app is not None:
             app.aboutToQuit.connect(self.stop)
         self._refresh_all()
 
-    # ---- unsaved work: the Actions tab's NPC open for editing, and the Advanced tab's emotes ----
+    # ---- unsaved work: the NPC and the Many batch ----
     def all_unsaved(self):
-        return self.new_unsaved() + self.many_unsaved() + self.unsaved_work() + self.adv_unsaved()
+        return self.new_unsaved() + self.many_unsaved() + self.unsaved_work()
 
     def save_all_unsaved(self):
-        return (self.new_save_unsaved() + self.many_save_unsaved() + self.save_unsaved()
-                + self.adv_save_unsaved())
+        return self.new_save_unsaved() + self.many_save_unsaved() + self.save_unsaved()
 
     def discard_all_unsaved(self):
         self.new_discard()
         self.many_discard()
         self.discard_unsaved()
-        self.adv_discard()
 
     # the NPC being made on the Look, Clothes and Actions tabs: what would be saved
     # (the weenie as written, with the WCID and the time taken out) against what it was when
@@ -257,8 +253,10 @@ class NpcBuilder(Window, LookSteps, Reading, Filling, Pictures, Clicks, Showing,
         return re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", "", text)
 
     def new_unsaved(self):
-        if self.editing is not None or not self.name.text().strip():
+        if not self.name.text().strip():
             return []
+        if self.look_failed:
+            return [f"{self.name.text().strip()} was saved but its look file is not on the server"]
         key = self._new_key()
         if self._new_base is None:
             self._new_base = key
@@ -297,7 +295,7 @@ class NpcBuilder(Window, LookSteps, Reading, Filling, Pictures, Clicks, Showing,
         """Give the tabs the room their widest page needs, so no page scrolls sideways at
         the panel's least width: each page's own least width, measured with what it shows
         now, plus the scroll area's frame and its vertical bar."""
-        pages = (self.look_page, self.clothes_page, self.action_page, self.save_page, self.many_page, self.adv_page)
+        pages = (self.look_page, self.clothes_page, self.action_page, self.save_page, self.many_page)
         need = max(p.minimumSizeHint().width() for p in pages)
         bar = self.style().pixelMetric(QStyle.PM_ScrollBarExtent)
         want = need + bar + 2 * self.tabs.style().pixelMetric(QStyle.PM_DefaultFrameWidth) + 8
@@ -325,5 +323,3 @@ class NpcBuilder(Window, LookSteps, Reading, Filling, Pictures, Clicks, Showing,
         if event.type() == QEvent.FontChange:
             self._fit_tabs()
             self._fit_race_buttons()
-            if self.adv_tree is not None:            # the outline's tags are drawn in the font's size
-                self._adv_fill(keep_boxes=True)

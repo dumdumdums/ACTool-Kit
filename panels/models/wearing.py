@@ -2,7 +2,8 @@
 
 The body is picked from character creation's and can be changed at any time;
 `body_box` - the body and its skin shade - is a widget of its own, which the
-panel puts under its base list while Wearables are listed there. The wearable
+panel puts under its base list while Wearables are listed there, and whenever an item
+worn is shown (bodies it has no look for greyed: `grey_bodies`). The wearable
 is picked in that list (`select`); the panel lists only the ClothingBases with
 a look for the body picked (`fits_body`, ACE's lookup in core.dat.dress). The
 pane itself is the Colours tab.
@@ -12,6 +13,21 @@ PaletteTemplate) and one Shade; each range group's palette set gives the
 palette at that Shade (core.dat.dress.wear). So a group's drop-down says which
 of its set's palettes the Shade picks, and picking another moves the Shade -
 every group with it. A range takes a set, never a palette alone.
+
+**Shade greyed where it changes nothing**: the Shade
+slider is greyed, its tip saying why, while no range on the look shown takes a
+set of more than one palette (the info's "shade_moves", core.dat.scenes) - a
+set of one palette gives that palette at any Shade (PaletteSet.cs:28-48). The
+value is kept. A creature whose ClothingBase's ranges are held (below) keeps it
+live: a Shade picked there brings them in.
+
+**A creature's held ranges**: a weenie with a
+ClothingBase and neither a PaletteTemplate nor a Shade is sent none of its
+ranges (WorldObject_Networking.cs:942), so they are held (`held`), not shown.
+A Shade picked other than 0 brings them in, as Save then gives the weenie that
+Shade and ACE sends them at it (:945-972); back at 0 with nothing else changed
+they go again, as Save then gives it none. The request names them ("held")
+so they count as the ClothingBase's own, not as a change (`_edits`).
 
 **The range bar.** Every piece is a block on one bar of palette indices
 (core/rangebar.py), drawn in the colours it gives, over the body's own
@@ -44,7 +60,9 @@ says, colour run by colour run, what gives it its colour as the body wears it:
 the body's skin, hair or eyes (the item pulls the body's colour), an item worn
 under it, one of this item's pieces or added groups, or nothing worn - the
 picture's own palette shows - with a button to give those colours a range or a
-piece its set. A shirt or trousers can be worn under the item ("Wear under
+piece its set. A texture swapped in that was drawn for another palette than the
+one it is shown through says so there: the game colours it as the texture it
+replaces (core.dat.meshes). A shirt or trousers can be worn under the item ("Wear under
 it"): every item's ranges go into one list for the body, clothes first (ACE,
 Creature_Networking.cs:123-127, 144-218), so armour takes their colours wherever
 its own ranges leave the base palette's. Ranges of the item that reach colours
@@ -63,13 +81,13 @@ which it hands to `grid`.
 """
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel,
-                               QPushButton, QSlider, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QFormLayout, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout,
+                               QWidget)
 
 from core import settings
 from core.palettegrid import PaletteGrid
 from core.rangebar import RangeBar
-from core.roomy import Flow, narrow
+from core.roomy import Flow, enable_row, narrow
 from core.dat import dress
 from core.enums._generated import ENUMS
 
@@ -98,6 +116,9 @@ def swatch(colours):
 
 
 SLIDER = 120
+
+
+SHADE_TIP = dress.SHADE_TIP   # the greyed tips too: core.dat.dress.shade_tip
 
 
 def shade_slider():
@@ -138,6 +159,8 @@ class WearPane(QWidget):
         self.under_widgets = []       # (name, option, shade, Remove) for each item under it
         self.template = None          # a PaletteTemplate asked for, until the worker lists them
         self.exact = None             # a Shade sent with an item or picked by palette
+        self.held = []                # [[set, first colour, colours]]: a creature's ranges ACE sends only at a Shade
+        self.held_in = False          # those brought in, at the front of `extra`
         self.quiet = False
         self.current = 0              # the wearable shown (a 0x10 id), 0 for none
         self.setup = 0                # a Setup coloured as a creature, 0 for none
@@ -167,7 +190,7 @@ class WearPane(QWidget):
                                "the item has only one, so there is nothing to pick")
         self.option.currentIndexChanged.connect(self._option)
         self.shade = shade_slider()
-        self.shade.setToolTip("The item's Shade: picks each range group's palette from its set")
+        self.shade.setToolTip(SHADE_TIP)
         self.shade.valueChanged.connect(self._shade)
         self.shade_text = QLabel("0.000")
         self.groups = QWidget()
@@ -283,6 +306,13 @@ class WearPane(QWidget):
         setups = self.fits.get(cloth, ())
         return setup in setups or dress.FALLBACK.get(setup) in setups
 
+    def grey_bodies(self, cloth=None):
+        """Grey the bodies `cloth` has no look for in the Body drop-down (None: every body open)."""
+        for i, (_n, setup) in enumerate(self.bodies):
+            fits = cloth is None or self.fits_body(cloth, setup)
+            enable_row(self.body, i, fits)
+            self.body.setItemData(i, "" if fits else "This item has no look for this body", Qt.ToolTipRole)
+
     def wearables(self):
         """The wearables with a look for the body picked: ClothingBases some
         weenie wears where ACE dresses a body with it (core.dat.modelnames),
@@ -304,6 +334,7 @@ class WearPane(QWidget):
         colour is added: the Setup is shown as it is."""
         self.setup, self.current = sid, 0
         self.pieces, self.extra = {}, []
+        self.held, self.held_in = [], False
         self.shape = self.under_shape = None
         self.quiet = True
         self.base_pick.clear()
@@ -320,17 +351,45 @@ class WearPane(QWidget):
         self.clash.setText("")
         self._readout()
 
-    def load_creature(self, extra, shade, base):
+    def load_creature(self, extra, shade, base, held=None):
         """A creature template's colours on the Setup being coloured: its
         groups ([(set, [(first colour, colours)])], a group to each range),
-        its Shade and the palette they go over. Returns the request."""
+        its Shade and the palette they go over; `held`, its ClothingBase's
+        groups ACE sends only once it has a Shade (None: those held already,
+        as an Undo puts back a request, which says whether they are in).
+        Returns the request."""
         self.extra = [[ps, o, n] for ps, ranges in extra for o, n in ranges]
+        if held is not None:
+            self.held = [[ps, o, n] for ps, ranges in held for o, n in ranges]
+        self.held_in = bool(self.held) and self.extra[:len(self.held)] == self.held and held is None
         self.want_base = base or None
         at = self.base_pick.findData(base) if base else -1
         if at >= 0:                   # the palettes are listed already: the pick is what is asked for
             self.base_pick.setCurrentIndex(at)
         self._set_shade(None if shade is None else float(shade))
+        self._shade_live()
         return self.request()
+
+    def _hold(self):
+        """A creature's held ranges in at a Shade other than 0, out again at 0 while nothing
+        else was done to the ranges (see the module's docstring)."""
+        if not self.held or not self.setup:
+            return
+        if self.shade_value() and not self.held_in:
+            self.extra = [list(h) for h in self.held] + self.extra
+            self.held_in = True
+        elif not self.shade_value() and self.held_in and self.extra == self.held:
+            self.extra = []
+            self.held_in = False
+
+    def _shade_live(self):
+        """The Shade slider greyed, its tip saying why, while it can change nothing on the look
+        shown; its value is left as it is."""
+        info = self.info or {}
+        live = bool(self.held) or bool(info.get("shade_moves"))
+        ranged = bool(info.get("groups") or info.get("extra"))
+        self.shade.setEnabled(live)
+        self.shade.setToolTip(dress.shade_tip(live, ranged))
 
     def _creature_widgets(self):
         creature = bool(self.setup)
@@ -347,7 +406,8 @@ class WearPane(QWidget):
     def request(self):
         if self.setup:
             return {"creature": self.setup, "base": self.base_pick.currentData() or self.want_base,
-                    "base_by_hand": self.base_by_hand, "shade": self.shade_value(), "extra": [(ps, [(o, n)]) for ps, o, n in self.extra]}
+                    "base_by_hand": self.base_by_hand, "shade": self.shade_value(), "extra": [(ps, [(o, n)]) for ps, o, n in self.extra],
+                    "held": [(ps, [(o, n)]) for ps, o, n in self.held] if self.held_in else []}
         template = self.option.currentData() if self.option.count() else self.template
         return {"body": max(0, self.body.currentIndex()), "cloth": self.cloth(),
                 "template": template, "shade": self.shade_value(),
@@ -375,6 +435,7 @@ class WearPane(QWidget):
         self.what.setText(self.label_of(cloth))
         self.option.clear()
         self.pieces, self.extra = {}, []
+        self.held, self.held_in = [], False
         self.under = [u for u in self.under if u[0] != cloth and self.fits_body(u[0])]
         self.template = template
         self._set_shade(None if shade is None else float(shade))
@@ -417,6 +478,7 @@ class WearPane(QWidget):
         self.shade_text.setText(f"{value / STEPS:.3f}")
         if not self.quiet:
             self.exact = None
+            self._hold()
             self._emit()
 
     def _pick(self, g, combo):
@@ -542,7 +604,8 @@ class WearPane(QWidget):
     # ---- where a texture's colours come from --------------------------------------
     def show_texture(self, texture):
         """The texture picked: (name, the palette it is drawn through, the
-        colours it uses), or None."""
+        colours it uses, the palette it names itself when that is another or
+        0), or None."""
         self.texture = texture
         self._readout()
 
@@ -591,7 +654,7 @@ class WearPane(QWidget):
         if tex is None or info is None:
             self.tex_head.setText("Pick a texture of a part to see where its colours come from")
             return
-        name, palette, used = tex
+        name, palette, used, drawn_for = tex
         if not palette or not used:
             self.tex_head.setText(f"{name} is not drawn through a palette: no range colours it")
             return
@@ -600,7 +663,10 @@ class WearPane(QWidget):
                                   f"palette 0x{info.get('base', 0):08X}: no range colours it, as the client "
                                   "draws it")
             return
-        self.tex_head.setText(f"{name}, drawn through 0x{palette:08X}, uses {len(used)} colours. "
+        foreign = (f" It was drawn for palette 0x{drawn_for:08X}, but the texture it replaces takes the "
+                   "base palette, so the game colours it with the base palette too: it will not look "
+                   "like its own picture." if drawn_for else "")
+        self.tex_head.setText(f"{name}, drawn through 0x{palette:08X}, uses {len(used)} colours.{foreign} "
                               "Where they come from:")
         for tag, o, n, count in dress.colour_sources(used, info.get("sources", [])):
             w = QWidget()
@@ -884,6 +950,7 @@ class WearPane(QWidget):
             self.shape = shape
             self._build(info, full)
         self.quiet = False
+        self._shade_live()
         self._readout()
         self._target_grid()
         seen = settings.load_value(SNAP_SEEN, False, cast=bool)

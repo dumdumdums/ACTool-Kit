@@ -49,6 +49,7 @@ import os
 from dataclasses import asdict, dataclass
 
 from . import container, models, particles
+from .. import safewrite
 
 VERSION = 3              # 3: the Setups with no shape that show something
 SPHERE, CYLINDER = "sphere", "cylinder"
@@ -251,11 +252,8 @@ def load(path, cache_dir=None, should_stop=None, library=None):
         if where:
             try:
                 os.makedirs(cache_dir, exist_ok=True)
-                tmp = where + ".part"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump({"setups": got.setups, "refused": got.refused,
-                               "rows": [asdict(t) for t in got.rows]}, f)
-                os.replace(tmp, where)
+                safewrite.write_text(where, json.dumps({"setups": got.setups, "refused": got.refused,
+                                                        "rows": [asdict(t) for t in got.rows]}))
             except OSError:
                 pass
         return got

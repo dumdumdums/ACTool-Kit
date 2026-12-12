@@ -103,11 +103,6 @@ class GraphicHalf:
             return None
         return dict(g.look) if g.look else {"setup": g.setup or 0, "name": f"{g.wcid} {g.name}".strip()}
 
-    def seen_setup(self):
-        """The Setup of what players see on each spot, as the form has it, or None."""
-        look = self.form_look()
-        return (look.get("setup") or None) if look else None
-
     # ---- the picture's width, measured -------------------------------------------------
     def _look_key(self, look):
         dat = self.places.get(places.DAT) if self.places is not None else ""
@@ -143,7 +138,7 @@ class GraphicHalf:
             self._measurer = look3d.LookService()
             self._measurer.answered.connect(self._measure_arrived)
         self._measure_asked = self._measurer.ask(
-            {"dat": key[0], "high": self.places.get(places.HIGHDAT), "mod": "", "staging": "",
+            {"dat": key[0], "high": self.places.get(places.HIGHDAT), "mod": "", "templates": "",
              "look": dict(look), "new": True, "effects": True})
 
     def _measure_arrived(self, got):

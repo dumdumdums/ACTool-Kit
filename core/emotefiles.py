@@ -55,7 +55,7 @@ import json
 import os
 import re
 
-from . import safewrite
+from . import readfile, safewrite
 from .weenie.emotescript import STAMP_WORD, _absent, ace_actions, ace_order, parse, render
 
 FOLDER = "EmoteScript"
@@ -175,8 +175,7 @@ def read(path):
     UnicodeDecodeError for one that is there and cannot be read."""
     if not os.path.isfile(path):
         return None
-    with open(path, encoding="utf-8-sig", newline="") as fh:
-        return EsFile(path, fh.read())
+    return EsFile(path, readfile.read_text(path))
 
 
 class Look:
@@ -284,7 +283,7 @@ class Plan:
                                   "could not be moved to the bin first")
                 self.binned = True
             try:
-                os.replace(self.staged, self.path)
+                safewrite.replace(self.staged, self.path)
             except BaseException:
                 self.abort()
                 raise

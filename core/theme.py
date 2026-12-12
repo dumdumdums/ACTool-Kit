@@ -9,8 +9,9 @@ palette consistently across platforms, while the native Windows style ignores mu
 of it, which is exactly where a hand-written stylesheet ends up leaking light
 backgrounds through combo popups and headers.
 """
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPalette, QPen
+from PySide6.QtWidgets import QProxyStyle, QStyle, QWidget
 
 from . import settings
 
@@ -23,12 +24,33 @@ _KEY = "ui.theme"
 # a row already spoken for. Mid enough to read on either background.
 DIM = "#8b95a3"
 
-# One place for the dark colours, so nothing drifts between widgets.
+# One place for the dark colours, so nothing drifts between widgets. Night is a dark
+# purple. Night has its own dim; `DIM` stays for the Light theme and for
+# panels that paint it directly.
 _D = {
-    "window": "#1e2228", "base": "#15181d", "alt": "#1a1e24",
-    "text": "#d8dde4", "dim": DIM, "button": "#262b33",
-    "highlight": "#3d6ea5", "highlight_text": "#ffffff",
-    "tooltip_bg": "#2b313a", "link": "#79a8d8", "border": "#333a44",
+    "window": "#171026", "base": "#0f0a18", "alt": "#140e20",
+    "text": "#e4def0", "dim": "#9b90ad", "button": "#241a38",
+    "highlight": "#4f2f8f", "highlight_text": "#ffffff",
+    "tooltip_bg": "#2b2140", "link": "#b79bff", "border": "#2a1f40",
+    "highlight_off": "#2a2140",
+    # the frame's own (`frame_colours`): from the drawings "Frame-first" and "Night purple"
+    "accent": "#6541c2",          # Save, filled
+    "tab_line": "#7d63c6",        # the line under the tab shown
+    "lit": "#3b2a6b",             # the icon bar's button shown
+    "faint": "#6a5c85",           # a greyed button's words on the frame
+    "edge": "#332650",            # the border of a pane's small buttons
+    "box": "#9b90ad",             # the outline of a tick box, ticked or not (`PlainButtonsStyle`)
+}
+# The frame's colours in Light: the same parts as Night's, derived from
+# Fusion's light palette - cards the window grey, the gaps between them a shade darker, the
+# same purple accent - each pair checked with `contrast` in tests/test_frame.py.
+_L = {
+    "gap": "#d6d2de", "card": "#efefef", "border": "#bfb7cc", "text": "#000000",
+    "dim": "#5f5870", "accent": "#6541c2", "accent_text": "#ffffff", "tab_line": "#6541c2",
+    "lit": "#d8cdf3", "faint": "#7a7389", "edge": "#bfb7cc", "picked": "#308cc6", "picked_text": "#ffffff",
+    # a pane's heading bar: Night's drawing has #3a2a78 under a #7b5cf0 line with white words;
+    # Light takes the same accent: a pale tint of it, the accent as the line, the text colour
+    "head": "#ddd2f6", "head_line": "#6541c2", "head_text": "#1d1633",
 }
 
 
@@ -89,6 +111,50 @@ def mono(widget=None, size=10):
     return font
 
 
+def frame_colours(name=None):
+    """The colours of the window's frame (`shell/frame.py`, `core/sharedpanes.py`): the gaps
+    between the cards ("gap", Night's deepest background), a card ("card", the window's colour)
+    and its border, text and dimmed text, Save ("accent" and its words, "accent_text"), the line
+    under the tab shown ("tab_line"), the icon bar's button shown ("lit"), a greyed button's
+    words ("faint"), the border of a pane's small buttons ("edge") and a picked row ("picked",
+    "picked_text", the theme's highlight) and a pane's heading bar ("head", under a "head_line", with
+    "head_text"). For the theme applied
+    last (`apply`), or the one named, DARK or LIGHT. The frame hard-codes no colour."""
+    if (name or _applied) == DARK:
+        d = _D
+        return {"gap": d["base"], "card": d["window"], "border": d["border"], "text": d["text"],
+                "dim": d["dim"], "accent": d["accent"], "accent_text": d["highlight_text"],
+                "tab_line": d["tab_line"], "lit": d["lit"], "faint": d["faint"], "edge": d["edge"],
+                "picked": d["highlight"], "picked_text": d["highlight_text"],
+                "head": "#3a2a78", "head_line": "#7b5cf0", "head_text": "#ffffff"}
+    return dict(_L)
+
+
+# a row of headings as plain words: muted, the one shown in the text colour over the frame's tab line
+# (a landblock tab's right pane, `panels/placement/tabside.py`, and a weenie tab's Inspector and References)
+WORDS_SHEET = ("QToolButton {{ border: none; border-bottom: 2px solid transparent; background: transparent; "
+               "padding: 3px 3px 2px 3px; color: {dim}; }} "
+               "QToolButton:checked {{ color: {text}; border-bottom-color: {line}; }} "
+               "QToolButton:hover {{ color: {text}; }}")
+
+
+def words_sheet(name=None):
+    """The style of a row of headings as underlined words, in the theme applied (or `name`'s)."""
+    c = frame_colours(name)
+    return WORDS_SHEET.format(dim=c["dim"], text=c["text"], line=c["tab_line"])
+
+
+_applied = LIGHT
+_listeners = []
+
+
+def listen(fn):
+    """`fn()` after every `apply`: the frame paints itself again in the new colours. A bound
+    method is held weakly, so a window closed is let go."""
+    import weakref
+    _listeners.append(weakref.WeakMethod(fn) if hasattr(fn, "__self__") else (lambda: fn))
+
+
 def saved():
     """The theme the user last chose."""
     v = settings.load_value(_KEY, SYSTEM)
@@ -117,13 +183,17 @@ def _dark_palette():
     p.setColor(QPalette.ToolTipText, c(_D["text"]))
     p.setColor(QPalette.Link, c(_D["link"]))
     p.setColor(QPalette.PlaceholderText, c(_D["dim"]))
-    # Disabled widgets must still read as disabled, or everything looks live.
+    # Disabled widgets must still read as disabled, or everything looks live: greyed words
+    # are "faint", the frame's greyed-button colour, not "dim".
     for g in (QPalette.Disabled,):
-        p.setColor(g, QPalette.Text, c(_D["dim"]))
-        p.setColor(g, QPalette.ButtonText, c(_D["dim"]))
-        p.setColor(g, QPalette.WindowText, c(_D["dim"]))
-        p.setColor(g, QPalette.Highlight, c("#2f3742"))
-        p.setColor(g, QPalette.HighlightedText, c(_D["dim"]))
+        p.setColor(g, QPalette.Text, c(_D["faint"]))
+        p.setColor(g, QPalette.ButtonText, c(_D["faint"]))
+        p.setColor(g, QPalette.WindowText, c(_D["faint"]))
+        p.setColor(g, QPalette.Highlight, c(_D["highlight_off"]))
+        p.setColor(g, QPalette.HighlightedText, c(_D["faint"]))
+        # Fusion draws a greyed menu row's words twice, the second in Light, offset by a pixel,
+        # an etched shadow that reads as lit words; Light as the menu's own colour removes it.
+        p.setColor(g, QPalette.Light, c(_D["base"]))
     return p
 
 
@@ -147,6 +217,72 @@ def _dark_sheet():
     )
 
 
+def box_window_colour(outline):
+    """Fusion draws a tick box's frame in the palette's Window colour made 1.4 times darker
+    (`QFusionStylePrivate::outline`), which against Night's window colour comes out nearly
+    black: an unticked box showed no frame on Night's base colour. The one role that decides
+    that frame is Window, and nothing else in the box reads it, so the style hands Fusion a
+    Window colour 1.4 times lighter than the frame wanted (`outline` itself, ticked or not)."""
+    h, s, v, a = QColor(outline).getHsv()
+    return QColor.fromHsv(h, s, min(255, round(v * 1.4)), a)
+
+
+def real_widget(widget):
+    """The widget a style was asked about, or None when PySide handed over a stale wrapper of another
+    kind. A widget made at the address a deleted layout item had can arrive wrapped as that item
+    (a `QWidgetItem`): passing it on to Qt raised a TypeError inside whatever was running, and when
+    that was a pane making its rows again on a change of theme (the weenie Inspector's `changeEvent`)
+    the rows were left unmade. It came and went with the machine's load, and was the cause of the
+    Inspector suite's theme checks failing. Every style takes None for the widget."""
+    return widget if isinstance(widget, QWidget) else None
+
+
+class PlainButtonsStyle(QProxyStyle):
+    """Fusion with the icons off every dialog button. On Linux the platform theme answers SH_DialogButtonBox_ButtonsHaveIcons with yes,
+    and QMessageBox and QDialogButtonBox then give each standard button Qt's own icon as they
+    show. One answer here covers every window of the toolkit, in both themes. The main window sets a
+    style of its own that its dialogs inherit (`shell/frame.py`, `_Gaps`), so that one is built
+    on this class, and any other style set on a widget must be too."""
+
+    def styleHint(self, hint, option=None, widget=None, returnData=None):
+        if hint == QStyle.SH_DialogButtonBox_ButtonsHaveIcons:
+            return 0
+        return super().styleHint(hint, option, real_widget(widget), returnData)
+
+    def drawPrimitive(self, element, option, painter, widget=None):
+        """Night's tick boxes and radio buttons: see `box_window_colour`. A checkable menu row, a list row, a
+        QCheckBox, a group box's tick and a QRadioButton all reach Fusion through this primitive. Light
+        goes straight to Fusion."""
+        if _applied == DARK and element in (QStyle.PE_IndicatorCheckBox, QStyle.PE_IndicatorItemViewItemCheck,
+                                                  QStyle.PE_IndicatorRadioButton):
+            option = type(option)(option)
+            live = bool(option.state & QStyle.State_Enabled)
+            option.palette.setColor(QPalette.Window, box_window_colour(_D["box"] if live else _D["faint"]))
+        super().drawPrimitive(element, option, painter, real_widget(widget))
+        if _applied == DARK and element == QStyle.PE_IndicatorRadioButton:
+            # Fusion's ring is a one-pixel line placed between pixels, so its brightest pixel is only about
+            # 0.85 of the colour it was given; Night's ring is drawn again over it, square on the pixels.
+            live = bool(option.state & QStyle.State_Enabled)
+            painter.save()
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(QPen(QColor(_D["box"] if live else _D["faint"]), 1))
+            painter.drawEllipse(QRectF(option.rect).adjusted(1.5, 1.5, -0.5, -0.5))
+            painter.restore()
+
+
+_style = None
+
+
+def _plain_style():
+    """The one style object, kept alive here: Qt does not own the one passed to setStyle
+    from Python's side of things for as long as a reference is needed."""
+    global _style
+    if _style is None:
+        _style = PlainButtonsStyle("Fusion")
+    return _style
+
+
 def apply(app, name=None):
     """Apply a theme to the running application. Returns the name applied."""
     name = name if name in THEMES else saved()
@@ -155,7 +291,7 @@ def apply(app, name=None):
         resolved = DARK if _system_is_dark(app) else LIGHT
 
     try:
-        app.setStyle("Fusion")
+        app.setStyle(_plain_style())
     except Exception:
         pass
 
@@ -165,6 +301,17 @@ def apply(app, name=None):
     else:
         app.setPalette(app.style().standardPalette())
         app.setStyleSheet("")
+    global _applied
+    _applied = resolved
+    for ref in list(_listeners):
+        fn = ref()
+        if fn is None:
+            _listeners.remove(ref)
+            continue
+        try:
+            fn()
+        except RuntimeError:          # its window's widgets are gone (a popped-out window put back)
+            _listeners.remove(ref)
     return resolved
 
 

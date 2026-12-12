@@ -69,12 +69,19 @@ def apply_glow(image, glow):
     return out
 
 
-def stack(layers, ui_effects, effects, picture):
-    """The item's icon: underlay, icon, overlay, secondary, bottom to top."""
+def stack(layers, ui_effects, effects, picture, background=None):
+    """The item's icon: underlay, icon, overlay, secondary, bottom to top.
+
+    `background`: the picture the client draws behind an item with no underlay, its
+    type's (core.dat.iconlayers.background_for), or None; drawn in the underlay's
+    place only when there is no underlay (confirmed in game for a MeleeWeapon)."""
     glow = glow_for(ui_effects, effects, picture)
     drawn = []
     for key in DRAWN:
         image = layers.get(key)
+        if key == "underlay" and (image is None or image.isNull()) and background is not None \
+                and not background.isNull():
+            image = background
         if image is not None and not image.isNull() and key in GLOW_LAYERS:
             image = apply_glow(image, glow)
         drawn.append(image)

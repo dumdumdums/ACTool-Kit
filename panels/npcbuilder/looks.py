@@ -95,7 +95,7 @@ class SavedLooks:
         self._looks_refresh()
 
     def _looks_refresh(self):
-        ready = self.face is not None and self.cat is not None and self.editing is None
+        ready = self.face is not None and self.cat is not None
         self.looks_list.setEnabled(ready and bool(self.looks.looks))
         self.save_look_btn.setEnabled(ready and not self.looks.damaged)
         self.save_look_btn.setToolTip(self.looks.damaged or SAVE_TIP)
@@ -121,7 +121,7 @@ class SavedLooks:
 
     # ---- saving, renaming, deleting ---------------------------------------------------
     def save_look(self):
-        if self.face is None or self.race is None or self.editing is not None or self.looks.damaged:
+        if self.face is None or self.race is None or self.looks.damaged:
             return False
         name = npclooks.clean(self.ask_look_name("Save look", self.looks_list.currentData() or ""))
         if not name:
@@ -182,7 +182,7 @@ class SavedLooks:
         """The look kept under `name` put on, as far as the dat open allows: one step for
         Undo roll. Returns whether anything was put back."""
         look = self.looks.looks.get(name)
-        if look is None or self.cat is None or self.face is None or self.editing is not None:
+        if look is None or self.cat is None or self.face is None:
             return False
         got, missed = npclooks.restore(look, self.cat, names=self.names, palettes=self.palette_ids,
                                        textures=self.texture_ids,

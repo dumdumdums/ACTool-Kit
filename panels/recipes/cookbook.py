@@ -27,7 +27,7 @@ from core import rightclick
 from core.roomy import Flow
 from core.search import Haystack
 
-from .widgets import WcidEdit
+from core.recipe.recipewidgets import WcidEdit
 
 SHOWN = 300          # matches put in the list; "add all" uses every one
 

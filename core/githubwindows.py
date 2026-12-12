@@ -25,6 +25,19 @@ from the folder's copy, each with its sign and colour, with "Restore this versio
 ask the Project panel (their `host`) to run every request on a thread and to restore;
 neither writes anything itself.
 
+The repo of Attach to a repo… and Upload to a repo you made… (`RepoPicker`): the repos his
+sign-in reaches, newest pushed first, with a filter above them, and under them the line to
+write one in, as the question used to ask it. The list is asked of GitHub on a `Runner` of
+its own once the window shows, so the line can be used while GitHub answers, is slow or
+fails; closing the window cancels the asking. A repo already one of his projects' is shown
+greyed with that project's name and cannot be picked; picking a row writes it into the
+line, and the line is what the window gives back, parsed as before by the step.
+
+Attach to a repo… into a project whose folder already holds files (`CompareWindow`): the
+files in three groups with their counts - only in the user's folder, only in the repo, different in
+both - and "Keep my folder", "Take the repo's" and Cancel. It only shows what the step's
+thread compared (`githubsync.compare`) and gives back the choice; it writes nothing.
+
 Base ACE updates (`core/baseupdate.py`): `BaseAceWindow` says what the check found and
 offers "Update Base ACE"; the check and the update run under `Progress` like any step.
 """
@@ -32,7 +45,8 @@ from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
-from core import github, githubsync
+from core import github, githubhistory, githubsignin, githubsync
+from core import gcwindow
 from core.roomy import Flow, loose
 
 OPEN_LETTERS = 64                  # how wide the windows open, in letters
@@ -64,6 +78,7 @@ class Runner(QThread):
 
     def __init__(self, work):
         super().__init__()
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self._work = work
         self.job = githubsync.Job(lambda text, done, total: self.told.emit(text, done, total))
 
@@ -280,6 +295,55 @@ class NewRepoWindow(QDialog):
             self.status.setText("A repo's name has letters, digits, dots and dashes only (no spaces or "
                                 f"underscores): for example {githubsync.repo_name_for(self.name())}.")
             return
+        self.accept()
+
+
+# ---- Attach into a project with files -------
+KEEP_MINE, TAKE_THEIRS = "Keep my folder", "Take the repo's"
+ONLY_HERE, ONLY_REPO, DIFFERENT = "Only in your folder ({n})", "Only in the repo ({n})", "Different in both ({n})"
+SHOWN_MOST = 200                   # files listed in a group, then "… and N more"
+
+
+class CompareWindow(QDialog):
+    """A repo and a project's folder that both hold files: what differs, in three groups,
+    and the choice - `choice` KEEP_MINE or TAKE_THEIRS once accepted. Nothing is written
+    here, nor by the step until he chooses."""
+
+    def __init__(self, project_name, compared, parent=None):
+        super().__init__(parent)
+        repo = compared.remote.repo
+        self.setWindowTitle(f"Attach {project_name} to {repo}")
+        self.choice = None
+        lay = QVBoxLayout(self)
+        lay.addWidget(_words(f"{project_name}'s folder and {repo} both hold files, and they are not the same. "
+                             "Nothing is written until you choose."))
+        self.groups = {}
+        for key, head, paths in (("here", ONLY_HERE, compared.only_here), ("repo", ONLY_REPO, compared.only_repo),
+                                 ("both", DIFFERENT, compared.different)):
+            label = QLabel(head.format(n=len(paths)))
+            lay.addWidget(label)
+            box = QListWidget()
+            box.addItems(paths[:SHOWN_MOST] + ([f"… and {len(paths) - SHOWN_MOST} more"]
+                                               if len(paths) > SHOWN_MOST else []))
+            box.setVisible(bool(paths))
+            lay.addWidget(box, 1)
+            self.groups[key] = (label, box)
+        lay.addWidget(_words(f"{KEEP_MINE}: attach and write nothing; what differs goes to {repo} at your next "
+                             f"Upload…, and {project_name}'s ranges stay as they are.\n"
+                             f"{TAKE_THEIRS}: attach, then Get the latest: every file that differs or is only in "
+                             "the repo is taken (each of yours it replaces goes to the bin), and the repo's ranges "
+                             "are asked about as Get the latest asks. Files only in your folder are left."))
+        self.keep_btn = QPushButton(KEEP_MINE)
+        self.keep_btn.clicked.connect(lambda _c=False: self.pick(KEEP_MINE))
+        self.take_btn = QPushButton(TAKE_THEIRS)
+        self.take_btn.clicked.connect(lambda _c=False: self.pick(TAKE_THEIRS))
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(lambda _c=False: self.reject())
+        lay.addWidget(_row(self.keep_btn, self.take_btn, cancel))
+        self.resize(_width(self, parent), self.sizeHint().height())
+
+    def pick(self, choice):
+        self.choice = choice
         self.accept()
 
 
@@ -572,3 +636,118 @@ class FileHistoryWindow(QDialog):
             return
         self.page += 1
         self.add(*got)            # the older versions, under those shown
+
+
+# ---- the repo of Attach to a repo… and Upload to a repo you made… (core/githubpane.py) ---
+# The words.
+TYPE_INSTEAD = "or write owner/name, or paste its address"
+LIST_ASKING = "Asking GitHub for your repos…"
+LIST_FAILED = "Your repos could not be listed: {why} Write the repo below instead."
+LIST_NONE = "GitHub lists no repos for this sign-in. Write the repo below instead."
+LIST_CUT = "Only the first {most} repos GitHub listed are shown: write any other below."
+FILTER_HINT = "Filter the list"
+ATTACHED_TO = "attached to {project}"
+NEVER_PUSHED = "nothing pushed yet"
+
+
+def repo_row(r, project=None):
+    """One repo's row: "owner/name · private · pushed 2026-12-04 18:20", and for one already
+    a project's, that project's name."""
+    pushed = f"pushed {githubhistory.when_of(r['pushed'])}" if r.get("pushed") else NEVER_PUSHED
+    text = f"{r['full']} · {'private' if r.get('private') else 'public'} · {pushed}"
+    return text + (" · " + ATTACHED_TO.format(project=project) if project else "")
+
+
+class RepoPicker(QDialog):
+    """The repos `load(job)` lists ((rows, cut), on its own thread), a filter, and the line
+    to write one in. Accepted: `text()`, the line's words, for the step to parse."""
+
+    def __init__(self, title, label, start, load, attached, browser=False, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self._load, self.attached = load, dict(attached)
+        self.runner, self.loaded, self.rows = None, False, []
+        lay = QVBoxLayout(self)
+        lay.addWidget(_words(label))
+        self.filter_box = QLineEdit()
+        self.filter_box.setPlaceholderText(FILTER_HINT)
+        self.filter_box.textChanged.connect(self._filter)
+        lay.addWidget(self.filter_box)
+        self.status = _words(LIST_ASKING)
+        lay.addWidget(self.status)
+        self.repos = QListWidget()
+        self.repos.itemClicked.connect(self._picked)      # a click, never a row made current by itself
+        self.repos.itemDoubleClicked.connect(lambda item: self._picked(item) and self.accept())
+        lay.addWidget(self.repos, 1)
+        self.reach = None
+        if browser:                  # a browser sign-in lists only what the app was let use
+            self.reach = _words(githubsignin.LISTED_ONLY)
+            lay.addWidget(self.reach)
+        lay.addWidget(QLabel(TYPE_INSTEAD))
+        self.line = QLineEdit(start)
+        lay.addWidget(self.line)
+        ok = QPushButton("OK")
+        ok.setDefault(True)
+        ok.clicked.connect(lambda _c=False: self.accept())
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(lambda _c=False: self.reject())
+        lay.addWidget(_row(ok, cancel))
+        self.resize(_width(self, parent), max(self.sizeHint().height(), 420))
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.go()
+
+    def go(self):
+        """Ask GitHub for the list, once, on a thread of its own."""
+        if self.runner is not None:
+            return
+        _hook_quit()
+        runner = self.runner = Runner(self._load)
+        runner.ended.connect(self._listed)
+        runner.finished.connect(_the_keeper().reap)
+        _LIVE.add(runner)
+        runner.start()
+
+    def _listed(self, got, error):
+        self.loaded = True
+        if error:
+            self.status.setText(LIST_FAILED.format(why=error))
+            return
+        rows, cut = got
+        self.rows = list(rows)
+        for r in self.rows:
+            project = self.attached.get(r["full"].casefold())
+            item = QListWidgetItem(repo_row(r, project))
+            item.setData(Qt.UserRole, r["full"])
+            if project:              # already a project's: shown, greyed, not to be picked
+                item.setFlags(item.flags() & ~(Qt.ItemIsEnabled | Qt.ItemIsSelectable))
+            self.repos.addItem(item)
+        self.status.setText(LIST_CUT.format(most=len(self.rows)) if cut else "" if self.rows else LIST_NONE)
+        self.status.setVisible(bool(self.status.text()))
+        self._filter(self.filter_box.text())
+
+    def _filter(self, text):
+        want = text.strip().casefold()
+        for i in range(self.repos.count()):
+            item = self.repos.item(i)
+            item.setHidden(bool(want) and want not in str(item.data(Qt.UserRole)).casefold())
+
+    def _picked(self, item):
+        if item is None or not item.flags() & Qt.ItemIsEnabled:
+            return False
+        self.line.setText(item.data(Qt.UserRole))
+        return True
+
+    def shown(self):
+        """The rows in view, top to bottom (for the suites)."""
+        return [self.repos.item(i).text() for i in range(self.repos.count()) if not self.repos.item(i).isHidden()]
+
+    def text(self):
+        return self.line.text()
+
+    def done(self, result):
+        """Closing stops the asking at its next page; the thread is kept until it ends."""
+        if self.runner is not None and not self.loaded:
+            self.runner.job.cancel()
+        super().done(result)

@@ -15,6 +15,11 @@ One draft per weenie file, named by a hash of the file's full path, as JSON:
     source    the file's size and mtime when it was opened, so a file
               changed on disk since - by another editor, or git - is said to
               be, rather than quietly overwritten by a restore and a Save
+    unwritten true for a weenie whose file was never written: one handed to a
+              weenie tab unsaved (the Quest builder's Emotes, his walkthrough
+              of Dec 7, item 33), kept under the path its Save writes. The
+              window's "Open them" opens it on this text, unsaved, where a
+              draft of a file that is gone is only named
 
 Each write goes to a temporary file first and is then moved into place, so a
 crash halfway through a write leaves the previous draft, not half of one.
@@ -28,11 +33,11 @@ from core import safewrite
 
 
 class Draft:
-    __slots__ = ("path", "text", "newline", "made", "source")
+    __slots__ = ("path", "text", "newline", "made", "source", "unwritten")
 
-    def __init__(self, path, text, newline, made, source):
+    def __init__(self, path, text, newline, made, source, unwritten=False):
         self.path, self.text, self.newline = path, text, newline
-        self.made, self.source = made, source
+        self.made, self.source, self.unwritten = made, source, unwritten
 
     def file_changed(self):
         """True when the weenie file is not as it was when the edits began:
@@ -64,14 +69,16 @@ class Drafts:
         h = hashlib.sha1(_norm(path).encode("utf-8")).hexdigest()[:20]
         return os.path.join(self.folder, f"{h}.json")
 
-    def put(self, path, text, newline, source):
-        """Keep `text` as the unsaved state of `path`. True if it was written."""
+    def put(self, path, text, newline, source, unwritten=False):
+        """Keep `text` as the unsaved state of `path` (`unwritten`: a file never written yet).
+        True if it was written."""
         target = self._file(path)
+        got = {"path": path, "text": text, "newline": newline, "made": time.time(), "source": source}
+        if unwritten:
+            got["unwritten"] = True
         try:
             os.makedirs(self.folder, exist_ok=True)
-            safewrite.write_text(target, json.dumps(
-                {"path": path, "text": text, "newline": newline,
-                 "made": time.time(), "source": source}))
+            safewrite.write_text(target, json.dumps(got))
         except OSError:
             return False
         return True
@@ -102,7 +109,7 @@ class Drafts:
             with open(file, encoding="utf-8") as fh:
                 got = json.load(fh)
             d = Draft(got["path"], got["text"], got.get("newline", "\n"),
-                      float(got["made"]), got.get("source"))
+                      float(got["made"]), got.get("source"), bool(got.get("unwritten")))
         except (OSError, ValueError, KeyError, TypeError):
             return None
         # Two paths can only share a file name through a hash collision; a

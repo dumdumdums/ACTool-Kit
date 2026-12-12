@@ -91,7 +91,7 @@ sent at all.
 **Where the work happens.** `catalogue` reads what the builder needs from CharGen
 and the palettes - on the panel's worker, once a dat - into plain dicts; everything
 after it (`default_face`, `randomise`, `look`, `rows`, `new_weenie`) is pure and
-cheap, run on the window thread as he clicks. `stock_npcs` reads every stock weenie
+cheap, run on the window thread as he clicks. `stock_record` reads each stock weenie
 of the base ACE library, also on the worker.
 """
 import copy
@@ -564,20 +564,6 @@ def stock_record(raw, heritages, genders):
     return int(m.group(1)), strs.get(S_NAME, ""), her, sex, ints.get(I_LEVEL, 0)
 
 
-def stock_npcs(each, heritages, genders, should_stop=None):
-    """[(WCID, name, heritage, gender, level)] of every stock NPC, by WCID. `each` gives
-    (key, bytes) for every weenie (core.baselib's `each("weenies")`)."""
-    out = []
-    for _key, raw in each:
-        if should_stop is not None and should_stop():
-            return []
-        rec = stock_record(raw, heritages, genders)
-        if rec is not None:
-            out.append(rec)
-    out.sort()
-    return out
-
-
 I_CREATURE_TYPE = 2
 CLEAR_CUT = 0.8                 # the share that makes a race's creature type its own
 
@@ -744,9 +730,53 @@ def next_wcid(projects, taken=()):
         return None
 
 
-def save_new(projects, make, lookups=None, taken=()):
+# a WCID typed by hand in an NPC's WCID box: warned of beside it,
+# never refused; these three and no others (his), and the recipe-alias line after them
+WARN_OUTSIDE = "{wcid} is outside project {name}'s ranges ({ranges})."
+WARN_PROJECT = "{wcid} is already used by {files} in project {name}."
+WARN_BASE = "{wcid} is already Base ACE's {what}."
+
+
+def wcid_warnings(projects, wcid, own=None):
+    """[sentence] for a WCID typed by hand for an NPC: outside the current project's
+    ranges; already used by a weenie of the current project (its file `own`, once saved, left out);
+    already one of Base ACE's (the shipped names, else the Base ACE library). Never a refusal."""
+    import os
+    from core.projects import norm
+    from core.projects import alias_warning
+    out = []
+    project = projects.current_project() if projects is not None else None
+    alias = alias_warning(wcid) if wcid else ""
+    if project is None or not wcid:
+        return [alias] if alias else out
+    if project.ranges and not project.holds(wcid):
+        out.append(WARN_OUTSIDE.format(wcid=wcid, name=project.name,
+                                       ranges="; ".join(r.text() for r in project.ranges)))
+    mine = norm(own) if own else None
+    files = [i.found.path for i in projects.who_has(wcid)
+             if i.project == project.name and norm(i.found.path) != mine]
+    if files:
+        shown = ", ".join(f'"{os.path.basename(p)}"' for p in files[:3])
+        out.append(WARN_PROJECT.format(wcid=wcid, files=shown + (f" and {len(files) - 3} more" if len(files) > 3
+                                                                   else ""), name=project.name))
+    stock = projects.stock_name(wcid) if hasattr(projects, "stock_name") else None
+    if stock is None:
+        from core import baseace
+        lib = baseace.library()
+        try:
+            stock = "" if lib is not None and lib.data("weenies", wcid) is not None else None
+        except Exception:   # noqa: BLE001 - not there
+            stock = None
+    if stock is not None:
+        out.append(WARN_BASE.format(wcid=wcid, what=f'"{stock}"' if stock else "weenie"))
+    return out + [alias] if alias else out
+
+
+def save_new(projects, make, lookups=None, taken=(), plans=None, wcid=None):
     """Write a new NPC into the current project's NPCs folder under its next free WCID:
-    `make(wcid)` gives the Weenie. The next free number is worked out again here, at the
+    `make(wcid)` gives the Weenie. A `wcid` given is one typed by hand in the WCID box: written under that number and no other, warned of beside the box but
+    never refused here - except where its file name is already there, which is never
+    written over. The next free number is worked out again here, at the
     moment of Save, from the files on disk: every folder of the project is read again
     first (`Projects.reread`; the folder index's cache opens only files changed since),
     so a number another panel wrote since the panel showed it is never written a second
@@ -769,7 +799,18 @@ def save_new(projects, make, lookups=None, taken=()):
     if hasattr(projects, "reread"):
         projects.reread(project.name)
     taken = set(taken)
+    typed = int(wcid) if wcid else None
     for _try in range(1000):
+        if typed is not None:
+            wcid = typed
+            w = make(wcid)
+            if not w.name.strip():
+                raise NpcError("Give the NPC a name in the Name box over the 3D view first.")
+            path = os.path.join(folder, filename_for(wcid, w.name))
+            if os.path.exists(path):
+                raise NpcError(f"Not saved: {os.path.basename(path)} is already in {folder}, and a file is "
+                               "never written over: type another WCID, or clear the box for the next free one.")
+            break
         wcid = projects.next_free(project.name, taken, P.NPCS)
         if wcid is None:
             raise NpcError(f"Project {project.name}'s WCID ranges are full for NPCs.")
@@ -789,7 +830,9 @@ def save_new(projects, make, lookups=None, taken=()):
     try:
         projectfolders.make_folder(folder)
         # its EmoteScript copy with it, or neither (core/emotefiles.py)
-        emotefiles.write_pair(path, text, "", w.emotes, exclusive=True)
+        p = emotefiles.write_pair(path, text, "", w.emotes, exclusive=True)
+        if plans is not None:
+            plans.append(p)                  # what became of its .es, for the panel's line
     except OSError as err:
         if made:
             projectfolders.unmake([folder])
@@ -798,13 +841,14 @@ def save_new(projects, make, lookups=None, taken=()):
     return path, wcid, project.name
 
 
-def save_again(projects, path, wcid, make, lookups=None):
+def save_again(projects, path, wcid, make, lookups=None, plans=None):
     """Write an NPC already saved by `save_new` over its own file `path`, under its own `wcid`.
     Written as ACE writes weenies, only when it reads back to the same bytes, as `save_new`;
     the file is replaced whole, so a half-written one is never left. Every panel is told of
-    the file. Returns (path, WCID, project's name); raises NpcError with the reason,
+    the file. `plans`, a list, is given the `emotefiles.Plan` of each `.es` copy (what became of it).
+    Returns (path, WCID, project's name); raises NpcError with the reason,
     including when the file is no longer there (it is not made again under its old number:
-    "Save as a new NPC" is the way then)."""
+    "Save as…" is the way then)."""
     import os
     from core import emotefiles
     from core.weenie.sqlread import parse
@@ -813,7 +857,7 @@ def save_again(projects, path, wcid, make, lookups=None):
     if project is None:
         raise NpcError(why)
     if not os.path.isfile(path):
-        raise NpcError(f"Not saved: {os.path.basename(path)} is not there any more. \"Save as a new NPC\" writes it "
+        raise NpcError(f"Not saved: {os.path.basename(path)} is not there any more. \"Save as…\" writes it "
                        f"again under the next free WCID.")
     w = make(wcid)
     if not w.name.strip():
@@ -822,7 +866,9 @@ def save_again(projects, path, wcid, make, lookups=None):
     if WeenieWriter(lookups, strict=False).write(parse(text)) != text:
         raise NpcError("Not saved: the weenie would not read back the same (a fault in the toolkit).")
     try:
-        emotefiles.write_pair(path, text, "", w.emotes)       # an edited .es is kept, never written over
+        p = emotefiles.write_pair(path, text, "", w.emotes)   # an edited .es is kept, never written over
+        if plans is not None:
+            plans.append(p)
     except OSError as err:
         raise NpcError(f"Not saved: {err.strerror or err}") from err
     projects.wrote(path)

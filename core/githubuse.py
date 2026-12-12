@@ -40,6 +40,7 @@ import weakref
 from core import credstore, github, settings
 
 KEY = "github.enabled"
+REACH_KEY = "github.reach"     # what a browser sign-in's app may use, kept with the login it was found for
 BROWSER, TOKEN = "browser", "token"
 MARGIN = 120                 # seconds before its end that an access token is renewed
 
@@ -170,6 +171,26 @@ class GitHubUse:
         /user/installations; a browser sign-in only). Raises github.GitHubError."""
         return self.client.installations(self.token())
 
+    def reach(self):
+        """What the app was last found to reach for the one signed in: a list of
+        {"account", "selection"}, kept in the settings (no secret: names of accounts) and
+        asked of GitHub only when `set_reach` is given it; None when unknown, when nothing
+        was reachable, or when it was found for another login. Showing the pane asks nothing."""
+        if not self._login:
+            return None
+        try:
+            got = json.loads(settings.load_value(REACH_KEY, "", str) or "null")
+            installs = got["installs"] if got["login"] == self._login else None
+            return [{"account": str(i["account"]), "selection": str(i["selection"])} for i in installs] or None
+        except (ValueError, KeyError, TypeError):
+            return None
+
+    def set_reach(self, installs):
+        """Keep what a check of GitHub found (nothing reachable, or no sign-in, keeps nothing)."""
+        got = [{"account": str(i["account"]), "selection": str(i["selection"])} for i in installs or ()]
+        settings.save_value(REACH_KEY, json.dumps({"login": self._login, "installs": got})
+                            if got and self._login else "")
+
     def check(self, token):
         """Who `token` belongs to, asked of GitHub. Raises github.GitHubError (github.Off
         while the switch is off). Runs on whatever thread calls it: the window calls it
@@ -188,6 +209,7 @@ class GitHubUse:
     def _keep(self, who, secret, way):
         said = self._write(who.login, secret)
         self._login, self._way = who.login, way
+        settings.save_value(REACH_KEY, "")
         self._note = ""
         self._tell("login")
         return said
@@ -210,6 +232,7 @@ class GitHubUse:
         except credstore.StoreError as err:
             said = str(err)
         self._login, self._way = None, None
+        settings.save_value(REACH_KEY, "")
         self._tell("login")
         return said
 

@@ -21,6 +21,7 @@ import json
 import os
 
 from . import chargen, clothing, effectlib, meshes, models, modelnames
+from .. import safewrite
 
 VERSION = 1
 DEFAULT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -102,17 +103,14 @@ def dat_index(resolver, path, cache_dir=None):
         pic, _lib = resolver.picture_of(sid, portal_only=True)
         head = resolver.lib.header(pic) if pic else None
         textures.append((sid, pic, head.width if head else 0, head.height if head else 0))
+    out = {"refused": refused, "textures": textures, "animated": animated, "effects": effects}
     if where:
         try:
             os.makedirs(cache_dir, exist_ok=True)
-            tmp = where + ".part"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"refused": refused, "textures": textures, "animated": animated,
-                           "effects": effects}, f)
-            os.replace(tmp, where)
+            safewrite.write_text(where, json.dumps(out))
         except OSError:
             pass
-    return {"refused": refused, "textures": textures, "animated": animated, "effects": effects}
+    return out
 
 
 def bodies(dat):
@@ -176,10 +174,8 @@ def save(names, to=None):
                                     for kind, c in sorted(kinds.items())}
                      for oid, kinds in sorted(kept.items())}}
     target = to or path()
-    tmp = target + ".tmp"
-    with gzip.open(tmp, "wt", encoding="utf-8", newline="\n") as fh:
-        json.dump(out, fh, ensure_ascii=False, separators=(",", ":"))
-    os.replace(tmp, target)
+    data = json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    safewrite.write_bytes(target, gzip.compress(data))
     return target
 
 

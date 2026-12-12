@@ -1,6 +1,6 @@
 """The icon sort, read back: which group each image is in, and what uses it.
 
-tools/sort_icons.py works out, for every image in the portal dat, what points at
+tools/sort icons.py works out, for every image in the portal dat, what points at
 it - weenies, the spell and skill tables, clothing, character creation, the
 DidMappers, fonts, the server's own code, hand labels - and writes the
 answer to `icon sort.json` at the repo root. Working it out needs the author's

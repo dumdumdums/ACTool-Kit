@@ -66,6 +66,8 @@ after it - Aluvian, Gharu'ndim, Sho and the rest - into noise.
 """
 import struct
 
+from core.dat import datmath
+
 FILE_ID = 0x0E000002
 
 
@@ -170,15 +172,7 @@ class _Reader:
     def align(self):
         self.at += (-self.at) % 4
 
-    def compressed(self, what):
-        b0 = self.u8(what)
-        if not b0 & 0x80:
-            return b0
-        b1 = self.u8(what)
-        if not b0 & 0x40:
-            return ((b0 & 0x7F) << 8) | b1
-        s = self.u16(what)
-        return ((((b0 & 0x3F) << 8) | b1) << 16) | s
+    compressed = datmath.compressed
 
     def count(self, what, smallest):
         """A smart array's count, refused if it cannot fit what is left."""

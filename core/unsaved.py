@@ -24,34 +24,79 @@ each, in the order they registered; `said(pending)` is the question's text, a
 line a panel ("Weenies: weenie 300 Clay (300 Clay.sql)"); `save_all(pending)` and
 `discard_all(pending)` act on what was asked about. The shell's close
 (`shell/window.py`, `may_close`) asks once: Save all, Discard all, Cancel.
+
+Closing one tab of the window asks about that panel's work alone: each registration
+gets the next number, `mark()` says the number the next one will get, and the shell
+notes the numbers given while it built a panel, so `pending(within=those)` is the
+work of that panel's tab only, whatever title it registered under.
 """
 import weakref
 
 
 class Unsaved:
     def __init__(self):
-        self._held = []                 # (title, unsaved, save_all, discard), each a WeakMethod
+        self._held = []                 # (title, unsaved, save_all, discard, number), the three WeakMethods
+        self._next = 0                  # the number the next registration gets
 
-    def register(self, title, unsaved, save_all, discard):
-        """A panel's three bound methods, held weakly, under the panel's title."""
-        self._held.append((str(title), weakref.WeakMethod(unsaved),
-                           weakref.WeakMethod(save_all), weakref.WeakMethod(discard)))
+    def register(self, title, unsaved, save_all, discard, files=None):
+        """A panel's three bound methods, held weakly, under the panel's title. The title
+        is words, or a bound method answering them afresh each time (a weenie tab is
+        named for its weenie as its tab reads, which changes:, "B"). `files`
+        is an optional bound method answering the paths that hold unsaved changes now,
+        for `holds`."""
+        self._held.append((weakref.WeakMethod(title) if callable(title) else str(title),
+                           weakref.WeakMethod(unsaved), weakref.WeakMethod(save_all),
+                           weakref.WeakMethod(discard), self._next,
+                           weakref.WeakMethod(files) if files is not None else None))
+        self._next += 1
 
-    def _alive(self):
+    def mark(self):
+        """The number the next registration will get (see the module's note)."""
+        return self._next
+
+    def _alive(self, within=None):
         out = []
         for entry in list(self._held):
-            got = [ref() for ref in entry[1:]]
-            if any(g is None for g in got):
+            got = [ref() for ref in entry[1:4]]
+            title = entry[0]
+            if not isinstance(title, str):
+                title = title()
+                if title is not None:
+                    try:
+                        title = str(title())
+                    except Exception:
+                        title = None
+            if any(g is None for g in got) or title is None:
                 self._held.remove(entry)        # its panel is gone
                 continue
-            out.append((entry[0], *got))
+            if within is None or entry[4] in within:
+                out.append((title, *got))
         return out
 
-    def pending(self):
+    def holds(self, path):
+        """The title of a panel holding unsaved changes to this file now, or None: asked
+        of each registration that said which files (`register`'s `files`)."""
+        from core.projects import norm
+        key = norm(path)
+        for entry in list(self._held):
+            ref = entry[5]
+            fn = ref() if ref is not None else None
+            if fn is None:
+                continue
+            try:
+                held = [norm(p) for p in (fn() or ())]
+            except Exception:
+                continue
+            if key in held:
+                return next((t for t, *_ in self._alive({entry[4]})), None) or "another panel"
+        return None
+
+    def pending(self, within=None):
         """[(title, [descriptions], save_all, discard)] of the panels holding
-        unsaved work now; a panel whose question fails is listed with why."""
+        unsaved work now; a panel whose question fails is listed with why. With
+        `within` (numbers `mark()` gave), only the registrations it holds."""
         out = []
-        for title, unsaved, save_all, discard in self._alive():
+        for title, unsaved, save_all, discard in self._alive(within):
             try:
                 what = [str(w) for w in (unsaved() or ())]
             except Exception as exc:            # a broken panel must not stop the window closing

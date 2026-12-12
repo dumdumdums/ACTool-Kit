@@ -42,7 +42,7 @@ def services():
             # GitHub for projects: off until Project ▸ Use GitHub for projects is
             # ticked, and who is signed in (core/githubuse.py)
             "github": GitHubUse()}
-    # every file and folder set once - the dat, the weenie, mod and staging
+    # every file and folder set once - the dat, the weenie and the mod
     # folders, base ACE - for the Folders menu and the panels (core/places.py)
     out["places"] = Places(out["baseace"])
     # every service made, each what core/services.py says it is, or the toolkit stops here
@@ -61,6 +61,8 @@ def main():
     app.setOrganizationName("ACToolkit")
     app.setWindowIcon(appicon.load())     # title bar, taskbar, Alt+Tab (shell/appicon.py)
     theme.apply(app)                      # whatever was chosen last
+    from core import gcwindow
+    gcwindow.install()                    # cycles collected on the window's thread only, before any worker
     log = os.environ.get("ACTK_WINDOW_LOG")
     if log:                               # find stray windows.bat: every window shown, recorded
         from core import windowlog
@@ -69,9 +71,10 @@ def main():
     if log:
         windowlog.ignore(win)
     win.show()
-    # with nothing pointing at the client or the server, the setup window, once
+    # with nothing pointing at the client or the server, the setup window, once; then, with no
+    # answer saved, New project ranges, once (core/projectblocks.py)
     from PySide6.QtCore import QTimer
-    QTimer.singleShot(0, win.first_run)
+    QTimer.singleShot(0, win.start_questions)
     return app.exec()
 
 

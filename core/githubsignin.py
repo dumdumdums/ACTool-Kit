@@ -49,6 +49,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QLabel, QLineEdit, QPushBu
                                QVBoxLayout, QWidget)
 
 from core import github, theme
+from core import gcwindow
 from core.roomy import Flow, loose
 
 TITLE = "Sign in to GitHub"
@@ -60,7 +61,6 @@ COPY, OPEN_GITHUB, NEW_CODE = "Copy code", "Open GitHub in my browser", "Get a n
 ASKING = "Asking GitHub for a code…"
 WAITING = "Waiting for you to type the code on GitHub… The code works for {minutes} minutes."
 COPIED = "The code is copied: paste it on GitHub's page."
-CHECKING_REPOS = "Signed in. Asking GitHub which repos AC Toolkit may use…"
 CHOOSE = "Choose which repos AC Toolkit may use…"
 DONE = "Done"
 INSTALL_NEEDED = ("You are signed in as {login}. One more step: GitHub lets AC Toolkit use only the repos "
@@ -75,6 +75,8 @@ NEEDS = ("Make one on GitHub: your picture ▸ Settings ▸ Developer settings �
          "Repository access: only the repositories your projects will use. Permissions: "
          "Contents, Read and write (Metadata, read-only, comes with it). Signing in itself "
          "needs no permission.")
+# one line under NEEDS: what a token may not do, and the way on
+NOT_MAKE = "A token may not be able to make a repo; then use “Upload to a repo you made…”."
 SIGN_IN, CANCEL = "Sign in", "Cancel"
 OPEN_LETTERS = 60          # how wide the window opens, in letters of its font
 CHECKING = "Checking the token with GitHub…"
@@ -86,9 +88,13 @@ REACH_SOME = "the repos of {account} you chose"
 REACH_SAID = " AC Toolkit may use {what}; to change that: GitHub ▸ " + CHOOSE
 REACH_UNKNOWN = " Which repos AC Toolkit may use could not be checked: {why}"
 # a repo step that failed on a repo outside what a browser sign-in reaches (core/githubsync.py)
-OUTSIDE = ("You signed in through your browser, so AC Toolkit can reach only the repos you have let it "
-           "use on GitHub, and {repo} is probably not one of them. Press " + CHOOSE + ", add it "
-           "there (or choose All repositories), and try again.")
+REACH_ONLY = ("You signed in through your browser, so AC Toolkit can reach only the repos you have let it "
+              "use on GitHub")
+ADD_THERE = "add it there (or choose All repositories)"
+OUTSIDE = (REACH_ONLY + ", and {repo} is probably not one of them. Press " + CHOOSE + ", " + ADD_THERE
+           + ", and try again.")
+# under the list of Attach to a repo… and Upload to a repo you made…: OUTSIDE's own words
+LISTED_ONLY = REACH_ONLY + ", and only those are listed. For another, press " + CHOOSE + " and " + ADD_THERE + "."
 
 # GitHub refused to make a repo (core/githubsync.py NO_MAKE): what was missing, in words for
 # someone who is not a programmer, each permission as GitHub documents it (core/github.py).
@@ -140,14 +146,18 @@ def open_install():
     OPEN(QUrl(github.INSTALL))
 
 
+def reach_what(installs, login):
+    """What a browser sign-in may reach, in REACH_ALL / REACH_SOME's words ("" for nothing)."""
+    mine = sorted(installs or (), key=lambda i: (i["account"] != login, i["account"]))
+    return "; ".join((REACH_ALL if i["selection"] == "all" else REACH_SOME).format(account=i["account"] or login)
+                     for i in mine)
+
+
 def reach_words(installs, login):
     """What a browser sign-in may reach, as said after it: "" for nothing installed."""
     if not installs:
         return ""
-    mine = sorted(installs, key=lambda i: (i["account"] != login, i["account"]))
-    what = "; ".join((REACH_ALL if i["selection"] == "all" else REACH_SOME).format(account=i["account"] or login)
-                     for i in mine)
-    return REACH_SAID.format(what=what)
+    return REACH_SAID.format(what=reach_what(installs, login))
 
 
 _LIVE = set()            # every thread still running: let go of once finished
@@ -176,6 +186,7 @@ class _Check(QThread):
 
     def __init__(self, service, token):
         super().__init__()
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self._service, self._token = service, token
 
     def run(self):
@@ -202,6 +213,7 @@ class _Device(QThread):
 
     def __init__(self, service):
         super().__init__()
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self._service = service
         self._stop = threading.Event()
         self.waits = []                    # every wait between polls, in seconds
@@ -340,6 +352,8 @@ class SignIn(QDialog):
         self.needs = _wrapped(NEEDS)
         self.needs.setOpenExternalLinks(True)
         tlay.addWidget(self.needs)
+        self.not_make = _wrapped(NOT_MAKE)
+        tlay.addWidget(self.not_make)
         self.box = QLineEdit()
         self.box.setEchoMode(QLineEdit.Password)
         self.box.setPlaceholderText("github_pat_…")
@@ -444,6 +458,8 @@ class SignIn(QDialog):
             return
         who, tokens, installs, note = got
         kept = self.service.keep_browser(who, tokens)
+        if installs is not None:
+            self.service.set_reach(installs)           # kept, so the pane's step 2 needs no call
         self.said = (f"Signed in to GitHub as {who.text()}, through your browser."
                      + (" " + kept if kept else ""))
         if installs is None:

@@ -33,6 +33,7 @@ import json
 import os
 import re
 
+from .. import filecache, safewrite
 from .index import _NAME_ROW, _STRING_BLOCK, _WEENIE, cache_path_for, iter_sql_files
 from .sqlread import MAX_FILE_BYTES
 
@@ -131,15 +132,7 @@ def scan_folder(folder, cache_root=None, on_progress=None, should_stop=None, pat
     picked from a project's library again from its file)."""
     paths = list(iter_sql_files(folder))
     cache_file = cache_path_for(folder, cache_root) if cache_root else None
-    old = {}
-    if cache_file:
-        try:
-            with open(cache_file, encoding="utf-8") as fh:
-                blob = json.load(fh)
-            if blob.get("version") == CACHE_VERSION:
-                old = blob.get("files", {})
-        except (OSError, ValueError, AttributeError):
-            old = {}
+    old = filecache.load(cache_file, CACHE_VERSION) if cache_file else {}
     new, out = {}, []
     read = 0                        # files read again rather than taken from the cache
     for i, path in enumerate(paths):
@@ -167,16 +160,7 @@ def scan_folder(folder, cache_root=None, on_progress=None, should_stop=None, pat
     # come or gone. Rewriting it unchanged was 2.0s of the 2.4s a warm scan of
     # his 50,316 weenies took (linked VM).
     if cache_file and (read or new.keys() != old.keys()):
-        try:
-            os.makedirs(os.path.dirname(cache_file), exist_ok=True)
-            tmp = cache_file + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                # dumps, not dump: the same text from the C encoder, about 4x
-                # faster on 50,000 entries (0.07s against 0.28s)
-                fh.write(json.dumps({"version": CACHE_VERSION, "files": new}))
-            os.replace(tmp, cache_file)
-        except (OSError, ValueError, TypeError):
-            pass
+        filecache.save(cache_file, CACHE_VERSION, new)
     return out
 
 
@@ -279,10 +263,7 @@ def base_rows(cache_root=None, should_stop=None):
     if where:
         try:
             os.makedirs(cache_root, exist_ok=True)
-            tmp = where + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                fh.write(json.dumps(rows))
-            os.replace(tmp, where)
+            safewrite.write_text(where, json.dumps(rows))
         except OSError:
             pass
     return rows

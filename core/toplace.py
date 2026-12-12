@@ -38,7 +38,7 @@ it; what a generator or a death makes needs no place of its own.
 **Placed** (`read_placed`, `status`). A row is placed when an instance of its WCID
 stands on a landblock in the project's own landblock files: for each landblock, the
 file the Landblock editor takes as the project's version of it
-(`core.landblockfiles.project_version`: the exact `XXXX.sql` first, then the others in
+(`core.landblock.landblockfiles.project_version`: the exact `XXXX.sql` first, then the others in
 name order, the first that places anything there). The landblock open in the editor
 with edits not saved counts as it stands now, said "not saved yet": a thing placed
 there ticks at once, and one deleted there unticks. A WCID wanted by more than one row
@@ -53,7 +53,8 @@ import json
 import os
 from dataclasses import dataclass, field
 
-from . import landblockfiles, settings
+from . import settings
+from .landblock import landblockfiles
 from .safewrite import write_text
 from .encounter import canvas as cv
 from .encounter import model as M

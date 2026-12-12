@@ -1,11 +1,10 @@
 """The NPC Builder's shared words and sizes, and the small widgets and helpers its
-parts use: the column that scrolls down only, the two panes, the grip, and
+parts use: the column that scrolls down only, the grip, and
 turning names into words. Moved from view.py as they were.
 """
 import re
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtWidgets import QFrame, QPushButton, QScrollArea, QSplitter
-from core import settings
+from PySide6.QtWidgets import QFrame, QPushButton, QScrollArea
 
 K = "panel.npcs."
 NO_DAT = "Set the client's portal dat in Folders ▸ Client portal dat: races and faces are read from it."
@@ -13,15 +12,26 @@ READING = "Reading character creation from the dat…"
 GIVE_NAME = "Give the NPC a name, over the 3D view."
 # the SQL tab, typed into. The words
 # of the rules he approved are his; the rest
-SQL_HINT = ("This is what Save NPC writes. Type here: a name, class name, level, the ticks, the look, the "
+SQL_HINT = ("This is what Save writes. Type here: a name, class name, level, the ticks, the look, the "
             "clothes and what it does are read back into the other tabs; anything else is kept as typed.")
 SQL_ON = "read into the other tabs; not saved"
 SQL_NOT_READ = "Not read as a weenie"
-SQL_READ_ONLY = "Read-only while {label} is open for editing on the Actions tab."
 FROM_PICKS = "From the picks"
+# K25: the look file an NPC's SQL points at, read back into the split and plating
+LOOK_FILE_READ = ("Its look file, {file}, is read back into the Colours and Plating steps: Save writes that "
+                  "same file again.")
 KEPT = "Kept as typed: {what} - no pick on the other tabs shows {them}."
 REPLACED = "Your typed {what} {was} replaced by {source}."
-WCID_TYPED = "The WCID is chosen at Save; typed here it is not used."
+WCID_TYPED = "The WCID is chosen at Save, or typed in the WCID box beside the name; typed here it is not used."
+# the WCID box beside the name
+WCID_CAPTION = "WCID"
+WCID_HINT = "next free"
+WCID_TIP_NEW = ("The WCID Save writes it under: {now}. Type another to use it instead (warned of, never refused); "
+                "clear the box for the next free one.")
+WCID_TIP_SAVED = ("Its WCID: {now}. Type another and press Enter to renumber the saved NPC: the Rename… window, as "
+                  "the Explorer's, lists what changes - its file's name, its .es copy and every reference.")
+WCID_NOT_NUMBER = "Not changed: a WCID has to be a positive whole number."
+WCID_NOT_RENAMED = "WCID left at {wcid}: {why}"
 WIELD_TYPED = "These Wield rows are kept as typed beside the split colours: in game the clothes hide the split."
 FIXED_TYPED = "{what} {is_} the same on every NPC the builder makes: typed here, not used."
 LOOK_TYPED = "{what} {comes} from the look file: change it on the Colours or Plating tab."
@@ -38,7 +48,7 @@ HEAD_ROWS, STRIP_ROWS, MOUTH_ROWS = 2, 3, 2
 RACE_PIC = 56                     # the picture on a race's button: its side
 FACE_BAR = 9                      # the bars that divide the Face step's frames, which drag
 SQL_TAB = "SQL"          # was "Save"; its saves are rows of File
-SAVE_NPC, SAVE_NEW, PUT_NPC = "Save NPC", "Save as a new NPC", "Put NPC on server"    # File's rows
+SAVE_NPC, SAVE_NEW = "Save", "Save as…"    # File's rows
 LOOK_TAB, CLOTHES_TAB = "Look", "Clothes"   # "Look" for every race, the steps differing
 STEP_MARGIN = 8                   # a step's frame's sides: as a tab page's margins were
 GRIP = 9                          # the grip under the face's frames: its height
@@ -75,68 +85,6 @@ class _DownOnly(QScrollArea):
         super().resizeEvent(event)
         if event.oldSize().width() != event.size().width():
             self.updateGeometry()
-
-
-class _Panes(QSplitter):
-    """The 3D view's column and the tabs' side by side, the bar between them dragged and
-    kept with the settings; in a window too narrow for both, one over the other, the view
-    on top (that arrangement is not kept). Its least width is one column's and its least
-    height side by side's, so the panel is never larger than when they could only lie side
-    by side; stacked, it asks for the height of both (`heightForWidth`), which the shell's
-    panel scrolls to."""
-
-    def __init__(self, parent, key):
-        super().__init__(Qt.Horizontal, parent)
-        self.key = key
-        self.side = None              # the columns' widths side by side, kept while stacked
-        policy = self.sizePolicy()
-        policy.setHeightForWidth(True)
-        self.setSizePolicy(policy)
-        self.splitterMoved.connect(self._moved)
-
-    def _columns(self):
-        return self.widget(0).minimumSizeHint(), self.widget(1).minimumSizeHint()
-
-    def side_width(self):
-        """The width both columns need side by side."""
-        left, right = self._columns()
-        return left.width() + right.width() + self.handleWidth()
-
-    def minimumSizeHint(self):
-        if self.count() < 2:
-            return super().minimumSizeHint()
-        left, right = self._columns()
-        return QSize(max(left.width(), right.width()), max(left.height(), right.height()))
-
-    def heightForWidth(self, width):
-        left, right = self._columns()
-        if width >= self.side_width():
-            return max(left.height(), right.height())
-        return left.height() + right.height() + self.handleWidth()
-
-    def resizeEvent(self, event):
-        stack = self.count() == 2 and self.width() < self.side_width()
-        want = Qt.Vertical if stack else Qt.Horizontal
-        if self.orientation() != want:
-            if stack:
-                self.setOrientation(Qt.Vertical)
-                left, _right = self._columns()
-                h = max(self.height(), 1)
-                top = max(left.height(), h * 2 // 5)
-                self.setSizes([top, max(1, h - top)])
-            else:
-                self.setOrientation(Qt.Horizontal)
-                if self.side:
-                    self.setSizes(self.side)
-            self.updateGeometry()
-        super().resizeEvent(event)
-        if not stack and self.count() == 2:
-            self.side = self.sizes()
-
-    def _moved(self, *_a):
-        if self.orientation() == Qt.Horizontal:
-            self.side = self.sizes()
-            settings.keep_splitter(self, self.key)
 
 
 class _Grip(QFrame):

@@ -77,8 +77,10 @@ given a `cache_root`: one file a folder beside the other panels' caches, each
 entry keyed by the file's size and mtime (in nanoseconds), the whole by
 `CACHE_VERSION` and the Python version (it is written with `marshal`, each file's
 entry packed on its own so that reading it back is many short calls, as property
-search's is). A folder read again parses only the files that changed; a file that
-was refused is never kept, so it is tried again each time. The cache is read and
+search's is). A folder read again parses only the files that changed. A file that
+was refused is kept with why, by the same key, so a project's notes and broken files are
+not opened again at every start (Explorer ▸ Scripted fights, `core/scriptedfights.py`); one
+that would not open at all is not kept, and is tried again each time. The cache is read and
 written on the worker's thread, like the read itself, and is never trusted past
 its key: an entry of another shape is read from the file again.
 `tools/check encounter.py --cache` reads a folder with no cache, with an empty one
@@ -88,12 +90,11 @@ import marshal
 import os
 import re
 import struct
-import sys
 from dataclasses import astuple, dataclass, field
 
 from ..propmeta import ENUMS
-from .. import safewrite
-from .. import landblockfiles
+from .. import filecache
+from ..landblock import landblockfiles
 from ..weenie import genrules, sqlread
 from ..weenie.findings import Finding
 from ..weenie.index import cache_path_for, facts_of_weenie, label_of
@@ -701,7 +702,7 @@ def _pack(kind, got):
         return [(d.name, d.state, d.start, d.end) for d in got]
     if kind == LANDBLOCK:
         return []
-    if kind == OTHER:
+    if kind in (OTHER, UNREAD):
         return got
     p = got
     return (p.wcid, p.name, p.class_name, p.type,
@@ -722,7 +723,7 @@ def _unpack(kind, blob, path):
         return [EventDef(name, state, start, end, path) for name, state, start, end in blob]
     if kind == LANDBLOCK:
         return ""
-    if kind == OTHER:
+    if kind in (OTHER, UNREAD):
         if not isinstance(blob, str):
             raise ValueError("an entry of no kind known")
         return blob
@@ -749,23 +750,21 @@ def _cache_file(folder, cache_root):
 
 def _load_cache(path):
     """{file: [size, mtime, kind, packed]} kept for one folder, or {}."""
-    try:
-        with open(path, "rb") as fh:
-            blob = marshal.load(fh)
-        if blob[0] == (CACHE_VERSION, sys.version_info[:2]) and isinstance(blob[1], dict):
-            return blob[1]
-    except (OSError, ValueError, EOFError, TypeError, IndexError, KeyError):
-        pass
-    return {}
+    return filecache.load_bin(path, CACHE_VERSION)
 
 
 def _save_cache(path, entries):
-    """Never raises: a folder that cannot be kept is read again, not lost."""
+    filecache.save_bin(path, CACHE_VERSION, entries)
+
+
+def _lasting(path):
+    """A refused file is kept with what refused it only when it opens: a file that would not open
+    (taken by another program, no right to read it) is tried again."""
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        safewrite.write_bytes(path, marshal.dumps(((CACHE_VERSION, sys.version_info[:2]), entries)))
-    except (OSError, ValueError, TypeError):
-        pass
+        with open(path, "rb"):
+            return True
+    except OSError:
+        return False
 
 
 def read_folder(folders, on_progress=None, should_stop=None, cache_root=None):
@@ -799,7 +798,7 @@ def read_folder(folders, on_progress=None, should_stop=None, cache_root=None):
                 kind = got = None
         if kind is None:
             kind, got = read_one(path)
-            if key is not None and kind != UNREAD:
+            if key is not None and (kind != UNREAD or _lasting(path)):
                 try:
                     new.setdefault(folder, {})[path] = key + [kind, marshal.dumps(_pack(kind, got))]
                     fresh.add(folder)

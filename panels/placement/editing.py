@@ -10,7 +10,8 @@ import os
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QListWidgetItem
 
-from core import landblockfiles, placealone, placeedit, placement, placephysics, settings, linkable, prompts
+from core import placealone, placeedit, placement, placephysics, settings, linkable, prompts
+from core.landblock import landblockfiles
 
 from .common import (GENERATOR, HEIGHT_TIP, INSTANCES, K, LOOKING, _metres, MODES, NOT_WRITTEN, PLACE, ROW,
                      SELECT)
@@ -121,14 +122,9 @@ class Editing:
                 if landblockfiles.landblock_of_row(row) == lb]
 
     def _generator_wanted(self):
-        got = self.gen_box.currentData()
-        text = self.gen_box.currentText().strip()
-        if got is None or not text.startswith(str(got)):
-            try:
-                got = int(text.split(" ")[0], 0)
-            except ValueError:
-                return None
-        return got
+        """The generator whose rows are built next: one opened from the map or chosen in "How a weenie
+        is placed" (`gen_wcid`; the old generator box, typed or picked, went with the whole panel)."""
+        return self.gen_wcid
 
     def _generator_picked(self):
         wcid = self._generator_wanted()
@@ -160,8 +156,7 @@ class Editing:
         landblock; then the next click on the floor puts it there. It exists only in
         memory until Save as."""
         b = self.building
-        self.gen_box.setEditText(f"{b.generator} {self.name_of(b.generator)}".strip()
-                                 if b is not None and b.mode == GENERATOR else "")
+        self.gen_wcid = b.generator if b is not None and b.mode == GENERATOR else None
         if self.landblock is None:
             self.say("Open a landblock first: a new generator is made on its floor plan")
             return
@@ -174,7 +169,6 @@ class Editing:
         self.mode_box.blockSignals(True)
         self.mode_box.setCurrentIndex(next(i for i, m in enumerate(MODES) if m[0] == GENERATOR))
         self.mode_box.blockSignals(False)
-        self.gen_box.setEditText(f"{req.wcid} {req.name}")
         self.start_building(GENERATOR, req.wcid)
         if self.building is None:
             return
@@ -185,17 +179,11 @@ class Editing:
         self._show_save_state()             # Save is the new generator's now
 
     def _fill_generators(self):
-        """The generators loaded, in the generator box: any with rows."""
-        have = self.gen_box.currentText()
-        wcids = sorted({r.value("object_Id") for r in self.reading.generators
-                        + self.folder_rows.generators
-                        if isinstance(r.value("object_Id"), int)})
-        self.gen_box.blockSignals(True)
-        self.gen_box.clear()
-        for w in wcids:
-            self.gen_box.addItem(f"{w} {self.name_of(w)}".strip(), w)
-        self.gen_box.setEditText(have)
-        self.gen_box.blockSignals(False)
+        """The generators loaded, any with rows (`gen_wcids`): the choices of "How a weenie is placed"
+        under the exact and relative ways (`_fill_add_to`)."""
+        self.gen_wcids = sorted({r.value("object_Id") for r in self.reading.generators
+                                 + self.folder_rows.generators
+                                 if isinstance(r.value("object_Id"), int)})
         self._fill_add_to()
 
     def _both(self):
@@ -324,8 +312,7 @@ class Editing:
         movable = it is not None and b.movable(it)
         self.sql_button.setEnabled(building)
         self._show_save_state()
-        if not self._sql_applying:
-            self.sql_follow()                  # the SQL tab's text, when it is the tab shown
+        self.sql_follow()                      # a landblock tab's SQL view, while it is shown (`lbtab.py`)
         self._show_version_line()
         self.spot_button.setEnabled(gen)
         self.dup_button.setEnabled(movable)

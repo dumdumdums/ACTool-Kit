@@ -1,5 +1,8 @@
 """Images placed by eye: named by looking at them, with nothing in the data to say so.
 
+An input of the icon sort's build (`tools/sort icons.py`, which writes `icon sort.json`): only that
+tool and `tests/test_dat.py` import it.
+
 Every other group in the icon sort is proved by something that points at the
 image. These are not. Nothing in the weenies, the portal dat's tables or ACE's
 source names them, so they were drawn and looked at, and the user agreed on

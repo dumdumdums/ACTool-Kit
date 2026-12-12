@@ -1,117 +1,73 @@
 """The Landblock editor's lists and the small windows that choose a weenie or a
-generator: the landblock list's model, the weenie names' model, the picker by Place,
+generator: the weenie names' model, the picker by Place,
 the linkable generator question and the new generator form (`view.py`'s docstring
 says how the editor works).
 
-Split out of `view.py` with no change.
+Split out of `view.py` with no change. `build_template_page` is the
+template page both the generator-alone window and the How placed pane make.
 """
 from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QFrame,
-                               QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QVBoxLayout)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
+                               QFrame, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem,
+                               QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
-from core import dungeonnames, newgen, settings
+from core import newgen, settings
 from core.projects import NO_PROJECT
-from core.dat import cells
+from core.roomy import narrow
 
-from .common import BASE_ONLY, _FULL_ID, K, LAND_ONLY, OWN_ONLY, LINK_ALL, LINK_LABEL, NAMES_SHOWN, PICKER_SHOWN, ROW
+from .common import K, LINK_ALL, LINK_LABEL, NAMES_SHOWN, PICKER_SHOWN, ROW
 
 
-class LandblockModel(QAbstractListModel):
-    """The landblocks with cells, each with its name (core/dungeonnames.py);
-    filtered on a text made when the rows or the names are set."""
+def build_template_page(host, add_tip):
+    """The Shape / How many / Rows / Radius page of a generator's template (a ring, a
+    line or a grid of rows), made on `host`: its `tpl_*` widgets, wired to the host's
+    `_update_template` and `add_template`. `add_tip` is the Add button's tooltip, which
+    differs between the two editors."""
+    page = QWidget()
+    form = QFormLayout(page)
+    form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+    host.tpl_kind = narrow(QComboBox(), 6)
+    host.tpl_kind.addItems(["Ring", "Line", "Grid"])
+    host.tpl_count = QSpinBox()
+    host.tpl_count.setRange(1, 200)
+    host.tpl_count.setValue(6)
+    host.tpl_rows = QSpinBox()
+    host.tpl_rows.setRange(1, 50)
+    host.tpl_rows.setValue(2)
+    host.tpl_size = QDoubleSpinBox()
+    host.tpl_size.setRange(0.1, 200.0)
+    host.tpl_size.setDecimals(2)
+    host.tpl_size.setValue(3.0)
+    host.tpl_size.setSuffix(" m")
+    host.tpl_facing = narrow(QComboBox(), 6)
+    host.tpl_facing.addItems(["Outward", "Inward", "As the generator"])
+    host.tpl_heading = QDoubleSpinBox()
+    host.tpl_heading.setRange(0.0, 360.0)
+    host.tpl_heading.setWrapping(True)
+    host.tpl_heading.setSuffix("°")
+    host.tpl_add = QPushButton("Add these rows")
+    host.tpl_add.setToolTip(add_tip)
+    host.tpl_note = QLabel()
+    host.tpl_note.setWordWrap(True)
+    form.addRow("Shape", host.tpl_kind)
+    form.addRow("How many (columns)", host.tpl_count)
+    form.addRow("Rows (a grid)", host.tpl_rows)
+    form.addRow("Radius or spacing", host.tpl_size)
+    form.addRow("A ring faces", host.tpl_facing)
+    form.addRow("Line or grid turned to", host.tpl_heading)
+    form.addRow(host.tpl_add)
+    form.addRow(host.tpl_note)
+    for w in (host.tpl_kind, host.tpl_facing):
+        w.currentIndexChanged.connect(lambda *_a: host._update_template())
+    for w in (host.tpl_count, host.tpl_rows, host.tpl_size, host.tpl_heading):
+        w.valueChanged.connect(lambda *_a: host._update_template())
+    host.tpl_add.clicked.connect(host.add_template)
+    return page
 
-    def __init__(self, names=None):
-        super().__init__()
-        self.names = names if names is not None else dungeonnames.Names({})
-        self.given, self.all, self.rows, self.query, self.buildings = [], [], [], "", False
-        self.land = None              # the landblocks the cell dat knows; None: no dat read
-        self.exact = None             # the landblock a full id typed names, else None
-        self.own, self.own_of = set(), ""   # the current project's landblock files, and whose
 
-    def set_own(self, landblocks, project=""):
-        """The landblocks the current project has a file for (names only, no file read):
-        each is listed - added when the dats and Base ACE do not offer it, even with
-        Buildings off - and says so in its row."""
-        self.own, self.own_of = set(landblocks), project
-        self.names_changed()
-
-    def set_rows(self, rows):
-        self.given = list(rows)
-        self.names_changed()
-
-    def names_changed(self):
-        """The names were found or typed: the rows' texts made again."""
-        self.beginResetModel()
-        self.all = [(lb, kind, n, f"0x{lb:04X} {lb:04x} {kind} " + " ".join(self.names.all(lb)))
-                    for lb, kind, n in self.given + [(lb, OWN_ONLY, 0) for lb in sorted(self.own)
-                                                     if not any(g[0] == lb for g in self.given)]]
-        self._filter()
-        self.endResetModel()
-
-    def set_filter(self, query, buildings):
-        self.beginResetModel()
-        self.query, self.buildings = query.strip().lower().replace("0x", ""), buildings
-        self._filter()
-        self.endResetModel()
-
-    def _filter(self):
-        rows = [r for r in self.all
-                if (self.buildings or r[1] in (cells.DUNGEON, BASE_ONLY, OWN_ONLY)
-                    or r[0] in self.own)
-                and (not self.query or self.query in r[3].lower())]
-        self.exact = None
-        if _FULL_ID.fullmatch(self.query):
-            # a landblock id typed in full (4 digits, or 8 as a cell or file id: its top
-            # four) is always offered when the dat knows it: a landblock with cells that
-            # the Buildings box hides, or open land, which no list holds
-            lb = int(self.query[:4], 16)
-            self.exact = lb
-            if not any(r[0] == lb for r in rows):
-                hit = next((r for r in self.all if r[0] == lb), None)
-                if hit is None and self.land is not None and lb in self.land:
-                    hit = (lb, LAND_ONLY, 0, f"0x{lb:04X}")
-                if hit is not None:
-                    rows.insert(0, hit)
-        self.rows = rows
-
-    def has_exact(self):
-        """True when no full id is typed, or its landblock is among the rows."""
-        return self.exact is None or any(r[0] == self.exact for r in self.rows)
-
-    def rowCount(self, parent=QModelIndex()):
-        return 0 if parent.isValid() else len(self.rows)
-
-    def data(self, index, role=Qt.DisplayRole):
-        if not index.isValid():
-            return None
-        lb, kind, n, _text = self.rows[index.row()]
-        if role == Qt.DisplayRole:
-            mine = f"   - {self.own_of}'s file" if lb in self.own else ""
-            if kind == OWN_ONLY:
-                return f"{self.names.label(lb)}{mine}"
-            if kind == BASE_ONLY:
-                return f"{self.names.label(lb)}   {n:,} spawns{mine}"
-            if kind == LAND_ONLY:
-                return f"{self.names.label(lb)}   open land, no cells{mine}"
-            what = "" if kind == cells.DUNGEON else f", {kind}"
-            return f"{self.names.label(lb)}   {n:,} cells{what}{mine}"
-        if role == Qt.ToolTipRole:
-            # the whole row first - a narrow list cuts it with "..." - then what is known
-            # of its names
-            whole = self.data(index)
-            if kind == LAND_ONLY:
-                return (f"{whole}\n0x{lb:04X} has no cells in your cell dat: it opens as open "
-                        f"land (its ground, buildings, trees and rocks), where a thing can be placed.")
-            tip = self.names.tooltip(lb)
-            return f"{whole}\n{tip}" if tip else whole
-        if role == Qt.UserRole:
-            return lb
-        if role == Qt.SizeHintRole:
-            return ROW
-        return None
-
-    def row_of(self, lb):
-        return next((i for i, r in enumerate(self.rows) if r[0] == lb), -1)
+def name_rows(names):
+    """A weenie list's rows, (WCID, name, the text searched), by WCID."""
+    return [(w, n, f"{w} {n}".lower()) for w, n in sorted(names.items())]
 
 
 class NameModel(QAbstractListModel):
@@ -123,9 +79,11 @@ class NameModel(QAbstractListModel):
         self.all, self.rows, self.query = [], [], ""
         self.shown = shown
 
-    def set_names(self, names):
+    def set_names(self, names, rows=None):
+        """`rows`: `name_rows(names)` made once for the page's three weenie lists, which
+        hold the same names (each never changes the list it is given)."""
         self.beginResetModel()
-        self.all = [(w, n, f"{w} {n}".lower()) for w, n in sorted(names.items())]
+        self.all = name_rows(names) if rows is None else rows
         self._filter()
         self.endResetModel()
 

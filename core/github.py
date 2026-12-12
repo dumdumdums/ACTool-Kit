@@ -101,6 +101,28 @@ ever sent with them** (`PUBLIC`), signed in or not; the update needs no sign-in:
 * Without a token GitHub allows 60 requests an hour from one address (the rate-limit
   page below); a check is one to two requests a repo and an update one more a repo.
 
+* The repos his sign-in reaches, for the window of Attach to a repo… and Upload to a repo
+  you made… (`core/githubsync.py`'s `list_repos`), each read in GitHub's documentation on
+  Dec 6, 2026:
+  - `my_repos`: GET /user/repos, "List repositories for the authenticated user"
+    (https://docs.github.com/en/rest/repos/repos#list-repositories-for-the-authenticated-user):
+    "repositories that the authenticated user has explicit permission (:read, :write, or
+    :admin) to access" - his own, those he collaborates on and his organisations'; `sort`
+    one of created, updated, pushed, full_name (default full_name), `direction` desc by
+    default for any sort but full_name, `per_page` at most 100, `page`; an array of
+    repositories, each with `full_name`, `private` and `pushed_at` (a date-time, or null);
+    answers 200, 304, 401, 403, 422. A fine-grained token needs "Metadata" (read) for it
+    (https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens,
+    "Repository permissions for Metadata"), which every fine-grained token has. Sent as
+    `sort=pushed&direction=desc&per_page=100&page=N`. Used for a pasted token.
+  - `installation_repos`: GET /user/installations/{installation_id}/repositories, "List
+    repositories accessible to the user access token"
+    (https://docs.github.com/en/rest/apps/installations#list-repositories-accessible-to-the-user-access-token):
+    for GitHub App user access tokens only, "Metadata" (read); `per_page` at most 100,
+    `page`; no sort; `total_count` and `repositories[]` with `full_name`, `private`,
+    `pushed_at`; answers 200, 304, 403, 404. Used for a browser sign-in, once for each
+    installation `installations` gives (paged the same way), so the list is exactly the
+    repos he let the app use; sorted here by `pushed_at`, newest first.
 * Rate limits (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api):
   5,000 requests an hour for a token; at most about 80 content-creating requests a
   minute and 500 an hour, which is why files go up many to one "Create a tree"; a
@@ -230,6 +252,7 @@ TIMEOUT = 20                  # seconds for one request
 TOKEN_MAX = 255               # longer than any token GitHub makes
 READ_MAX = 160 << 20         # the longest answer read: a 100 MB blob in base64
 PIECE = 1 << 20              # an archive is written a megabyte at a time
+PAGE = 100                   # repos asked for a page: the most GitHub gives (documented above)
 PUBLIC = object()            # in place of a token: a request that carries none
 
 # the sentences an error can say: chosen, never built from what came back
@@ -261,6 +284,11 @@ BAD_LOGIN_ADDRESS = "The GitHub address set in ACTK_GITHUB_LOGIN is not https: n
 RENEW_REFUSED = ("GitHub no longer accepts the sign-in kept for {login} (a sign-in through the browser "
                  "lasts six months unused). Sign in again: GitHub ▸ Sign in to GitHub…. Nothing else "
                  "was changed.")
+
+
+def repo_url(repo):
+    """A repo's own page on GitHub, "owner/name", for his browser; never fetched."""
+    return "https://github.com/" + urllib.parse.quote(str(repo), safe="/")
 
 
 def new_repo_url(name, private=True):
@@ -520,10 +548,11 @@ class Client:
         except GitHubError:
             raise RefreshRefused(ODD) from None
 
-    def installations(self, token):
+    def installations(self, token, page=1):
         """GET /user/installations: where the app is installed that this sign-in reaches, a
-        list of {"id", "account", "selection"} ("all" or "selected")."""
-        got = self._dict(self._get("/user/installations?per_page=100", token))
+        list of {"id", "account", "selection"} ("all" or "selected"); 100 a page."""
+        got = self._dict(self._get("/user/installations?per_page=100"
+                                   + (f"&page={int(page)}" if page != 1 else ""), token))
         out = []
         for i in got.get("installations") or ():
             i = _dict_of(i)
@@ -533,6 +562,22 @@ class Client:
                         "selection": i.get("repository_selection")
                         if i.get("repository_selection") in ("all", "selected") else "selected"})
         return out
+
+    def my_repos(self, token, page=1):
+        """GET /user/repos, newest pushed first, 100 a page: a list of {"full", "private",
+        "pushed"} (`pushed` as GitHub gives it, ISO 8601, or "")."""
+        got = self._get(f"/user/repos?sort=pushed&direction=desc&per_page={PAGE}&page={int(page)}", token)
+        if not isinstance(got, list):
+            raise GitHubError(ODD)
+        return _repo_rows(got)
+
+    def installation_repos(self, token, installation, page=1):
+        """GET /user/installations/{id}/repositories, 100 a page: the repos of one of the
+        app's installations this sign-in reaches, as `my_repos` gives them."""
+        got = self._dict(self._get(f"/user/installations/{int(installation)}/repositories"
+                                   f"?per_page={PAGE}&page={int(page)}", token))
+        rows = got.get("repositories")
+        return _repo_rows(rows if isinstance(rows, list) else ())
 
     # ---- a project's repo (core/githubsync.py): each call as GitHub documents it ----
     def repo(self, token, full):
@@ -782,6 +827,21 @@ def _said(status, headers):
 
 def _dict_of(got):
     return got if isinstance(got, dict) else {}
+
+
+def _repo_rows(got):
+    """A page of repositories as {"full", "private", "pushed"}; one with no `full_name`
+    left out."""
+    out = []
+    for r in got:
+        r = _dict_of(r)
+        full = r.get("full_name")
+        if not isinstance(full, str) or not full:
+            continue
+        pushed = r.get("pushed_at")
+        out.append({"full": full, "private": r.get("private") is True,
+                    "pushed": pushed if isinstance(pushed, str) else ""})
+    return out
 
 
 _SHA = re.compile(r"[0-9a-f]{40}")

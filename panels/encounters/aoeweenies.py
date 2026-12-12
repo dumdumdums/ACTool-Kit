@@ -112,8 +112,9 @@ class Weenies:
             self.say("Nothing was written: " + (self.said or "there is nothing to write."))
             return False
         moved = before != [c.path for c in self.changes]
-        question = (("The project's files changed since this was worked out: the numbers below are the next "
-                     "free ones now.\n\n" if moved else "")
+        question = ((self.wcid_outside + "\n\n" if self.wcid_outside else "")
+                    + ("The project's files changed since this was worked out: the numbers below are the next "
+                       "free ones now.\n\n" if moved else "")
                     + f"Write these {len(self.changes)} file(s)?\n\n"
                     + "\n".join(f"new: {c.path}" for c in self.changes))
         swap = prompts.swapped(p, "ask_yes")
@@ -128,18 +129,22 @@ class Weenies:
             return False
         d, _missing = self.draft()
         spec = self.spec()
-        made = PT.build(d, spec)
+        made = self.build_made(d, spec)
         written, skipped = d.write(p.ask_yes)
         p.tell_saved(written, "patterns")
         text = f"Wrote {len(written)} file(s): " + "; ".join(written) + "."
         if skipped:
-            text += " Not written: " + "; ".join(f"{os.path.basename(x)} ({why})" for x, why in skipped)
+            # a part written is not the pattern written: it stays not written, and the
+            # line says so before naming what was and was not
+            text = (f"Not every file was written, so the pattern is still not written. Wrote {len(written)} of "
+                    f"{len(written) + len(skipped)}: " + ("; ".join(written) if written else "none") + ". Not written: "
+                    + "; ".join(f"{os.path.basename(x)} ({why})" for x, why in skipped) + ".")
         if spec.start == PT.APPEARS and written:
             text += " " + PT.boss_words(spec, d.label(made.run))[0]
         if written:
-            self.written_signals |= {x for pair in PT.signals_of(spec).values() for x in pair if x} | {
-                PT.stop_signal(spec)}
-        self.dirty = False
+            self.written_signals.setdefault(name, set()).update(
+                {x for pair in PT.signals_of(spec).values() for x in pair if x} | {PT.stop_signal(spec)})
+        self.dirty = bool(skipped)
         self.refresh()
         self.say(text)
         return not skipped

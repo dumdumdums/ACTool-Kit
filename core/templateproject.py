@@ -3,7 +3,7 @@
 The templates live in one folder in the user's documents, `Documents\\ACToolkit\\Templates`
 (`ACTK_DOCUMENTS` moves it, so a test never touches the user's). Its layout is the kinds layout of
 any project (`core.projectfolders`): `Weenies` with a folder a kind (`Creatures`,
-`Generators`, ...), `recipes`, `treasurewield`, `clothing mods`, and beside them
+`Generators`, ...), `recipes`, `treasurewield`, `treasuredeath`, `clothing mods`, and beside them
 `encounter templates` and `quest templates`.
 
 Every panel that offers templates does the same two things, so they are here once:
@@ -22,7 +22,7 @@ generator therefore still spawns the creatures it named until those are copied t
 the callers say so.
 
 Every other kind of template is a file in the library's folder for its kind - a recipe
-in `recipes`, a wielded treasure table in `treasurewield`, a look in `clothing mods`, a
+in `recipes`, a wielded treasure table in `treasurewield`, a death row in `treasuredeath`, a look in `clothing mods`, a
 saved encounter in `encounter templates` and a quest's structure in `quest templates`
 (`core/encounter/questtemplates.py`) - and the same two things are `files` (what is
 there, to list) and `save_file` (put a text there under a name, never over one). What a
@@ -213,11 +213,10 @@ OLD_TEMPLATE_KEY = "project.template"        # settings: the name of the old tem
 
 # the folders the old template lists read, and where each goes in the library
 _OLD_KINDS = (projectfolders.WEENIES, projectfolders.RECIPES, projectfolders.TREASUREWIELD,
-              projectfolders.CLOTHING)
+              projectfolders.TREASUREDEATH, projectfolders.CLOTHING)
 # Only these were made for templates alone. A weenie, recipe, treasure table or look in the
 # old template project cannot be told from the project's own (a template was a copy written
 # into the same folders, with nothing to mark it), so for those the copy stays beside them.
-_TEMPLATES_ONLY = BESIDE
 
 
 def _old_sources(project):
@@ -287,7 +286,7 @@ def move_old(projects):
     done (no old template project, or it was done before).
 
     What moves is what the old template lists read: its Weenies folder (the `.es` copies
-    beside them too), `recipes`, `treasurewield`, `clothing mods`, `encounter templates`
+    beside them too), `recipes`, `treasurewield`, `treasuredeath`, `clothing mods`, `encounter templates`
     and `quest templates`, each file to the same place under the library. The last two are
     for templates alone and are moved. The rest cannot be told from a project's own files,
     so a project that is also one he works in (it is the current project, or it holds

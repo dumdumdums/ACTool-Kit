@@ -1,5 +1,8 @@
 """Icons the server program sets itself, which no weenie and no dat table names.
 
+An input of the icon sort's build (`tools/sort icons.py`, which writes `icon sort.json`): only that
+tool and `tests/test_dat.py` import it.
+
 ACE writes these ids into an object while the game runs, so reading the
 weenies and the dat cannot find them; they are copied here from ACE's own
 source, ACEmulator/ACE @ 212e05e, and each was followed to the code that

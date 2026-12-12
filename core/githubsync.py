@@ -112,7 +112,13 @@ any is written, its sha checked; then a file replaced or removed goes to the bin
 change to the project file is taken (`apply_project_file`) and said in one line - its WCID
 ranges asked about by the panel first where one runs into another project's, Cancel taking nothing at all.
 
-**Attach** (`fetch_all`, `write_all`): only into a project whose folder holds no file; every file written as new, never over one.
+**Attach** (`fetch_all`, `write_all`): into a project whose folder holds no file, every file written as new, never over one. Into a project whose
+folder already holds files, nothing is written by Attach itself: the repo and
+the folder are compared (`compare`, each file of the folder hashed afresh by `gather`, on
+the step's thread), and he keeps the user's folder (the record made level with the repo, so the
+differences are his next Upload's) or takes the repo's - the record made as if the folder
+had been level with itself (`taking_link`), so today's Get the latest takes every file
+that differs or is only in the repo, and nothing else.
 
 What GitHub says it does with each call is cited in `core/github.py`.
 """
@@ -130,6 +136,7 @@ from dataclasses import dataclass, field
 
 from . import projects as P
 from . import projectfolders, safewrite, settings
+from . import github
 from .github import GitHubError, HttpError
 
 PROJECT_FILE = "AC Toolkit project.json"
@@ -144,7 +151,6 @@ BATCH_FILES = 200              # files in one "Create a tree"
 BATCH_BYTES = 4 * 1024 * 1024  # text in one "Create a tree"
 WAITS = 3                      # a rate limit waited out this many times in one job
 WAIT_MOST = 300                # and never longer than this at once, in seconds
-CLOTHING_BASE = 7              # PropertyDataId ClothingBase
 
 NEW, CHANGED, REMOVED = "new", "changed", "removed"
 
@@ -157,8 +163,8 @@ EMPTY = ("{repo} has nothing in it yet, so there is nothing to take from it. To 
          "use Upload to a repo you made… from that project.")
 TOO_BIG = "{repo} holds more files than GitHub will list at once: the toolkit cannot work with it."
 NOT_EMPTY = ("{repo} already holds files, so nothing was sent: a project uploads only into a repo holding "
-             "nothing but its README, LICENSE or .gitignore. If it already holds a project, make a new empty "
-             "project and use Attach to a repo… from it.")
+             "nothing but its README, LICENSE or .gitignore. If it already holds a project, use Get a project "
+             "from GitHub… to make a project of it, or Attach to a repo… from this project to compare the two.")
 BEHIND = ("{repo} has changed since your folder was last brought level with it. Use Get the latest "
           "first, then Upload.")
 NO_WRITE = ("You can Get the latest from {repo}, but your GitHub account cannot write to it, so "
@@ -339,6 +345,68 @@ def drop_link(name):
     if key is not None:
         projects.pop(key)
         _write_state(projects)
+
+
+def repos_by_project():
+    """[(project name, repo)] for every project with a repo kept, by name; read from what is
+    kept alone, asking GitHub nothing."""
+    out = []
+    for name, b in _read_state().items():
+        repo = b.get("repo") if isinstance(b, dict) else None
+        if isinstance(repo, str) and repo:
+            out.append((str(name), repo))
+    return sorted(out, key=lambda t: t[0].casefold())
+
+
+def attached_repos():
+    """Every repo one of his projects is attached to: {repo, case ignored: project name}."""
+    out = {}
+    for name, b in _read_state().items():
+        repo = b.get("repo") if isinstance(b, dict) else None
+        if isinstance(repo, str) and repo:
+            out.setdefault(repo.casefold(), str(name))
+    return out
+
+
+# ---- the repos his sign-in reaches (the window of Attach and Upload to a repo you made) --
+LIST_MOST = 1000               # repos listed at most; any other is written in
+
+
+def list_repos(client, token, browser, job):
+    """The repos this sign-in reaches, newest pushed first: (rows, cut), each row as
+    `github.Client.my_repos` gives it, `cut` True when more than `LIST_MOST` were there.
+    A pasted token: GET /user/repos, which GitHub sorts. A browser sign-in: each of the
+    app's installations' repos (only those he let the app use), sorted here."""
+    rows = []
+    if not browser:
+        n = 1
+        while len(rows) <= LIST_MOST:
+            job.tell(f"Asking GitHub for your repos (page {n})…")
+            page = job.call(client.my_repos, token, n)
+            rows.extend(page)
+            if len(page) < github.PAGE:
+                break
+            n += 1
+    else:
+        installs, n = [], 1
+        while True:
+            job.tell("Asking GitHub where AC Toolkit may go…")
+            page = job.call(client.installations, token, n)
+            installs.extend(i["id"] for i in page if isinstance(i.get("id"), int))
+            if len(page) < github.PAGE:
+                break
+            n += 1
+        for install in installs:
+            n = 1
+            while len(rows) <= LIST_MOST:
+                job.tell(f"Asking GitHub for the repos AC Toolkit may use (page {n})…")
+                page = job.call(client.installation_repos, token, install, n)
+                rows.extend(page)
+                if len(page) < github.PAGE:
+                    break
+                n += 1
+        rows.sort(key=lambda r: r["pushed"], reverse=True)
+    return rows[:LIST_MOST], len(rows) > LIST_MOST
 
 
 # ---- a job: progress, cancelling, waiting out a rate limit -----------------------------
@@ -1021,7 +1089,8 @@ def folder_files(root, should_stop=None):
 
 
 def has_files(root):
-    """Whether any file at all is under the root (Attach goes only into a folder with none)."""
+    """Whether any file at all is under the root (Attach writes every file only into a folder
+    with none; into one with files it compares first)."""
     for _base, _dirs, names in os.walk(root):
         if names:
             return True
@@ -1514,3 +1583,38 @@ def write_all(root, files, job):
                             "Attach again.") from None
         done.append(p)
     return len(done)
+
+
+@dataclass
+class Compared:
+    """A repo and a folder that both hold files, side by side (Attach into a project with
+    files): the repo paths only in the folder, only in the repo, and in both but different."""
+    remote: Remote
+    only_here: list
+    only_repo: list
+    different: list
+    local: dict                    # repo path -> the folder's sha, as hashed now
+
+    def same(self):
+        return not (self.only_here or self.only_repo or self.different)
+
+
+def compare(remote, local):
+    """`Compared` of GitHub's files and the folder's (`gather`'s, each hashed as it was
+    read): GitHub's own page files left out, as Upload leaves them."""
+    mine = {p: x.sha for p, x in local.items() if not kept_on_github(p)}
+    theirs = {p: s for p, s in remote.files.items() if not kept_on_github(p)}
+    return Compared(remote, sorted(set(mine) - set(theirs)), sorted(set(theirs) - set(mine)),
+                    sorted(p for p in set(mine) & set(theirs) if mine[p] != theirs[p]), mine)
+
+
+def taking_link(compared):
+    """The record for "Take the repo's": as if the folder had last been level with itself,
+    so Get the latest (`plan_latest`) takes every file that differs and every file only in
+    the repo; a file only in the folder is not in it, so it is left where it is (and goes up
+    at the next Upload). Never kept: it is handed to Get the latest alone, which keeps the
+    record level with the repo only once it has finished."""
+    files = {p: s for p, s in compared.local.items() if p not in set(compared.only_here)}
+    r = compared.remote
+    return Link(r.repo, r.branch, "", files, _now())
+

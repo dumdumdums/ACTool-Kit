@@ -1,5 +1,8 @@
 """The spell component table (0x0E00000F): every component, and its icon.
 
+An input of the icon sort's build (`tools/sort icons.py`, which writes `icon sort.json`): only that
+tool and `tests/test_dat.py` import it.
+
 Written from ACE's own reader, ACEmulator/ACE @ 212e05e:
 
     SpellComponentsTable.cs:27-35   uint32 id; uint16 count; ALIGN TO 4; then

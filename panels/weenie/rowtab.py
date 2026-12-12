@@ -12,18 +12,18 @@ silently editable as raw numbers.
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QLabel, QPushButton, QSplitter, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from core import rightclick, settings
 from core.theme import DIM
-from core.flagpicker import FlagEdit
-from core.flags import is_flag_enum
+from core.flagpicker import FlagEdit, put as put_flags
+from core.flags import is_flag_enum, read as read_flags
 from core.propmeta import enum_choices
 from core.search import attach_search, resolve_combo
 from core.weenie import bodyinfo, createmeta, spellmeta
 from core.weenie.csfmt import enum_get_name
-from .info import body_info, create_info, spell_info
+from .info import body_info, create_info, position_info, spell_info
 from .locpaste import paste_into
 from .spellpicker import open_library
 from .weeniepicker import pick_into
@@ -45,6 +45,7 @@ class Col:
     locked: bool = False     # shown, never edited here: the upper table of the pair edits it
     tip: str = ""            # the heading's tooltip
     bare: bool = False       # an enum shows its word alone, without its number
+    typed: bool = False      # the column the user types into: lightly highlighted (both themes)
 
 
 @dataclass
@@ -57,7 +58,13 @@ class TableSpec:
     picker: tuple = None     # (button label, callable(grid)) for a library dialog
     info: object = None      # callable(grid) behind the Info button
     lower: bool = False      # the second table over the same rows: no Add or Remove of its own
+    numbered: str = ""       # a column holding each row's number in order (the Book's page_Id): a
+                             # row added takes the next, rows after one removed are numbered again
 
+
+# The typed column's highlight: a see-through amber over the cell, so it lifts off Light's white
+# and Night's dark alike and the text stays readable.
+TYPED_BRUSH = QBrush(QColor(255, 200, 60, 48))
 
 _WIDTH_ENUM = 170
 _WIDTH = {OWNER: 85, DERIVED: 150, TEXT: 260, PERCENT: 80, EFFECTIVE: 90,
@@ -142,8 +149,9 @@ class _Delegate(QStyledItemDelegate):
 
     def setModelData(self, editor, model, index):
         if isinstance(editor, FlagEdit):
-            v = editor.value()
-            model.setData(index, "" if v is None else str(v), Qt.EditRole)
+            note = put_flags(editor, model, index)
+            if note:
+                self.grid.say(f"Not changed: {note}")
             return None
         if not isinstance(editor, QComboBox):
             return super().setModelData(editor, model, index)
@@ -303,6 +311,8 @@ class Grid(QWidget):
                         text = "" if raw is None else str(raw)
                     item = QTableWidgetItem(text)
                     item.setData(Qt.UserRole, raw)
+                    if spec.typed:
+                        item.setBackground(TYPED_BRUSH)
                     if spec.kind in (OWNER, DERIVED) or spec.locked:
                         item.setFlags(item.flags() & ~Qt.ItemIsEditable)
                         item.setForeground(QColor(DIM))
@@ -342,17 +352,22 @@ class Grid(QWidget):
         text = item.text()
         if spec.kind == DROP:
             got = _as_value(text, None, FLOAT)
-            if got is None or not createmeta.rolled(rows[item.row()]):
-                # not a rolled row, so there is no chance to set on it
+            if got is None or not createmeta.is_treasure(rows[item.row()]):
+                # no Treasure bit: the number is a shade, so there is no chance to set
                 self.refresh()
                 self.say("" if got is None else
                          "this row is always created - only a treasure row with "
                          "a chance above 0 is rolled for")
                 return
-            rows[item.row()][spec.src] = round(
-                min(100.0, max(0.0, float(got))) / 100.0, 10)
+            # a treasure row takes it whatever its shade was: the shade is the chance,
+            # and setting it is what makes the row rolled (createmeta's docstring)
+            shade = round(min(100.0, max(0.0, float(got))) / 100.0, 10)
+            rows[item.row()][spec.src] = shade
             self.panel._touch()
             self.refresh()
+            if shade == 0:
+                self.say("Chance 0 on a treasure row means it is not rolled at all: "
+                         "this row is now always created, not never")
             return
         if spec.kind in (PERCENT, EFFECTIVE):
             # A percentage is not what the file holds, so it is converted rather
@@ -374,6 +389,18 @@ class Grid(QWidget):
             self.refresh()
             self.say(note)
             return
+        if is_flag_enum(spec.kind):
+            # "2  Wield", "wield" or "Contain, Treasure" all read; a word that is no
+            # name keeps the value it had and says so, never NULL (`flags.read`)
+            got, problem = read_flags(spec.kind, text)
+            if problem:
+                self.refresh()
+                self.say(f"Not changed: {problem}")
+                return
+            rows[item.row()][spec.col] = got
+            self.panel._touch()
+            self.refresh()
+            return
         if _enum(spec.kind):
             head = text.strip().split()
             text = head[0] if head else ""
@@ -387,7 +414,12 @@ class Grid(QWidget):
         if w is None:
             return False
         rows = w.tables.setdefault(self.spec.table, [])
-        rows.append(dict(self.spec.new_row, object_Id=w.class_id))
+        row = dict(self.spec.new_row, object_Id=w.class_id)
+        key = self.spec.numbered
+        if key:
+            last = rows[-1].get(key) if rows else None
+            row[key] = last + 1 if isinstance(last, int) and not isinstance(last, bool) else len(rows)
+        rows.append(row)
         self.panel._touch()
         self.refresh()
         self.table.selectRow(len(rows) - 1)
@@ -401,14 +433,29 @@ class Grid(QWidget):
         if not picked:
             return False
         rows = self.rows()
+        gone = [rows[i].get(self.spec.numbered) for i in reversed(picked) if i < len(rows)]
         for i in picked:
             if i < len(rows):
                 rows.pop(i)
+        if self.spec.numbered and gone:
+            self._renumber(rows, picked[-1], gone[0])
         if not rows:
             w.tables.pop(self.spec.table, None)
         self.panel._touch()
         self.refresh()
         return True
+
+
+    def _renumber(self, rows, first, first_number):
+        """The rows from index `first` on, numbered one after the row before them (the first
+        row of the table keeps the number the removed first row had): the pages after a removed
+        page close the gap."""
+        key = self.spec.numbered
+        n = rows[first - 1].get(key, -1) + 1 if first > 0 and isinstance(rows[first - 1].get(key), int) \
+            else (first_number if isinstance(first_number, int) else first)
+        for r in rows[first:]:
+            r[key] = n
+            n += 1
 
 
 class RowTab(QWidget):
@@ -542,9 +589,10 @@ BOOK_PAGES = TableSpec(
     [OWNER_COL, Col("page_Id", "Page"), Col("author_Id", "Author id", HEX),
      Col("author_Name", "Author", TEXT), Col("author_Account", "Account", TEXT),
      Col("ignore_Author", "Ignore author", BOOL),
-     Col("page_Text", "Text", TEXT)],
+     Col("page_Text", "Text", TEXT, typed=True)],
     {"page_Id": 0, "author_Id": 0xFFFFFFFF, "author_Name": "prewritten",
-     "author_Account": "prewritten", "ignore_Author": False, "page_Text": ""})
+     "author_Account": "prewritten", "ignore_Author": False, "page_Text": ""},
+    numbered="page_Id")
 
 POSITION = TableSpec(
     "weenie_properties_position", "Positions",
@@ -556,7 +604,7 @@ POSITION = TableSpec(
      Col("angles_Z", "aZ", FLOAT)],
     {"position_Type": 1, "obj_Cell_Id": 0, "origin_X": 0, "origin_Y": 0,
      "origin_Z": 0, "angles_W": 1, "angles_X": 0, "angles_Y": 0, "angles_Z": 0},
-    picker=("Paste a loc…", paste_into))
+    picker=("Paste a loc…", paste_into), info=position_info)
 
 # (tab title, [specs]) - the order they appear in the tab bar
 TABS = [

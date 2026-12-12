@@ -1,5 +1,6 @@
-"""The panel's side pages: the landblock's name, the Project and Template weenies
-lists and the SQL tab, typed into (`view.py`'s docstring says how the editor works).
+"""The panel's side pages: the landblock's name, and the Project and Template weenies
+lists (`view.py`'s docstring says how the editor works). The SQL you type into is the landblock
+tab's SQL view (`lbtab.py`); the old SQL tab went with the whole panel (step 14).
 
 A part of `PlacementPanel` (its methods, unchanged), split out of `view.py` with no
 change in behaviour.
@@ -7,15 +8,12 @@ change in behaviour.
 import json
 import os
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QFontDatabase
-from PySide6.QtWidgets import (QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QPlainTextEdit,
-                               QSplitter, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QInputDialog, QLabel, QLineEdit, QListView, QSplitter, QVBoxLayout, QWidget
 
-from core import decallink, placement, settings, sqlcolour, projects as projects_mod, templateproject
-from core.roomy import Flow
+from core import decallink, settings, projects as projects_mod, templateproject
 
-from .common import ElideLabel, INSTANCES, K, NAMES_SPLIT, NO_PROJECT_WEENIES, SQL_HINT, SQL_WAIT
+from .common import K, NO_PROJECT_WEENIES
 from .pickers import NameModel
 
 NO_TEMPLATES = "No template weenies yet: \"Save as template\" in the Weenie panel adds one."
@@ -52,15 +50,11 @@ class SidePages:
         settings.save_value(K + "names", json.dumps(
             {f"{k:04X}": v for k, v in sorted(self.dungeon_names.own.items())}))
         decallink.refresh()               # the Decal plugin's drop-down (core/decallink.py)
-        self.lb_model.names_changed()
-        self._filter()
         self._say_landblock()
 
     def _dungeon_names_ready(self, found):
         self.dungeon_names.found = found
         decallink.set_found(found)
-        self.lb_model.names_changed()
-        self._filter()
 
     def _build_names_page(self):
         page = QWidget()
@@ -80,13 +74,12 @@ class SidePages:
         tv.addWidget(self.name_search)
         tv.addWidget(self.name_list, 1)
         tv.addWidget(self.placing_label)
-        # "How a weenie is placed" the top third, the weenies the lower two thirds; the
-        # bar between them drags
+        # "How a weenie is placed" the top third, the weenies the lower two thirds: made here,
+        # put over the lists by the tab's right pane (`tabside.set_how`)
+        self._build_template_box()
         self.names_split = QSplitter(Qt.Vertical)
-        self.names_split.addWidget(self._build_template_box())
         self.names_split.addWidget(top)
         self.names_split.setChildrenCollapsible(False)
-        self.names_split.setSizes(NAMES_SPLIT)
         v.addWidget(self.names_split, 1)
         self.name_search.textChanged.connect(self.name_model.set_filter)
         self.name_list.selectionModel().currentChanged.connect(self._name_picked)
@@ -248,179 +241,18 @@ class SidePages:
         return self.project_note.text()
 
     def _page_shown(self):
-        """A tab on the right was shown: "How a weenie is placed" goes over whichever
-        weenie list is shown, the project's weenies are listed when theirs is, and
-        the SQL tab's text is written when it is the one looked at."""
+        """A weenie list on the right was shown: the project's weenies are listed when theirs is.
+        "How a weenie is placed" stands over the lists (`tabside.py`, `set_how`)."""
         page = self.pages.currentWidget()
-        splits = {self.names_page: self.names_split, self.project_page: self.project_split,
-                  self.template_tab_page: self.template_split}
-        if page in splits:
-            split = splits[page]
-            if self.template_box.parent() is not split:
-                sizes = self.template_box.parent().sizes()
-                split.insertWidget(0, self.template_box)      # on top, as on the Weenies tab
-                self.template_box.show()
-                split.setSizes(sizes if len(sizes) == 2 and sum(sizes) else NAMES_SPLIT)
         if page is self.project_page:
             self.fill_project_weenies()
         elif page is self.template_tab_page:
             self.fill_template_weenies()
-        elif page is self.sql_page:
-            self.sql_follow()
 
-    # ---- the SQL tab: what is picked, and its SQL, typed into ---------------------------
-    def _build_sql_page(self):
-        """The tab once called "Picked": what is known of the thing picked, over the SQL of that thing's row
-        - or, with nothing picked, of everything being built - typed into directly.
-
-        Typing applies itself, as the Weenie panel's SQL tab does: a moment after it
-        stops the text is read by the placement reader; where it reads as this row
-        (or as this landblock's instances, this generator's rows) the fields that
-        differ are set, one step to Undo, and the map follows. Where it does not,
-        nothing changes and the line says why. The text is written again from what
-        is built whenever that changes elsewhere, except over typing not yet read
-        or not readable, which only the button drops."""
-        page = QSplitter(Qt.Vertical)
-        page.setChildrenCollapsible(False)
-        picked = QWidget()
-        pv = QVBoxLayout(picked)
-        pv.setContentsMargins(0, 0, 0, 0)
-        server_row = QWidget()
-        sr = Flow(server_row)
-        sr.addWidget(self.put_button)
-        sr.addWidget(self.raise_button)
-        pv.addWidget(server_row)
-        pv.addWidget(self.info, 1)
-        page.addWidget(picked)
-        low = QWidget()
-        v = QVBoxLayout(low)
-        v.setContentsMargins(0, 2, 0, 0)
-        bar = QHBoxLayout()
-        self.sql_of = ElideLabel("")
-        self.sql_rewrite = QToolButton()
-        self.sql_rewrite.setText("Rewrite")
-        self.sql_rewrite.setToolTip("Throw away what is typed here and write the SQL again from "
-                                    "what is on the map")
-        bar.addWidget(self.sql_of, 1)
-        bar.addWidget(self.sql_rewrite)
-        v.addLayout(bar)
-        self.sql_edit = QPlainTextEdit()
-        self.sql_edit.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
-        self.sql_edit.setLineWrapMode(QPlainTextEdit.NoWrap)
-        sqlcolour.attach(self.sql_edit)
-        self.sql_edit.setPlaceholderText("The SQL of the thing picked, or of the whole landblock")
-        v.addWidget(self.sql_edit, 1)
-        self.sql_said = ElideLabel("")
-        v.addWidget(self.sql_said)
-        page.addWidget(low)
-        page.setSizes([1000, 2000])
-        self._sql_applying = False
-        self.sql_for = None                    # what the text is the SQL of: (kind, item index)
-        self.sql_unread = False                # typed, and not yet read
-        self.sql_broken = None                 # why what is typed was not taken, or None
-        self._sql_setting = False
-        self.sql_timer = QTimer(self)
-        self.sql_timer.setSingleShot(True)
-        self.sql_timer.setInterval(SQL_WAIT)
-        self.sql_timer.timeout.connect(self.sql_read_now)
-        self.sql_edit.textChanged.connect(self._sql_typed)
-        self.sql_rewrite.clicked.connect(lambda *_a: self.sql_follow(force=True))
-        return page
-
-    def _sql_subject(self):
-        """(kind, index, title, text, why read-only or "") for what the SQL tab shows."""
-        b = self.building
-        if b is None or self.landblock is None:
-            return (None, None, "", "", "Nothing is being edited: open a landblock, and choose what "
-                    "to edit in the Edit menu, to see its SQL")
-        # (locked, nothing is built at all, and the line above has said so)
-        lock = "Base ACE's original: read-only" if self.looking_base else ""
-        if self.new_gen is not None:
-            return ("new", None, f"New generator {self.new_gen.wcid}: its weenie file, as it will be saved",
-                    self.sql_text(), "A new generator's file is typed into in the Weenie panel, once saved")
-        names = getattr(self.lookups, "weenie_names", {}) or {}
-        k = self.sel_item
-        if k is not None and 0 <= k < len(b.items):
-            it = b.items[k]
-            wcid = it.value("weenie_Class_Id")
-            what = "landblock instance" if b.mode == INSTANCES else f"row {k + 1} of generator {b.generator}"
-            return ("row", k, f"{wcid} {self.name_of(wcid)}".strip() + f": its {what}",
-                    b.row_sql(k, names, self._lookups_for_writer()), lock)
-        return ("all", None, self._sql_title(), self.sql_text(), lock)
+    # the landblock tab's SQL view follows what is built and holds a save while its typing does not
+    # read (`lbtab.py`); a generator's heading has no SQL of its own (its weenie tab's)
+    def sql_follow(self, force=False):
+        return False
 
     def _sql_blocks(self):
-        """True, and said, while the SQL tab holds typing that was not taken: a save
-        would otherwise write what is built without it and seem to have saved it."""
-        if self.sql_unread:
-            self.sql_read_now()
-        if not self.sql_broken:
-            return False
-        self.say(f"Not saved: the SQL tab's text was not taken ({self.sql_broken}). Fix it there, "
-                 "or press Rewrite on that tab to drop what was typed")
-        return True
-
-    def sql_follow(self, force=False):
-        """Write the SQL tab's text from what is built - when the tab is looked at,
-        and never over typing that has not been read or was refused, unless forced."""
-        if not force and self.pages.currentWidget() is not self.sql_page:
-            return False
-        if self.sql_unread and not force:
-            self.sql_read_now()                # typed a moment ago: read before anything replaces it
-        kind, k, title, text, lock = self._sql_subject()
-        if (self.sql_unread or self.sql_broken) and not force and self.sql_for == (kind, k):
-            return False
-        self.sql_timer.stop()
-        self.sql_unread, self.sql_broken, self.sql_for = False, None, (kind, k)
-        self.sql_of.setText(title)
-        self.sql_edit.setReadOnly(bool(lock) or kind is None)
-        self.sql_rewrite.setEnabled(not lock and kind is not None)
-        if self.sql_edit.toPlainText() != text:
-            self._sql_setting = True
-            try:
-                self.sql_edit.setPlainText(text)
-            finally:
-                self._sql_setting = False
-        self.sql_said.setText(lock or SQL_HINT)
-        return True
-
-    def _sql_typed(self):
-        if self._sql_setting or self.sql_edit.isReadOnly():
-            return
-        self.sql_unread = True
-        self.sql_timer.start()
-
-    def sql_read_now(self):
-        """Read what is typed on the SQL tab; where it is this row, or all of what is
-        built, it is taken (one Undo) and the map follows. Returns True when taken."""
-        self.sql_timer.stop()
-        b = self.building
-        if not self.sql_unread or b is None or self.sql_for is None:
-            return False
-        self.sql_unread = False
-        kind, k = self.sql_for
-        got = placement.read_sql(self.sql_edit.toPlainText())
-        if got.problems:
-            why = got.problems[0]
-        elif kind == "row" and (k is None or k >= len(b.items)):
-            why = "the thing this was the SQL of is gone"
-        else:
-            changed, why = b.take_row(k, got) if kind == "row" else b.take_all(got)
-            if why is None:
-                self.sql_broken = None
-                if changed:
-                    if kind == "all":
-                        self.sel_item = None
-                    self._sql_applying = True
-                    try:
-                        self._edited()         # the thing picked stays picked: it may be another by now
-                    finally:
-                        self._sql_applying = False
-                    self._did("changed in the SQL tab", "Taken from the SQL tab - on the map, not saved")
-                    self.sql_said.setText("Taken - on the map, not saved")
-                else:
-                    self.sql_said.setText(SQL_HINT)
-                return changed
-        self.sql_broken = why
-        self.sql_said.setText(f"Not taken - {why}")
-        self.sql_said.setToolTip(str(why))
         return False

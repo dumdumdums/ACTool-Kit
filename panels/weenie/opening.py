@@ -1,6 +1,6 @@
-"""A weenie opened: by WCID, by path, a file, on the reader's thread (`reader.py`)
-or here; Reload and Discard changes; the SQL tab's text read; the EmoteScript copy
-beside the file.
+"""A weenie opened: a file, on the reader's thread (`reader.py`) or here; File ▸ Open a
+file…; Reload and Discard changes; the SQL tab's text read; the EmoteScript copy beside
+the file.
 
 A part of `WeeniePanel` (its methods, unchanged), split out of `view.py` with no
 change in behaviour (`view.py`'s docstring says how the panel works).
@@ -9,76 +9,43 @@ import os
 
 from PySide6.QtWidgets import QMessageBox
 
-from core import baseace, emotefiles, rightclick
+from core import emotefiles, settings
 from core.weenie.identity import filename_matches, wcid_in_filename
 from core.weenie.drafts import stamp
 from core.weenie.sqlread import say_place
-from core.fileact import DISCARD, may_reload
+from core.fileact import may_reload
 
+from . import holding
 from . import reader
-from .common import NO_WEENIE, PCAP_KIND, STOCK, first_row_line
+from .common import K, NO_WEENIE, STOCK, first_row_line
 
 
 class Opening:
     # ---- the weenie ----------------------------------------------------------
-    def open_by_wcid(self, wcid):
-        """Open the weenie with this WCID from the folder open here - asked for
-        by another panel through the handoff (a recipe's cook book). Unsaved
-        edits to another weenie are not thrown away for it. Says what it did."""
-        hits = [r for r in self._rows if r[1] == wcid]
-        if self.weenie is not None and self.weenie.class_id == wcid and (self.stock is None or not hits):
-            said = f"{wcid} {self.weenie.name or ''}".strip() + " is the weenie open"
-        elif self.dirty:
-            said = (f"Unsaved changes to {os.path.basename(self.path or '') or 'the open weenie'}: "
-                    f"save it or Edit \u25b8 {DISCARD}, then ask for {wcid} again")
-        elif not hits:
-            # no file of his: ACE's own, read-only from the library, when it has it
-            lib = baseace.library()
-            if lib is not None and (lib.has("weenies", wcid) or lib.has(PCAP_KIND, wcid)):
-                return self.read_stock(wcid)
-            stock = self.lookups.weenie_names.get(wcid) if self.lookups is not None else None
-            said = (f"No weenie {wcid} in the {'folders' if len(self.folders) > 1 else 'folder'} open here"
-                    + (f" (stock: {stock}, not in the built-in library)" if stock else "")
-                    + ": open the folder that has it")
-        else:
-            # read on its own thread: "Reading …" now, and this once it is shown
-            said = f"Opened {wcid} {hits[0][2]}".strip()
-            if len(hits) > 1:
-                said += f" - the first of {len(hits)} files here with that WCID"
-            return self.read_file(hits[0][0], then=lambda ok: ok and self.status.setText(said))
-        self.status.setText(said)
-        return said
-
     def open_path(self):
         """The file the open weenie was read from, or None - for another panel
         that wants to start from it (the batch maker)."""
         return self.path or None
 
-    def open_by_path(self, path):
-        """Open this file, whatever folder is listed here and without changing
-        the list beyond adding the file to it - asked for by another panel
-        through the handoff (the batch maker's first copy). Unsaved edits to
-        another weenie are not thrown away for it. Says what it did."""
-        if str(path).startswith(STOCK):
-            # Property search's row for one of ACE's own: read-only from the library
-            try:
-                return self.open_by_wcid(int(str(path)[len(STOCK):]))
-            except ValueError:
-                pass
-        name = os.path.basename(path)
-        if self.dirty and self.path != path:
-            said = (f"Unsaved changes to {os.path.basename(self.path or '') or 'the open weenie'}: "
-                    f"save it or Edit \u25b8 {DISCARD}, then ask for {name} again")
-        elif self.dirty:
-            said = f"{name} is open here with unsaved changes"
-        else:
-            # read on its own thread: "Reading …" now, and "Opened …" once it is shown
-            def opened(ok):
-                if ok:
-                    self.status.setText(f"Opened {name}")
-            return self.read_single(path, then=opened)
-        self.status.setText(said)
-        return said
+    def _open_start(self):
+        """Where "Open file…" starts: the folder the last file came from, kept for the session and
+        in the settings; Qt's own start when that has gone or none was opened yet."""
+        for d in (self._open_dir, settings.load_value(K + "open.folder")):
+            if isinstance(d, str) and d and os.path.isdir(d):
+                return d
+        return ""
+
+    def choose_file(self):
+        p = self.ask_open(self._open_start())
+        if p:
+            self._open_dir = os.path.dirname(os.path.abspath(p))
+            settings.save_value(K + "open.folder", self._open_dir)
+            self.read_single(p)
+
+    def read_single(self, path, then=None):
+        """File ▸ Open a file…'s file read on its own thread (`read_file`); a weenie tab opens
+        it as a tab of its own instead (`weenietab.py`). Returns what it says meanwhile."""
+        return self.read_file(path, then=then)
 
     # ---- reading a weenie on its own thread (reader.py) ------------------------
     def read_file(self, path, then=None):
@@ -89,6 +56,10 @@ class Opening:
         says so meanwhile. `then(ok)` is called once it is shown (or could not be).
         Returns what it says meanwhile."""
         path = os.path.normpath(path)       # one spelling: the list's rows and saves agree on it
+        refused = holding.refusal(self, path)   # changes not saved to it in another tab or the panel
+        if refused:
+            self.status.setText(refused)
+            return refused
         kind, unlocked = self._file_kind(path)
         return self._ask(kind, path, os.path.basename(path), {"unlocked": unlocked}, then,
                          {"kind": "file", "path": path})
@@ -177,10 +148,9 @@ class Opening:
         return None if self._open_job is None else self._open_job.target
 
     def file_rows(self):
-        """File's rows for this panel (core/filemenu.py): New weenie… (Ctrl+N) and Make
-        New Weenie; Open a file… (Ctrl+O) and Reload from disk (F5); Save weenie
-        (Ctrl+S), Save weenie as… (Ctrl+Shift+S) and Save as template…, then, on the
-        Emotes tab, its Save .es…. A greyed row's tip says why."""
+        """File's rows lit and greyed, each greyed row's tip saying why: Reload from disk, Save weenie
+        and Save weenie as…. A weenie tab lays File out itself (`weenietab.py`, `file_rows`, which calls
+        this first); the whole panel's own layout went with it in step 14, so there are none here."""
         self._reload_said()
         if not self.save.isEnabled():
             self.save.setToolTip(NO_WEENIE if self.weenie is None else
@@ -189,26 +159,7 @@ class Opening:
             self.save.setToolTip("Write the open weenie into its file")
         self.saveas.setToolTip("Write a copy of the open weenie into a file you choose" if self.saveas.isEnabled()
                                else NO_WEENIE)
-        rows = [(self.new_b, "new"), (self.open_row, "open"), (self.reload_row, "reload"),
-                (self.save, "save"), (self.saveas, "save_as"), self.as_template]
-        if self.tabs.currentWidget() is self.scripttab:
-            rows += [None, self.scripttab.save_es]
-        return rows
-
-    def _list_rows(self, hit):
-        """The weenie list's right click (core/rightclick.py): Reload from disk, Discard
-        changes…, Save weenie as…, Save as template…, Edit appearance and Edit Icon, each
-        as its row of File or Edit or its button does it, for the weenie the click opened.
-        Nothing on empty space, nor on a row that did not open (its edits not saved: the
-        first click is refused, as a left click's is)."""
-        if hit is None or not 0 <= hit.row() < len(self._shown):
-            return []
-        if self._row_key(self._shown[hit.row()][0]) != self._open_key():
-            return []
-        return (rightclick.from_rows(self.file_rows, self.reload_row)
-                + rightclick.from_rows(self.edit_rows, self.discard_row) + [None]
-                + rightclick.from_rows(self.file_rows, self.saveas, self.as_template)
-                + [None, self.on_body, self.edit_icon])
+        return []
 
     def edit_rows(self):
         """Edit's rows for this panel: Discard changes…."""
@@ -274,7 +225,7 @@ class Opening:
         as, Close and every button that starts from the open weenie are off, and so are
         its tabs and its identity fields. Off again, each button is as it was, and the
         weenie shown (if one arrived) lights what it lights."""
-        buttons = (self.new_b, self.save, self.saveas, self.as_template, self.on_body, self.edit_icon,
+        buttons = (self.save, self.saveas, self.as_template, self.on_body, self.edit_icon,
                    self.reload_row, self.discard_row, self.edit_tpl, self.restore, self.forget)
         if on:
             if self._held is None:
@@ -347,6 +298,10 @@ class Opening:
         # written now, for the weenie it was made on, before that one goes.
         self.flush_draft()
         path = os.path.normpath(path)       # one spelling: the list's rows and saves agree on it
+        refused = holding.refusal(self, path)
+        if refused:
+            self.status.setText(refused)
+            return False
         kind, unlocked = self._file_kind(path)
         if kind == "template":
             return self.open_template(path)
@@ -357,7 +312,6 @@ class Opening:
         if "error" in got:
             self.status.setText(f"{os.path.basename(path)}: {got['error']}")
             return False
-        self.pick_hint.hide()            # a weenie opened: New weenie…'s hint has done its work
         self.weenie = got["weenie"]
         self.path = path
         self.dirty = False
@@ -399,8 +353,6 @@ class Opening:
         if es_note:
             self.status.setText(path + note + "   [" + es_note + "]")
         self._offer_one(path)
-        if not self.leftover.isHidden():
-            self.offer_drafts()          # the open weenie's own edits are offered over its tables
         return True
 
     # ---- the EmoteScript copy beside the file (core/emotefiles.py) ---------------------

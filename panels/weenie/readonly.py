@@ -53,7 +53,6 @@ class ReadOnly:
             self.status.setText(said)
             return said
         weenie, text, newline = got["weenie"], got["text"], got["newline"]
-        self.pick_hint.hide()            # a weenie opened: New weenie…'s hint has done its work
         src = lib.source(kind, wcid) or {}
         origin = f"{src.get('repo', '?')} {str(src.get('commit', ''))[:7]}".strip()
         self.weenie, self.path, self.dirty = weenie, None, False
@@ -81,11 +80,6 @@ class ReadOnly:
         self._fill_tabs()
         self.scripttab.reset(got["script"])
         self.sqltab.reset()
-        keep = self.files.blockSignals(True)
-        try:
-            self._fill_files(self._shown)            # its row picked when it is listed
-        finally:
-            self.files.blockSignals(keep)
         whose = "the PCAP weenie" if pcap else "ACE's own"
         said = f"Opened {whose} {wcid} {weenie.name or ''}".rstrip() + " from the library, read-only"
         self.status.setText(said)
@@ -105,7 +99,6 @@ class ReadOnly:
             self.status.setText(f"{os.path.basename(path)}: {got['error']}")
             return False
         weenie, text, newline = got["weenie"], got["text"], got["newline"]
-        self.pick_hint.hide()            # a weenie opened: New weenie…'s hint has done its work
         tpl = self.projects.template()
         self.weenie, self.dirty, self.path = weenie, False, None      # no path: Save has nothing to write
         self.stock = {"wcid": weenie.class_id, "name": weenie.name or "", "text": text, "newline": newline,
@@ -130,11 +123,6 @@ class ReadOnly:
         self._fill_tabs()
         self.scripttab.reset(got["script"])
         self.sqltab.reset()
-        keep = self.files.blockSignals(True)
-        try:
-            self._fill_files(self._shown)            # its row picked when it is listed
-        finally:
-            self.files.blockSignals(keep)
         self._show_template_button()
         self.status.setText(f"Opened the template {weenie.class_id} {weenie.name or ''}".rstrip() + ", read-only")
         return True
@@ -372,9 +360,6 @@ class ReadOnly:
         self._fill_tabs()
         self.scripttab.reset()
         self.sqltab.reset()
-        keep = self.files.blockSignals(True)
-        self.files.clearSelection()
-        self.files.blockSignals(keep)
         said = f"Closed {os.path.basename(path) if path else 'the weenie'}" + (
             " - its unsaved changes thrown away; the file was not touched" if threw else "")
         self.status.setText(said)

@@ -12,9 +12,12 @@ showing, every icon clicked or arrowed to in the grid goes into that layer, so
 clicking through the grid previews each one in place. A re-click counts too,
 so an icon selected before the layer was chosen can still be put in it.
 
-"Add to weenie" hands the layers to the Weenie panel through the "handoff"
-service (core.handoff) - this panel never imports that one. "From open weenie"
-asks the other way, so an existing item can be the starting point.
+The right pane's Layers heading (`ontab.py`, `icontab.py`) holds the rows: Clear all under the
+result, and at the foot "From this weenie" and "Put on this weenie", which ask the tab itself
+(`fetch` and `put`, the tab's own methods, handed over by the shell's maker).
+
+On the Icon Editor's tab of its own (`icontab.py`, `alone`; step 11, piece 2) there is no weenie: the
+two are greyed, each with a tip, and a small line under them says why (`ALONE_LINE`).
 
 Everything here is a handful of 32x32 images, so it is all done on the GUI
 thread as the layers change: the grid's work is on its thread because there
@@ -31,8 +34,23 @@ from core.dat import iconlayers
 
 from .images import image_for
 
+
+def item_types():
+    """[(flag, ACE's name)] each single ItemType flag, by value."""
+    from core.enums._generated import ENUMS
+    return sorted((v, n) for n, v in ENUMS["ItemType"].items() if v and v & (v - 1) == 0)
+
 # the enlarged copy is this many times the real size
 ENLARGE = 4
+# on a weenie's tab
+FROM_THIS, PUT_ON_THIS = "From this weenie", "Put on this weenie"
+FROM_THIS_TIP = "Fill the layers from this tab's weenie, with its edits not yet saved"
+PUT_ON_THIS_TIP = ("Put these layers on this tab's weenie: one step of its Undo, marked Modified, not saved.\n"
+                   "File \u25b8 Save weenie saves it.")
+# on the Icon Editor's tab of its own, for browsing (step 11, piece 2): both greyed, the line's words the coordinator's
+ALONE_LINE = "Both are greyed: no weenie tab is open. Open a weenie and press Edit Icon."
+FROM_ALONE_TIP = "Greyed: this tab is for browsing. Open a weenie and press Edit Icon to fill the layers from it"
+PUT_ALONE_TIP = "Greyed: this tab is for browsing. Open a weenie and press Edit Icon to put these layers on it"
 
 
 def parse_id(text):
@@ -63,10 +81,14 @@ compose = iconstack.overlay_all     # kept under its old name: one image from se
 
 
 class Composer(QWidget):
-    def __init__(self, panel):
+    def __init__(self, panel, alone=False):
         super().__init__()
         self.panel = panel
+        self.alone = alone                # the tab of its own: no weenie to read from or put on
+        self.fetch = None                 # on a tab: () -> the tab's layers, or why not
+        self.put = None                   # on a tab: (chosen) -> what putting them on the tab's weenie did
         self.effects = []                 # [(flag, name, image id)]
+        self.backgrounds = {}             # UIIconBackgrounds: {key: (name, image id)}
         self.extra = 0                    # a UiEffects value the list has no single entry for
         self.image = None                 # the last composite
         self.edits = {}                   # layer key -> QLineEdit
@@ -103,6 +125,18 @@ class Composer(QWidget):
             grid.addWidget(pick, row, 0)
             grid.addWidget(edit, row, 1, 1, 2)
             grid.addWidget(clear, row, 3)
+        # the item's type: what the game draws behind an item with no underlay
+        # (a tester's notes 15 and 16, confirmed in game Dec 1 for a MeleeWeapon)
+        self.item_type = QComboBox()
+        self.item_type.setToolTip("The item's ItemType. With no underlay the game draws the type's own "
+                                  "background behind the icon, and so does this preview")
+        self.item_type.addItem("none", 0)
+        for flag, name in item_types():
+            self.item_type.addItem(f"{name}  ({flag})", flag)
+        self.item_type.currentIndexChanged.connect(self.redraw)
+        at = grid.rowCount()
+        grid.addWidget(QLabel("Item type"), at, 0)
+        grid.addWidget(self.item_type, at, 1, 1, 3)
         lay.addLayout(grid)
         self._fill_effects()
 
@@ -121,24 +155,38 @@ class Composer(QWidget):
         lay.addLayout(shown)
 
         buttons = QHBoxLayout()
-        self.from_weenie = QPushButton("From open weenie")
-        self.from_weenie.setToolTip("Fill the layers from the weenie open in the Weenie panel")
+        self.from_weenie = QPushButton(FROM_THIS)
+        self.from_weenie.setToolTip(FROM_THIS_TIP)
         self.from_weenie.clicked.connect(self.load_from_weenie)
-        self.add = QPushButton("Add to weenie")
-        self.add.setToolTip("Put these layers on the weenie open in the Weenie panel.\n"
-                            "It is marked edited, not saved.")
+        self.add = QPushButton(PUT_ON_THIS)
+        self.add.setToolTip(PUT_ON_THIS_TIP)
         self.add.clicked.connect(self.add_to_weenie)
         self.clear_all = QPushButton("Clear all")
         self.clear_all.clicked.connect(self.clear)
-        for b in (self.from_weenie, self.add, self.clear_all):
+        # Clear all under the result, the weenie's two at the foot
+        shown.insertWidget(shown.count() - 1, self.clear_all, 0, Qt.AlignBottom)
+        for b in (self.from_weenie, self.add):
             buttons.addWidget(b)
-        lay.addLayout(buttons)
+        self.alone_line = None
+        if alone:                         # greyed, each saying why, and the line under them
+            self.from_weenie.setEnabled(False)
+            self.from_weenie.setToolTip(FROM_ALONE_TIP)
+            self.add.setToolTip(PUT_ALONE_TIP)
+            self.alone_line = QLabel(ALONE_LINE)
+            self.alone_line.setWordWrap(True)
+            f = self.alone_line.font()
+            f.setPointSizeF(f.pointSizeF() * 0.9)
+            self.alone_line.setFont(f)
+            self.alone_line.setStyleSheet(f"color: {theme.DIM};")
 
         self.note = QLabel("")
         self.note.setWordWrap(True)
         self.note.setTextInteractionFlags(Qt.TextSelectableByMouse)
         lay.addWidget(self.note)
         lay.addStretch(1)
+        lay.addLayout(buttons)
+        if self.alone_line is not None:
+            lay.addWidget(self.alone_line)
         self.redraw()
 
     # ---- the dat ---------------------------------------------------------------
@@ -146,6 +194,7 @@ class Composer(QWidget):
         """The panel opened a dat, or closed one: read its glow pictures."""
         lib = self.panel.library
         self.effects = iconlayers.effects(lib.dat) if lib is not None else []
+        self.backgrounds = iconlayers.backgrounds(lib.dat) if lib is not None else {}
         # a value picked that the new list has no entry for stays in the box, shown
         # whole; with no dat open there are no glow choices, extra or not
         picked = self.effect.currentData() or 0
@@ -195,6 +244,14 @@ class Composer(QWidget):
             edit.blockSignals(True)
             edit.setText(f"0x{layers[key]:08X}" if layers.get(key) else "")
             edit.blockSignals(False)
+        kind = int(layers.get("item_type") or 0) & 0xFFFFFFFF
+        self.item_type.blockSignals(True)
+        at = self.item_type.findData(kind)
+        if at < 0 and kind:                   # several flags, or one ACE does not name: shown as it is
+            self.item_type.addItem(f"ItemType {kind}", kind)
+            at = self.item_type.count() - 1
+        self.item_type.setCurrentIndex(max(at, 0))
+        self.item_type.blockSignals(False)
         flag = layers.get("effect") or 0
         # a value that is not one listed flag (33 is Magical and Fire) gets a line
         # of its own in the box, so it is shown whole and written back whole
@@ -248,8 +305,17 @@ class Composer(QWidget):
         if flag and self.panel.library is not None and iconstack.glow_for(
                 flag, self.effects, self._image) is None:
             notes.append("Effect glow: its picture is not in this dat or will not decode")
+        # with no underlay the game draws the item type's own background there
+        background = None
+        if not layers.get("underlay"):
+            got = iconlayers.background_for(self.item_type.currentData(), self.backgrounds)
+            if got is not None:
+                background = self._image(got[1])
+                if background is not None:
+                    notes.append(f"No underlay: drawn behind it is the {got[0]} background "
+                                 f"0x{got[1]:08X}, as the game draws it for that item type")
         # the effect is no layer: it only colours the white of the icon and overlay
-        self.image = iconstack.stack(layers, flag, self.effects, self._image)
+        self.image = iconstack.stack(layers, flag, self.effects, self._image, background)
         if self.image is None:
             self.big.setPixmap(QPixmap())
             self.real.setPixmap(QPixmap())
@@ -261,28 +327,21 @@ class Composer(QWidget):
         if self.panel.library is None:
             notes.append("Open a dat to see the layers")
         self.note.setText("\n".join(notes))
-        self.add.setEnabled(bool(chosen) and not bad)
+        self.add.setEnabled(bool(chosen) and not bad and not self.alone)
 
-    # ---- the Weenie panel --------------------------------------------------------
-    def _handoff(self):
-        return self.panel.services.get("handoff")
-
+    # ---- the weenie --------------------------------------------------------
     def add_to_weenie(self):
         chosen, bad = self.chosen()
         if bad:
             self.note.setText("\n".join(bad))
             return None
-        h = self._handoff()
-        said = h.send_icon_layers(chosen) if h is not None else \
-            "This window has no Weenie panel to hand the layers to"
+        said = self.put(chosen) if self.put is not None else "This window has no weenie to put the layers on"
         self.note.setText(said)
         self.panel.status.setText(said)
         return said
 
     def load_from_weenie(self):
-        h = self._handoff()
-        got = h.fetch_icon_layers() if h is not None else \
-            "This window has no Weenie panel to read from"
+        got = self.fetch() if self.fetch is not None else "This window has no weenie to read from"
         if isinstance(got, str):
             self.note.setText(got)
             return False

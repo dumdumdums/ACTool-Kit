@@ -54,23 +54,55 @@ def retarget_class_name(class_name, new_id):
     return f"{prefix}{new_id}{sep}{slug}"
 
 
+# ACE's `weenie.class_Name` is `varchar(100)` (Database/Base/WorldBase.sql:743-750)
+CLASS_NAME_MAX = 100
+
+
+def name_part(name):
+    """The name part of a class name: the Name in CamelCase (`camel`: letters and
+    digits kept, each word capitalised, nothing else), or "" when that holds no
+    letter - a name of digits alone is treated as an empty name."""
+    slug = camel(name or "")
+    return slug if any(c.isalpha() for c in slug) else ""
+
+
+def class_name_for(class_id, name):
+    """The toolkit's standard class name: the WCID, a hyphen,
+    then the Name in CamelCase - 33060 Dark Monolith is `33060-DarkMonolith`, never
+    `ace33060-darkmonolith`. The one place the format lives: New weenie, a copy,
+    Duplicate, the NPC Builder and every builder that makes a weenie come here,
+    through `suggest_class_name("", …)` where they always have.
+
+    At most `CLASS_NAME_MAX` characters (ACE's column), the name part cut, never the
+    WCID. With the hyphen the result is never digits alone, which every ACE command
+    taking "wcid or classname" would read as a WCID (`uint.TryParse`,
+    AdminCommands.cs:2283-2291). A name with no letter gives `<WCID>-`, what an
+    empty name gives."""
+    head = f"{class_id}-"
+    return head + name_part(name)[:max(0, CLASS_NAME_MAX - len(head))]
+
+
 def suggest_class_name(class_name, class_id, name):
     """A class name for this id and display name, in the style of the current one.
 
-    An all-lowercase slug stays lowercase (ACE's own style); anything else is
-    CamelCased (this project's style). The prefix and separator are kept.
+    With no current class name, or one carrying no WCID, it is the standard one
+    (`class_name_for`). Otherwise the current one's style is kept, so an existing
+    weenie's class name is never moved to another format by itself: an
+    all-lowercase slug stays lowercase (ACE's own style), anything else is
+    CamelCased, and the prefix and separator are kept. Either way the name part is
+    cut to keep the whole within `CLASS_NAME_MAX`.
     """
     parts = split_class_name(class_name)
-    prefix, sep = ("", "-")
-    lower = False
-    if parts is not None:
-        prefix, _old, sep, slug = parts
-        sep = sep or "-"
-        lower = bool(slug) and slug == slug.lower()
-    slug = camel(name)
+    if parts is None:
+        return class_name_for(class_id, name)
+    prefix, _old, sep, slug = parts
+    sep = sep or "-"
+    lower = bool(slug) and slug == slug.lower()
+    slug = name_part(name)
     if lower:
         slug = slug.lower()
-    return f"{prefix}{class_id}{sep}{slug}"
+    head = f"{prefix}{class_id}{sep}"
+    return head + slug[:max(0, CLASS_NAME_MAX - len(head))]
 
 
 def trim_name(text):

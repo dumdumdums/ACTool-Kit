@@ -9,7 +9,9 @@ which keeps a few facts per weenie and no parsed file) stays as it was, and
 folder's files are, then `model.link` - so the tree, the Signals, Events and
 Problems pages and the wiring check all see the folder with the draft applied.
 Undo is a stack of copies of the draft's own state (the folder's reading is
-shared, not copied).
+shared, not copied), and Redo the states Undo stepped back from; a new step drops
+Redo, and past `UNDO_LIMIT` steps the oldest goes (a weenie tab's 200,
+`core/history.py`; his "b", Dec 2).
 
 What ACE does with what a draft writes, read in ACE's source (fork
 ACEmulator/ACE @ 212e05e, paths under `Source/ACE.Server/` unless said):
@@ -69,7 +71,6 @@ the row is told what it holds.
 """
 import copy
 import datetime
-import re
 import os
 from dataclasses import dataclass
 
@@ -95,7 +96,6 @@ INT, BOOL, FLOAT, STRING, DID = ("weenie_properties_int", "weenie_properties_boo
 GENERATOR = "weenie_properties_generator"
 SPECIFIC = ENUMS["RegenLocationType"]["Specific"]           # 4
 DESTRUCTION = ENUMS["RegenerationType"]["Destruction"]      # 1
-EVENT_STATES = ENUMS["GameEventState"]
 TEMPLATE = _PS["Template"]                                  # 5: hand label
 # the label a new weenie of each kind is given (`core.weenie.index.TEMPLATES`)
 LABELS = {GENERATORS: "Generator", CONTROLS: "Controller", LEVERS: "Lever"}
@@ -251,6 +251,9 @@ def event_sql(name, state, when=None):
             f"'{stamp(when)}');\n")
 
 
+UNDO_LIMIT = 200               # steps kept: as a weenie tab's (`core.history.LIMIT`)
+
+
 @dataclass
 class Change:
     kind: str                  # NEW, CHANGED or EVENT
@@ -280,6 +283,11 @@ class Draft:
         self.own_project = own_project
         self.start = start
         self.hold_key = None       # the key the user lends `held()` under (`Projects.hold`): its own are not skipped
+        # the AoE page's WCIDs set by hand (`patterns.build_numbered`): numbers `take_wcid` passes by, and by call
+        # the number the Nth new weenie takes (None: counted as ever); `wcid_log`, a list: every number given
+        self.reserved = set()
+        self.wcid_queue = []
+        self.wcid_log = None
         self.when = when
         self.stock = getattr(lookups, "weenie_names", {}) or {}
         self.weenies = {}          # wcid -> Weenie, new or changed
@@ -295,6 +303,7 @@ class Draft:
         self.made_by = {}          # wcid -> {"template", "values", "role", "group", ...}: the template that
         #                            made it, with its answers (templates.call; kept for the project, links.py)
         self._undo = []
+        self._redo = []            # the states Undo stepped back from, latest last (`redo`)
         self._group = None         # the group of the last step, when it may take in the next (`apply`)
         self._applied = None
 
@@ -330,6 +339,8 @@ class Draft:
             raise
         if group is None or group != self._group or not self._undo:
             self._undo.append(before)
+            del self._undo[:-UNDO_LIMIT]          # the oldest steps go past the limit
+        self._redo = []                    # a new step after an Undo drops what Redo had
         self._group = group
         self._applied = None
         if kept and isinstance(out, list):
@@ -349,7 +360,21 @@ class Draft:
     def undo(self):
         self._group = None
         if self._undo:
+            self._redo.append(self._state())
             self._restore(self._undo.pop())
+            return True
+        return False
+
+    @property
+    def can_redo(self):
+        return bool(self._redo)
+
+    def redo(self):
+        """Step forward again past the last Undo (a Scripted fight tab's Edit ▸ Redo)."""
+        self._group = None
+        if self._redo:
+            self._undo.append(self._state())
+            self._restore(self._redo.pop())
             return True
         return False
 
@@ -453,19 +478,30 @@ class Draft:
     def take_wcid(self, kind=None, also=()):
         """The next free WCID for a new weenie (module docstring). `kind` is what
         is being made (one of `core.projects.KINDS`): where the project has a band
-        of that kind the number comes from it, and without one from its ranges."""
+        of that kind the number comes from it, and without one from its ranges.
+        A number waiting in `wcid_queue` for this call is taken as it is; `reserved`
+        numbers are never counted to."""
+        c = self.wcid_queue.pop(0) if self.wcid_queue else None
+        if c is None:
+            c = self._next_wcid(kind, also)
+        if self.wcid_log is not None:
+            self.wcid_log.append(c)
+        return c
+
+    def _next_wcid(self, kind, also):
         if self.first_wcid is None:
             if self.projects is None or not self.own_project:
                 raise ValueError("New weenies need a project with a WCID range: pick one, or give "
                                  "the first WCID.")
             c = self.projects.next_free(self.own_project, taken=set(self.weenies) | set(self.base.parts)
-                                        | set(also), kind=kind, by=self.hold_key)
+                                        | set(also) | self.reserved, kind=kind, by=self.hold_key)
             if c is None:
                 raise ValueError(f"The project \"{self.own_project}\" has no free WCID left in its "
                                  f"ranges: give it another range in the Project panel.")
             return c
         c = int(self.first_wcid)
-        while c in self.weenies or c in also or lv.taken_reason(c, self.projects, self.base, self.own_project):
+        while (c in self.weenies or c in also or c in self.reserved
+               or lv.taken_reason(c, self.projects, self.base, self.own_project)):
             c += 1
         return c
 
@@ -816,24 +852,6 @@ def fit_counts(d, w, before):
     return ", ".join(said)
 
 
-_TECH = (
-    (re.compile(r" \(probability -1\)"), ""),
-    (re.compile(r" \(the row's probability [\d.]+\)"), ""),
-    (re.compile(r" \(a create-list row, destination ContainTreasure, shade [\d.]+[^)]*\)"), ""),
-    (re.compile(r": (?:(?:Max|Init)GeneratedObjects -?\d+ -> -?\d+(?:, )?)+\."), ": its counts were adjusted to fit."),
-)
-
-
-def plain(text):
-    """A sentence of what a step did, without the property names a newcomer cannot read:
-    "(probability -1)", "(the row's probability N)" (a "How many" edit), "(a create-list row, destination ContainTreasure, shade 1: ...)" and
-    "MaxGeneratedObjects 0 -> 1, InitGeneratedObjects 0 -> 1" (said "its counts were adjusted
-    to fit"). The whole sentence is kept for the hover (`build.Build._show_status`)."""
-    for pat, to in _TECH:
-        text = pat.sub(to, text)
-    return text
-
-
 def _refresh_comment(d, row):
     row["_comment"] = row_comment(row, d.name_of(row["weenie_Class_Id"]) or "")
     row.pop("_comments", None)
@@ -898,8 +916,7 @@ def set_counts(d, parent, row, init, mx, probability=None):
             raise ValueError("The chance is -1 (always) or a number above 0 up to 1.")
         r["probability"] = probability
     _refresh_comment(d, r)
-    # as the "How many" window says it: the probability itself only in brackets, which `plain`
-    # takes off the line and the hover keeps
+    # as the "How many" window says it: the probability itself only in brackets
     chance = r["probability"]
     said = [f"{d.label(parent)} row {row + 1} ({d.label(r['weenie_Class_Id'])}): {init} at a time, "
             f"at most {mx}, " + ("every time it has room (probability -1)." if float(chance) == -1

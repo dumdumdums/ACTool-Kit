@@ -137,12 +137,15 @@ def race(cloths, palette_set, palette_of, template_names, has=None):
         shades[t] = [_sample(palette_set, palette_of, pset, ranges, dress.shade_for(k, len(members)))
                      for k in range(len(members))]
     looks = [(cid, word) for cid, word in LOOKS if cid in cloths]
+    # whether a Shade changes anything on each look at each template, by the Appearance editor's rule
+    moves = {cid: {t: dress.option_moves(palette_set, cloths[cid], t) for t in sorted(solid.subpalettes)}
+             for cid, _w in looks}
     sexes = {}
     for sid, name in ((MALE, "Male"), (FEMALE, "Female")):
         sexes[sid] = {"id": sid, "name": name, "setup": SETUPS[sid], "scale": SCALE[sid], "styles": [],
                       "more_bodies": [], "eyes": [], "noses": [], "mouths": [], "base": TABLES[6]}
     return {"id": ANEKSHAY, "name": "Anekshay", "creature": True, "sexes": sexes, "looks": looks,
-            "templates": templates, "shades": shades}
+            "templates": templates, "shades": shades, "shade_moves": moves}
 
 
 def default_face(race_, sex):

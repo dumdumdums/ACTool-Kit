@@ -228,5 +228,88 @@ def spell_info(grid):
     return show(grid, "How a spell book is read", spell_text(grid.rows(), names))
 
 
+# ---- the positions tab ------------------------------------------------------
+# What ACE does with each PositionType on a weenie, from ACE's source, checked in briefs ace-checks section 2; the lines:
+#   a weenie's position rows are copied onto every object made from it:
+#     ACE.Entity/Adapter/WeenieConverter.cs:37-42
+#   Location: replaced by a landblock instance (Factories/WorldObjectFactory.cs:301-304)
+#     and by a generator (Entity/GeneratorProfile.cs:325-356)
+#   Destination: WorldObjects/Portal.cs:45, 73-85, 131-135 (null: "not yet
+#     implemented"); a link spot can set it, Portal.cs:89-92
+#   Home: overwritten with Location when the object is added to physics,
+#     WorldObject.cs:223; [Ephemeral], ACE.Entity/Enum/Properties/PositionType.cs:67-71
+#   ActivationMove, Target, PortalStorm, CrashAndTurn, HouseBoot: declared in
+#     WorldObject_Properties.cs:2458-2636 and read nowhere; PCAPRecordedLocation has
+#     no reader in ACE.Server (PositionType.cs:185)
+#   PortalSummonLoc: WorldObject_Magic.cs:1254-1261 (an item caster's summon-portal
+#     spell; unset, the portal goes 3 m in front of the item or of the target)
+#   RelativeDestination: Portal.cs:58-66; the rotation built at :62 takes only X from
+#     it (Y, Z and W come from the portal's own Location), so its facing is not promised
+#   LinkedPortalOne/Two, LastPortal: WorldObject_Magic.cs:1074-1084, 1107-1132 (travel
+#     uses the DID of the same name and that portal's Destination, not this position)
+#   Instantiation, Sanctuary, LastOutsideDeath, LinkedLifestone, TeleportedCharacter,
+#     Save1-Save9: player state, written at runtime (PlayerFactory.cs:428,
+#     Player_Death.cs:252, Creature_Death.cs:560-561, WorldObject_Magic.cs:970-976,
+#     AdminCommands.cs:334-420, 805-870)
+POSITION_TEXT = """\
+What the Positions tab holds
+
+Each row is a place: a Where, a Cell, X, Y, Z, and a facing (W, aX, aY, aZ).
+The server copies a weenie's rows onto every object made from it. Most of the
+Where values do nothing on a weenie. What each one does:
+
+Where                 What the server does with it on a weenie
+--------------------  -------------------------------------------------------
+Location              Where the object is. A landblock spawn or a generator
+                      replaces it, so on a weenie it is only a fallback.
+Destination           On a portal: where it sends you. With none, using the
+                      portal says it is not yet implemented.
+RelativeDestination   On a portal with no Destination: you arrive at the
+                      portal's own Location plus this offset. Do not count on
+                      its facing being used.
+PortalSummonLoc       On an item that casts a summon-portal spell: where the
+                      portal appears. Left out, it appears 3 metres in front
+                      of the item (or of the target).
+Home                  Nothing. The server overwrites it with Location when the
+                      object enters the world.
+ActivationMove        Nothing. Never read.
+Target                Nothing. Never read.
+PortalStorm           Nothing. Never read.
+CrashAndTurn          Nothing. Never read.
+HouseBoot             Nothing. Never read.
+PCAPRecordedLocation  Nothing. Never read.
+LinkedPortalOne       Nothing from the row. Portal-tie recall uses the Data
+                      Id of the same name and that portal's Destination.
+LinkedPortalTwo       Same as LinkedPortalOne.
+LastPortal            Nothing from the row. Portal recall uses the Data Id
+                      LastPortalDID and that portal's Destination.
+Instantiation         Player state: the start town. The server writes it
+                      for players; no effect on a content weenie.
+Sanctuary             Player state: the lifestone. The server writes it for
+                      players; content sets it with an emote, not a row.
+LinkedLifestone       Player state, written for players by Lifestone Tie.
+LastOutsideDeath      Player state, written for players when they die.
+Save1 to Save9        Admin @save slots, written by admin commands.
+TeleportedCharacter   Admin return point, written by admin commands.
+Undef                 Nothing.
+
+The other columns
+-----------------
+Cell, X, Y, Z   The place itself. Cell is shown in hex.
+W, aX, aY, aZ   The facing, as the file stores it.
+Paste a loc…    Fills the selected row, or adds rows, from a location copied
+                from the client, a console or a .sql comment. It shows what it
+                understood before anything is written.
+"""
+
+
+def position_text():
+    return POSITION_TEXT
+
+
+def position_info(grid):
+    return show(grid, "What the Positions tab holds", position_text())
+
+
 def body_info(grid):
     return show(grid, "How body parts work", body_text(grid.rows()))

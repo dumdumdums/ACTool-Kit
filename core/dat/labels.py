@@ -1,5 +1,8 @@
 """hand labels for images nothing in the data places, and where they sort.
 
+An input of the icon sort's build (`tools/sort icons.py`, which writes `icon sort.json`): only that
+tool and `tests/test_dat.py` import it.
+
 The images the icon sort could not place were labelled by hand,
 on the page made for that, and the result saved as core/data/icon labels.json.
 The categories sit inside the sort's own groups,

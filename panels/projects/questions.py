@@ -56,11 +56,19 @@ class RangeDialog(QDialog):
     it is still shown (`core/prompts.py`, `RANGE_NOTE`) and with a tick "Don't show
     this again" under it: ticked, it is turned off when the window is closed with OK;
     Cancel takes back the tick with everything else. The window is made wide enough, from the font's own measure, for it
-    to take three lines - and no wider than nine tenths of the screen it opens on, the explanation taking more lines there."""
+    to take three lines - and no wider than nine tenths of the screen it opens on, the explanation taking more lines there.
 
-    def __init__(self, parent=None, start=None, lines=(), check=None, choose=None, explain=""):
+    While the numbers cannot be kept (`core.projects.typed_range_fault`: the end below
+    the start, a number that does not read) the reason is said and OK is not offered;
+    for an end that seems to have lost a zero, "Use … to …" puts in the range most
+    likely meant (`space`: which numbers a range may hold)."""
+
+    def __init__(self, parent=None, start=None, lines=(), check=None, choose=None, explain="", space=pj.WCIDS,
+                 limits=None, hold=None):
         super().__init__(parent)
+        self.hold = hold             # (first, last) as typed -> why they may not be kept ("" if they may): the floor
         self.setWindowTitle("WCID range")
+        self.space, self.box, self.meant = space, None, None
         self.choose = choose                     # asks for a colour: "#rrggbb" or None
         self.colour = start[3] if start and len(start) > 3 else ""
         form = QFormLayout(self)
@@ -78,19 +86,34 @@ class RangeDialog(QDialog):
         self.verdict = QLabel("")
         self.verdict.setWordWrap(True)
         self.verdict.setMinimumHeight(40)
+        self.use = meant_button(self)
         self.taken = QPlainTextEdit("\n".join(lines) or "No project has a range yet.")
         self.taken.setReadOnly(True)
         self.taken.setMinimumHeight(120)
         self.first.textChanged.connect(self._typed)
         self.last.textChanged.connect(self._typed)
+        hexed = space == pj.CLOTHING_IDS          # typed in hex, with or without 0x
         if start:
-            self.first.setText(str(start[0]))
-            self.last.setText(str(start[1]))
+            self.first.setText(_typed_text(space, start[0]))
+            self.last.setText(_typed_text(space, start[1]))
             self.note.setText(start[2])
-        self.first.setPlaceholderText("for example 12000000")
+        self.first.setPlaceholderText("for example 10000100 (hex)" if hexed else "for example 12000000")
+        self.limit_line = None
+        if limits:                  # what ACE accepts less what Base ACE uses (`projectblocks.limits`), as New project ranges says it
+            (lo, hi), line, tip = limits
+            self.first.setPlaceholderText(lo)
+            self.last.setPlaceholderText(hi)
+            for box in (self.first, self.last):
+                box.setToolTip(tip)
+            self.limit_line = QLabel(line)
+            self.limit_line.setWordWrap(True)
+            self.limit_line.setStyleSheet("color: gray;")
+            self.limit_line.setToolTip(tip)
         self.note.setPlaceholderText("what this range is for: \"Bosses\"")
-        form.addRow("First WCID", self.first)
-        form.addRow("Last WCID", self.last)
+        form.addRow("First (hex)" if hexed else "First WCID", self.first)
+        form.addRow("Last (hex)" if hexed else "Last WCID", self.last)
+        if self.limit_line is not None:
+            form.addRow(self.limit_line)
         form.addRow("Name (optional)", self.note)
         self.swatch = QPushButton()
         self.swatch.setToolTip("A colour for this range on the Ranges map; none keeps its project's colour")
@@ -108,13 +131,14 @@ class RangeDialog(QDialog):
         form.addRow("Colour (optional)", row)
         self._shown()
         form.addRow(self.verdict)
+        form.addRow(self.use)
         form.addRow(QLabel("Ranges every project has, and the gaps between them"))
         form.addRow(self.taken)
-        self._typed()
-        box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.box = box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
         form.addRow(box)
+        self._typed()
         if self.explain is not None:
             self._room(form, explain)
 
@@ -153,88 +177,83 @@ class RangeDialog(QDialog):
 
     def _typed(self):
         first, last = self.first.text().strip(), self.last.text().strip()
-        if self.check is None or not first or not last:
-            self.verdict.setText("")
+        fault, self.meant = pj.typed_range_fault(first, last, self.space, ("first number", "last number")
+                                                 if self.space == pj.CLOTHING_IDS else ("first WCID", "last WCID"))
+        if not fault and self.hold is not None and first and last:
+            fault = self.hold(first, last)           # below the floor: said, and OK not offered
+        if fault or self.check is None or not first or not last:
+            self.verdict.setText(fault)
         else:
             self.verdict.setText(self.check(first, last))
+        offer(self, fault, first and last)
+
+    def use_meant(self):
+        if self.meant:
+            self.first.setText(str(self.meant[0]))
+            self.last.setText(str(self.meant[1]))
 
 
-def recipe_range_lines(survey):
-    """Every project's recipe id ranges, one line each, for the recipe range dialog."""
-    return [f"{r.first:,} to {r.last:,}   {p.name}" + (f" ({r.note})" if r.note else "")
-            for p in survey.projects for r in sorted(p.recipe_ranges, key=lambda r: r.first)]
+def _typed_text(space, n):
+    """A range's number put back in the box to be changed: ClothingBase ids in hex (read in hex
+    again), the rest as they were."""
+    try:
+        return pj.number_text(space, int(n)) if space == pj.CLOTHING_IDS else str(n)
+    except (TypeError, ValueError):
+        return str(n)
 
 
-def treasure_range_lines(survey):
-    """Every project's wielded treasure type ranges, one line each, bands under them."""
-    out = []
-    for p in survey.projects:
-        for r in sorted(p.treasure_ranges, key=lambda r: r.first):
-            out.append(f"{r.first:,} to {r.last:,}   {p.name}" + (f" ({r.note})" if r.note else ""))
-            out += [f"    {b.text()}" for b in r.bands]
-    return out
+def meant_button(dlg):
+    """"Use 1,500,000 to 15,000,000": under a range window's verdict, shown only while
+    there is a range most likely meant (`dlg.meant`), and putting it in when pressed."""
+    use = QPushButton()
+    use.setToolTip("Put in the range most likely meant: an end that seems to have lost a zero")
+    use.clicked.connect(dlg.use_meant)
+    use.hide()
+    return use
 
 
-class RecipeRangeDialog(QDialog):
-    """First and last recipe id and a name; under them every project's recipe id
-    ranges. Recipe ids are a number space of their own, apart from WCIDs. With
-    `word` "treasure type" the same dialog asks for wielded treasure types."""
-
-    def __init__(self, parent=None, start=None, lines=(), word="recipe id", check=None):
-        super().__init__(parent)
-        self.setWindowTitle(f"{word[0].upper()}{word[1:]} range")
-        self.check = check                       # (first, last) -> a sentence, "" for nothing to say
-        self.verdict = QLabel("")
-        self.verdict.setWordWrap(True)
-        self.verdict.setMinimumHeight(40)
-        form = QFormLayout(self)
-        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        self.first, self.last, self.note = QLineEdit(), QLineEdit(), QLineEdit()
-        if start:
-            self.first.setText(str(start[0]))
-            self.last.setText(str(start[1]))
-            self.note.setText(start[2])
-        self.note.setPlaceholderText("what these recipes are for" if word == "recipe id"
-                                     else "what these tables are for")
-        form.addRow(f"First {word}", self.first)
-        form.addRow(f"Last {word}", self.last)
-        form.addRow("Name (optional)",
-                    self.note)
-        form.addRow(self.verdict)
-        self.first.textChanged.connect(self._typed)
-        self.last.textChanged.connect(self._typed)
-        self._typed()
-        taken = QPlainTextEdit("\n".join(lines) or f"No project has a {word} range yet.")
-        taken.setReadOnly(True)
-        taken.setMinimumHeight(90)
-        form.addRow(QLabel(f"{word[0].upper()}{word[1:]} ranges every project has"))
-        form.addRow(taken)
-        box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        box.accepted.connect(self.accept)
-        box.rejected.connect(self.reject)
-        form.addRow(box)
-
-    def values(self):
-        return self.first.text(), self.last.text(), self.note.text()
-
-    def _typed(self):
-        first, last = self.first.text().strip(), self.last.text().strip()
-        self.verdict.setText(self.check(first, last) if self.check and first and last else "")
+def offer(dlg, fault, filled):
+    """OK only for numbers that can be kept (both boxes filled, nothing wrong); the
+    "Use …" button only while a range is most likely meant."""
+    if dlg.box is not None:
+        dlg.box.button(QDialogButtonBox.Ok).setEnabled(bool(filled) and not fault)
+    dlg.use.setVisible(dlg.meant is not None)
+    if dlg.meant is not None:
+        dlg.use.setText(f"Use {dlg.meant[0]:,} to {dlg.meant[1]:,}")
 
 
-def stock_use_text(stock, first, last, what, noun):
+def stock_use_text(stock, first, last, what, noun, space=pj.WCIDS):
     """"ACE's own <what> use 25 of these <noun> (9,000 to 9,024)." for the ids of
     `stock` between the typed numbers, "" when none or when they are not numbers
-    (what is wrong with them is said when he presses OK). Informs only."""
+    (what is wrong with them the window says itself, `typed_range_fault`). Informs only.
+    `space` says how the numbers are typed and shown: ClothingBase ids in hex."""
     try:
-        a, b = pj.parse_wcid(first), pj.parse_wcid(last)
+        a, b = pj.parse_number(space, first), pj.parse_number(space, last)
     except pj.ProjectError:
         return ""
     held = sorted(i for i in stock if a <= i <= b)
     if not held:
         return ""
-    span = f"{held[0]:,}" if len(held) == 1 else f"{held[0]:,} to {held[-1]:,}"
+    span = (pj.number_text(space, held[0]) if len(held) == 1
+            else f"{pj.number_text(space, held[0])} to {pj.number_text(space, held[-1])}")
     return f"ACE's own {what} use {len(held):,} of these {noun} ({span})."
+
+
+def hardcoded_use_text(first, last):
+    """"N of these ids are ones ACE's own code loads by number (3,844 to 9,133)." for the recipe ids typed,
+    "" when none, when they are not numbers or when the warning is turned off.
+    Informs only: the range is added all the same."""
+    try:
+        a, b = pj.parse_wcid(first), pj.parse_wcid(last)
+    except pj.ProjectError:
+        return ""
+    held = sorted(i for i in pj.recipehardcoded.HARDCODED if a <= i <= b)
+    if not held or not pj.recipe_warning_on():
+        return ""
+    span = " to ".join(f"{i:,}" for i in sorted({held[0], held[-1]}))
+    return (f"{len(held):,} of these ids are ones ACE's own code loads by number for a stock dye, salvage or "
+            f"tinkering item ({span}); a recipe with one changes what that item does, and the next free id "
+            "avoids them.")
 
 
 class AdoptDialog(QDialog):

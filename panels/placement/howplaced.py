@@ -12,22 +12,22 @@ import time
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QHBoxLayout,
-                               QLabel, QLineEdit, QListView, QPushButton, QSpinBox, QToolButton, QVBoxLayout,
+                               QLabel, QLineEdit, QListView, QPushButton, QVBoxLayout,
                                QWidget)
 
 from core import newgen, placealone, placeedit, placement, projectfolders, linkable
 from core.fileact import FileRow
 from core.encounter import stubs
-from core.roomy import Flow, Pages, loose, narrow, scrolling
+from core.roomy import Pages, loose, narrow, scrolling
 
 from .scattertable import ScatterTable
 from .common import (ADD_INSTANCES, CHOOSE_GENERATOR, CHOOSE_ONE, CHOOSE_ROW, DROP_SCATTER, DROP_SCATTER_TIP,
                      EDITING_FIRST, GEN_HEADER, GENERATOR, INSTANCES, LINK_NEW, LINK_ROW, native,
-                     NEW_GENERATOR, NEW_ONE, NEW_ROW, NO_RADIUS, PAGE_BUTTON, PLACE, RADIUS_TIP, ROW_FIELDS,
+                     NEW_GENERATOR, NEW_ONE, NEW_ROW, NO_RADIUS, PLACE, RADIUS_TIP, ROW_FIELDS,
                      SAVE_GENERATOR, SAVE_GENERATOR_AS, SCATTER_FIRST, SCATTER_NO_COUNTS, SELECT, STAND_FIRST,
                      STEP_DONE, WAY_EXACT, WAY_INSTANCE, WAY_LINK, WAY_LISTED, WAY_RELATIVE, WAY_ROWS,
                      WAY_SCATTER, WAYS)
-from .pickers import basic_boxes, LinkableAsk
+from .pickers import basic_boxes, build_template_page, LinkableAsk, name_rows
 
 
 class HowPlaced:
@@ -102,17 +102,9 @@ class HowPlaced:
         self.way_said = loose(QLabel())       # how soon a linked thing comes back; the rows so far
         self.way_said.setWordWrap(True)
         iv.addWidget(self.way_said)
-        saves_row = self.saves_row = QWidget()   # wraps to two lines where the tab is narrow
-        saves = Flow(saves_row)
         # Save generator and Save generator as… are rows of File while a generator is built here
         self.gen_save = FileRow(SAVE_GENERATOR, self)
         self.gen_save_as = FileRow(SAVE_GENERATOR_AS, self)
-        self.page_tool = QToolButton()
-        self.page_tool.setText(PAGE_BUTTON)
-        self.page_tool.setToolTip("The page that builds one generator alone, its rows relative "
-                                  "to it or scattered round it, with no landblock under it")
-        saves.addWidget(self.page_tool)
-        iv.addWidget(saves_row)
         self.steps_said = loose(QLabel())
         self.steps_said.setWordWrap(True)
         iv.addWidget(self.steps_said)
@@ -154,7 +146,6 @@ class HowPlaced:
         st.count_set.connect(lambda key, n: self._basic_set(key, n))
         self.gen_save.triggered.connect(lambda *_a: self.save_generator())
         self.gen_save_as.triggered.connect(lambda *_a: self.save_generator_as())
-        self.page_tool.clicked.connect(lambda *_a: self.tabs.setCurrentWidget(self.alone))
         self.tpl_show.toggled.connect(lambda *_a: self._update_template())
         self._fill_add_to()
         return box
@@ -338,8 +329,7 @@ class HowPlaced:
         elif self.way in (WAY_EXACT, WAY_RELATIVE):
             if gen is None:
                 box.addItem(CHOOSE_ONE, CHOOSE_ROW)
-            wcids = [self.gen_box.itemData(i) for i in range(self.gen_box.count())
-                     if isinstance(self.gen_box.itemData(i), int)]
+            wcids = list(self.gen_wcids)
             if gen is not None and gen not in wcids:
                 wcids.append(gen)
             for w in wcids:
@@ -373,7 +363,7 @@ class HowPlaced:
         elif isinstance(got, str) and got.startswith(LINK_ROW):
             self.link_to(int(got[len(LINK_ROW):]))
         else:
-            self.gen_box.setEditText(f"{got} {self.name_of(got)}".strip())
+            self.gen_wcid = got
             self._generator_picked()
             self._stand_wanted()
         self._show_adding()
@@ -658,7 +648,7 @@ class HowPlaced:
         """Work on the scatter generator standing as thing `t`: its rows built, standing
         where `t` stands, its table shown."""
         guid = t.row.value("guid")
-        self.gen_box.setEditText(f"{t.wcid} {self.name_of(t.wcid)}".strip())
+        self.gen_wcid = t.wcid
         self._generator_picked()
         b = self.building
         if b is None or b.mode != GENERATOR or b.generator != t.wcid:
@@ -743,7 +733,6 @@ class HowPlaced:
         self.scatter_drop.setVisible(way == WAY_SCATTER)
         self._show_radius()
         self._show_scatter_table()
-        self.saves_row.setVisible(way == WAY_RELATIVE)      # its page button; the saves are rows of File
         self.gen_save.setVisible(built)
         self.gen_save_as.setVisible(built)
         self.gen_tabs.setVisible(built)
@@ -984,47 +973,8 @@ class HowPlaced:
         self._save_as()
 
     def _build_template_page(self):
-        page = QWidget()
-        form = QFormLayout(page)
-        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        self.tpl_kind = narrow(QComboBox(), 6)
-        self.tpl_kind.addItems(["Ring", "Line", "Grid"])
-        self.tpl_count = QSpinBox()
-        self.tpl_count.setRange(1, 200)
-        self.tpl_count.setValue(6)
-        self.tpl_rows = QSpinBox()
-        self.tpl_rows.setRange(1, 50)
-        self.tpl_rows.setValue(2)
-        self.tpl_size = QDoubleSpinBox()
-        self.tpl_size.setRange(0.1, 200.0)
-        self.tpl_size.setDecimals(2)
-        self.tpl_size.setValue(3.0)
-        self.tpl_size.setSuffix(" m")
-        self.tpl_facing = narrow(QComboBox(), 6)
-        self.tpl_facing.addItems(["Outward", "Inward", "As the generator"])
-        self.tpl_heading = QDoubleSpinBox()
-        self.tpl_heading.setRange(0.0, 360.0)
-        self.tpl_heading.setWrapping(True)
-        self.tpl_heading.setSuffix("°")
-        self.tpl_add = QPushButton("Add these rows")
-        self.tpl_add.setToolTip("One row each, relative to the generator, of the weenie "
-                                "picked in the Weenies tab")
-        self.tpl_note = QLabel()
-        self.tpl_note.setWordWrap(True)
-        form.addRow("Shape", self.tpl_kind)
-        form.addRow("How many (columns)", self.tpl_count)
-        form.addRow("Rows (a grid)", self.tpl_rows)
-        form.addRow("Radius or spacing", self.tpl_size)
-        form.addRow("A ring faces", self.tpl_facing)
-        form.addRow("Line or grid turned to", self.tpl_heading)
-        form.addRow(self.tpl_add)
-        form.addRow(self.tpl_note)
-        for w in (self.tpl_kind, self.tpl_facing):
-            w.currentIndexChanged.connect(lambda *_a: self._update_template())
-        for w in (self.tpl_count, self.tpl_rows, self.tpl_size, self.tpl_heading):
-            w.valueChanged.connect(lambda *_a: self._update_template())
-        self.tpl_add.clicked.connect(self.add_template)
-        return page
+        return build_template_page(self, "One row each, relative to the generator, of the weenie "
+                                         "picked in the Weenies tab")
 
     # ---- templates --------------------------------------------------------------
     def template_offsets(self):
@@ -1074,9 +1024,7 @@ class HowPlaced:
     def _ask_names(self):
         names = dict(getattr(self.lookups, "weenie_names", {}) or {})
         names.update(self.folder_names)
-        self.name_model.set_names(names)
-        self.picker.model.set_names(names)
-        self.alone.name_model.set_names(names)
+        self._set_names(names)
         self.dungeon_names.found = {}
         if self.weenie_folders():
             self.want_names.emit(self.weenie_folders())
@@ -1086,9 +1034,15 @@ class HowPlaced:
         self.folder_names = names
         both = dict(getattr(self.lookups, "weenie_names", {}) or {})
         both.update(names)
-        self.name_model.set_names(both)
-        self.picker.model.set_names(both)
-        self.alone.name_model.set_names(both)
+        self._set_names(both)
+
+    def _set_names(self, names):
+        """The three weenie lists (the Weenies tab, the picker by Place, the Relative placement
+        page's) given the same rows, sorted once."""
+        rows = name_rows(names)
+        for model in (self.name_model, self.picker.model) + ((self.alone.name_model,) if self.alone is not None
+                                                              else ()):
+            model.set_names(names, rows)
 
     def _name_picked(self, current, _previous=None):
         self.set_to_place(current.data(Qt.UserRole) if current.isValid() else None)

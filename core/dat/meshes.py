@@ -27,26 +27,21 @@ looked for in the high-res dat first when one is open and high-res is wanted,
 then in the portal dat; the first listed picture found is drawn. A paletted
 picture takes the Surface's own palette when it names one, else the one the
 picture carries; palettes are always the portal dat's.
+
+**A picture swapped onto a surface** (a ClothingBase's texture swap) is coloured
+as the picture it replaces is, not by the palette it names itself: where the
+surface's own picture is drawn through the object's base palette with its
+SubPalettes, so is the one swapped in, whatever palette it was drawn for; where
+the surface's own picture keeps a palette of its own, the one swapped in keeps
+its own too.
 """
 import math
 import struct
 
-from core.dat import models, texture
+from core.dat import datmath, models, texture
 
 FLOATS_PER_VERTEX = 8          # x y z, nx ny nz, u v
-
-
-def rotate(q, v):
-    """Rotate vector v by quaternion q = (w, x, y, z)."""
-    w, x, y, z = q
-    vx, vy, vz = v
-    # t = 2 * cross(q.xyz, v); v' = v + w * t + cross(q.xyz, t)
-    tx = 2 * (y * vz - z * vy)
-    ty = 2 * (z * vx - x * vz)
-    tz = 2 * (x * vy - y * vx)
-    return (vx + w * tx + (y * tz - z * ty),
-            vy + w * ty + (z * tx - x * tz),
-            vz + w * tz + (x * ty - y * tx))
+rotate = datmath.rotate        # others import it from here
 
 
 class PartMesh:
@@ -58,9 +53,6 @@ class PartMesh:
         self.batches = {}          # surface id -> list of floats, 8 per vertex
         self.triangles = []        # [(a, b, c)] in object space
         self.low = self.high = None
-
-    def vertex_count(self):
-        return sum(len(b) for b in self.batches.values()) // FLOATS_PER_VERTEX
 
 
 def place(gfx, origin, rotation, scale=None, index=0):
@@ -267,7 +259,7 @@ def shows_nothing(surfaces, opacity_of):
 class Look:
     """What one surface shows: an RGBA picture, a JPEG, or a solid colour."""
     __slots__ = ("width", "height", "rgba", "jpeg", "colour", "picture", "palette",
-                 "translucent", "opacity")
+                 "drawn_for", "translucent", "opacity")
 
     def __init__(self):
         self.width = self.height = 0
@@ -275,6 +267,8 @@ class Look:
         self.colour = None          # (r, g, b, a) 0-255, for a solid surface
         self.picture = 0            # the 0x06 drawn
         self.palette = 0            # the palette it is drawn through (0x04), 0 if it has none
+        # the palette a swapped-in picture names, when it is drawn through another: 0 if not
+        self.drawn_for = 0
         self.translucent = False
         self.opacity = 1.0          # 0 is not drawn at all; see opacity()
 
@@ -344,6 +338,20 @@ class Resolver:
                 return pic, self.lib
         return 0, None
 
+    def first_palette(self, s):
+        """The palette a Surface's own picture is drawn through: the Surface's
+        when it names one, else the picture's; 0 when the picture has none."""
+        if s.palette:
+            return s.palette
+        pic, lib = self.picture_of(s.texture)
+        if not pic:
+            return 0
+        try:
+            tex = lib.texture_of(pic)
+        except texture.TextureError:
+            return 0
+        return tex.palette_id or 0
+
     def opacity(self, surface_id):
         """How much of a surface shows, 0 to 1: see `opacity`."""
         return opacity(self.surface(surface_id))
@@ -354,7 +362,11 @@ class Resolver:
         an object's SubPalettes laid over a palette, as core.dat.dress.compose
         does, or None to leave it - colours a paletted picture by its own
         palette (the Surface's, else the picture's): the panel recolours only
-        the body's base palette (a reading of the client: see core.dat.dress)."""
+        the body's base palette (a reading of the client: see core.dat.dress).
+        A picture swapped in is coloured by the palette of the picture it
+        replaces: through the recoloured base where that one is, whatever
+        palette it names itself (`drawn_for` then says which), else by its own,
+        whole."""
         out = Look()
         s = self.surface(surface_id)
         if s is None:
@@ -380,6 +392,13 @@ class Resolver:
             if tex.fmt in texture.NEEDS_PALETTE:
                 own = out.palette = s.palette or tex.palette_id
                 colours = (recolour(own) if recolour is not None else None) or self.lib.palette(own)
+                first = (self.first_palette(s) or own) if texture_over and recolour is not None else own
+                if first != own:
+                    through = recolour(first)
+                    if through:
+                        colours, out.palette, out.drawn_for = through, first, own
+                    else:
+                        colours = self.lib.palette(own)
             out.width, out.height = tex.width, tex.height
             out.rgba = texture.to_rgba(tex, colours)
         except texture.TextureError:

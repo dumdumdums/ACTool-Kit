@@ -60,6 +60,7 @@ glow picture to show.
 from core.dat import didmapper
 
 EFFECTS_MAPPER = "UIEffectIcons"
+BACKGROUNDS_MAPPER = "UIIconBackgrounds"
 
 INT = "weenie_properties_int"
 DID = "weenie_properties_d_i_d"
@@ -113,6 +114,47 @@ def effects(dat):
         if flag is not None:
             out.append((flag, table.client_names.get(key, f"0x{key:X}"), image))
     return sorted(out)
+
+
+def _mapper(dat, name):
+    """The dat's DidMapper of that name, or None (no table, or one that will not read)."""
+    try:
+        index, _ = didmapper.read(dat.read(didmapper.INDEX) or b"")
+        mid = next((m for m, n in didmapper.mapper_names(index).items() if n == name), None)
+        table, _ = didmapper.read(dat.read(mid) or b"")
+        return table
+    except Exception:
+        return None
+
+
+def backgrounds(dat):
+    """{key: (name, image id)} from the dat's UIIconBackgrounds table: the picture the
+    client draws behind an item that has no underlay, by the item's type.
+
+    CONFIRMED IN GAME, on a real server, Dec 1 (a tester's notes 15 and 16): a
+    copy of the stock Blackfire Shivering Atlan Two Handed Sword (46106, a
+    MeleeWeapon) with its IconUnderlay 0x060011CB taken off still showed that same
+    reddish square in the pack. 0x060011CB is this table's MeleeWeapon entry. On a real dat the table is keyed as UIEffectIcons is, by the ItemType flag's bit position
+    plus one (1 MeleeWeapon, 2 Armor, 12 Gem, 33 Default).
+
+    NOT TESTED IN GAME: any item type other than MeleeWeapon; an ItemType with
+    several flags set (`background_for` takes the lowest); ItemType 0, which draws
+    none here. Empty when the dat has no such table."""
+    table = _mapper(dat, BACKGROUNDS_MAPPER)
+    if table is None:
+        return {}
+    return {k: (table.client_names.get(k, f"0x{k:X}"), image)
+            for k, image in table.client_ids.items() if image}
+
+
+def background_for(item_type, table):
+    """(type name, image id) the client draws behind an item of this ItemType with
+    no underlay, from `backgrounds(dat)`; None for no type, or no entry."""
+    item_type = int(item_type or 0) & 0xFFFFFFFF
+    if not item_type:
+        return None
+    key = (item_type & -item_type).bit_length()       # the lowest set flag's bit, plus one
+    return table.get(key)
 
 
 def rows(chosen):

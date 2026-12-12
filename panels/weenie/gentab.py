@@ -16,8 +16,8 @@ from core import rightclick, settings
 from core.theme import DIM
 
 from .weeniepicker import pick_into
-from core.flagpicker import FlagEdit
-from core.flags import is_flag_enum
+from core.flagpicker import FlagEdit, put as put_flags
+from core.flags import is_flag_enum, read as read_flags
 from core.propmeta import enum_choices
 from core.search import attach_search, resolve_combo
 from core.weenie.genrules import (ERROR, NOTE, PLACEHOLDER_WCID, WARNING,
@@ -100,8 +100,9 @@ class _Delegate(QStyledItemDelegate):
 
     def setModelData(self, editor, model, index):
         if isinstance(editor, FlagEdit):
-            v = editor.value()
-            model.setData(index, "" if v is None else str(v), Qt.EditRole)
+            note = put_flags(editor, model, index)
+            if note:
+                self.tab.panel.status.setText(f"Not changed: {note}")
             return None
         if not isinstance(editor, QComboBox):
             return super().setModelData(editor, model, index)
@@ -304,10 +305,19 @@ class GeneratorTab(QWidget):
             return
         r = rows[item.row()]
         text = item.text()
-        if kind in ENUM_KINDS:
-            # the cell reads "4  Specific"; the value is the number on the front
-            head = text.strip().split()
-            text = head[0] if head else ""
+        if is_flag_enum(kind):
+            # "4  Specific", "specific" or "Specific, Treasure" all read; a word that is
+            # no name keeps the value it had and says so, never NULL (`flags.read`).
+            # Both ENUM_KINDS are flags enums, so every enum cell is read here.
+            got, problem = read_flags(kind, text)
+            if problem:
+                self.refresh()
+                self.panel.status.setText(f"Not changed: {problem}")
+                return
+            r[col] = got
+            self.panel._touch()
+            self.refresh()
+            return
         r[col] = _as_num(text, r.get(col))
         self.panel._touch()
         self.refresh()

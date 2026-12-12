@@ -35,17 +35,19 @@ weenie, on the window thread, as its stats are).
 from types import SimpleNamespace
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel,
-                               QLineEdit, QMessageBox, QPushButton, QStyle, QTableView, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDoubleSpinBox, QHeaderView, QLabel, QLineEdit,
+                               QMessageBox, QPushButton, QStyle, QTableView, QTableWidget, QTableWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from core import npcclothes as C
 from core import weenielist as wl
 from core.dat import dress
 from core.enums._generated import ENUMS
-from core.roomy import Flow, loose, narrow
+from core.roomy import Flow, loose, narrow, widgets_in
 
 ROW_HEIGHT = 22
+SHADE_TIP = ("Which of the colour's palettes is used, from 0 to 1 (Shade). The server "
+             "gives the item this shade, 0 included.")
 WORN_HEADERS = ["Item", "Worn on", "What the server does"]
 WORN_SHARES = (0.4, 0.25, None)           # of the width, the most a column takes; the last stretches into the rest
 WEAR_SHARES = (0.2, None, 0.32)           # WCID, Name, Worn on
@@ -140,6 +142,7 @@ class ClothesPage(QWidget):
         self.rows = []                         # the worn list: core.npcclothes.row dicts
         self.items = None                      # {WCID: Wearable}, once read
         self.cloths = {}                       # {ClothingBase: (PaletteTemplates, {Setup: [parts]})}
+        self.cloth_shades = {}                 # {ClothingBase: {PaletteTemplate: (Shade moves, has ranges)}}
         self.stock = []                        # [(WCID, name, heritage, gender, level)]
         self.race = None
         self.setup = 0
@@ -179,8 +182,7 @@ class ClothesPage(QWidget):
         self.shade.setRange(0.0, 1.0)
         self.shade.setDecimals(2)
         self.shade.setSingleStep(0.05)
-        self.shade.setToolTip("Which of the colour's palettes is used, from 0 to 1 (Shade). The server "
-                              "gives the item this shade, 0 included.")
+        self.shade.setToolTip(SHADE_TIP)
         self.shade.valueChanged.connect(self._shade_changed)
         f.addWidget(self.shade)
         self.remove_btn = QPushButton("Remove", row)
@@ -277,9 +279,7 @@ class ClothesPage(QWidget):
         self.blocked.setText(why)
         self.blocked.setToolTip(why)
         self.blocked.setVisible(bool(why))
-        lay = self.layout()
-        for i in range(lay.count()):
-            w = lay.itemAt(i).widget()
+        for w in widgets_in(self.layout()):        # no item wrapper left behind (core/roomy.py)
             if w is not None and w is not self.blocked:
                 w.setEnabled(not why)
 
@@ -314,8 +314,9 @@ class ClothesPage(QWidget):
         self._find_wearables()
         self._fill()
 
-    def set_cloths(self, facts):
+    def set_cloths(self, facts, shades=None):
         self.cloths = dict(facts or {})
+        self.cloth_shades = dict(shades or {})
         self._fill()
 
     def set_stock(self, stock, race_id):
@@ -569,5 +570,23 @@ class ClothesPage(QWidget):
                 at = self.colour.count() - 1
             self.colour.setCurrentIndex(at)
             self.shade.setValue(float(r.get("shade") or 0.0))
+            moves, ranged = self.shade_moves(it, r)
+            self.shade.setEnabled(moves)       # greyed, its value kept in the row (the Appearance editor's rule)
+            self.shade.setToolTip(SHADE_TIP if moves else dress.shade_tip(False, ranged))
         finally:
             self.filling = False
+
+    def shade_moves(self, it, row):
+        """(whether the row's Shade can change anything, whether its look has a colour range): the
+        Appearance editor's rule (core.dat.dress.option_moves) on the ClothingBase's option ACE uses
+        for the row's PaletteTemplate, else the item's own. Live while the dat's facts for it are
+        not known."""
+        facts = self.cloth_shades.get(it.cloth) if it is not None and it.cloth else None
+        if facts is None:
+            return True, True
+        if not facts:
+            return False, False
+        template = int(row.get("palette") or 0) or it.template
+        stub = SimpleNamespace(subpalettes={o: None for o in facts})
+        option = dress.option_for(stub, template)
+        return facts.get(option, (True, True))

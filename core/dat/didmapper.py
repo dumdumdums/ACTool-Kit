@@ -25,6 +25,8 @@ those are what the icon sort uses; the other mappers point at other kinds.
 """
 import struct
 
+from core.dat import datmath
+
 KIND = 0x25
 INDEX = 0x25000000
 
@@ -75,15 +77,7 @@ class _Reader:
         self.at += 4
         return struct.unpack_from("<I", self.b, self.at - 4)[0]
 
-    def compressed(self, what):
-        b0 = self.u8(what)
-        if not b0 & 0x80:
-            return b0
-        b1 = self.u8(what)
-        if not b0 & 0x40:
-            return ((b0 & 0x7F) << 8) | b1
-        s = self.u16(what)
-        return ((((b0 & 0x3F) << 8) | b1) << 16) | s
+    compressed = datmath.compressed
 
     def pstring1(self, what):
         n = self.u8(what)

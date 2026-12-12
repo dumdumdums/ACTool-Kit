@@ -1,7 +1,8 @@
-"""The Placement panel's second page, "Relative placement generator": one
-generator's rows that spawn around it - each at its own spot relative to it, or
-scattered around it - laid out on a plain grid with no landblock or dungeon under
-it: a boss ring, a wave line, a field of rabbits, to be dropped anywhere later.
+"""The "Relative placement generator" page: one generator's rows that spawn around it - each at
+its own spot relative to it, or scattered around it - laid out on a plain grid with no landblock
+or dungeon under it: a boss ring, a wave line, a field of rabbits. It is a heading of a generator
+weenie's tab (`gentab.py`, `GenPage`, the only page made of this class): the tab's weenie is the
+generator, laid out here, and every edit put back on it.
 
 What is built is the map page's own `core.placeedit.Building`, in its generator
 mode, with no floor plan and the generator at the middle of the grid
@@ -9,18 +10,9 @@ mode, with no floor plan and the generator at the middle of the grid
 the ring, line and grid templates and the SQL are the map's code, used, not
 copied. The grid is the map's own widget (`view.MapView`) in its "no floor plan"
 state. The generator's facing can be turned for the preview, to see the rows turn
-with it as the server turns them; no row changes.
-
-**It opens on a generator.** A new one is already there, from the toolkit's base
-generator template (`core.encounter.templates.new_generator`, through
-`placealone.new_generator_weenie`): a name ("New Generator" until he types) and no
-rows. "Open a generator…" opens a weenie file he picks in the system's file
-dialog instead, read here directly (one small file), with no weenie folder needed;
-"Open as the generator" on the Weenies tab still opens one from the weenie
-folders, read on the worker (`Worker.read_generator`). An opened generator's rows
-relative to it and scattered around it are laid out to edit; its other rows -
-Contain, Shop, Specific in a cell, at the generator - are listed and written back
-exactly as they were read.
+with it as the server turns them; no row changes. Its rows other than relative and
+scattered ones - Contain, Shop, Specific in a cell, at the generator - are listed and
+written back exactly as they were read.
 
 **Two ways to make its rows**, picked at the top: "Each thing at its own spot
 (relative)" - Specific with cell 0, drawn where the server puts each - or
@@ -34,34 +26,21 @@ both kinds keeps both; the way shown is the majority's.
 **Adding weenies.** "Add weenie…" opens a small search (`WeeniePick`, the Weenies
 tab's own `NameModel` over the weenie folders' and the shipped names); relative,
 the next click on the grid places it (Esc cancels); scattered, the row is added at
-once. The Weenies tab with "Click to place" still works as it did.
+once. The Weenies heading with "Click to place" still works as it did.
 
-**Saving into the project.** The project is the current one, chosen in the
-Project menu (one for every panel; the page has no project choice of its own and
-names it in the generator's drop-down): one with a folder and a WCID range,
-`core.encounter.stubs.current_gate`. Save writes a new generator as a new weenie
-file in its Weenies/Generators folder (`core/projectfolders.py`, found as he
-spelt it or made as the file is written): the WCID the project's next free number, from its Generators
-band when it has one (`Projects.next_free(..., kind=GENERATORS)`), shown on the
-line under the tools before saving and asked in Save's question; class name
-`<WCID>-<NameInCamelCase>`, file `<WCID> <Name>.sql`; never over a file already
-there. From then on the page knows its file, and Save rewrites it - only after a
-yes, and only when it first comes back byte for byte, as an opened generator's
-file is. With no project, Save says so and offers "Save as…" (the rows alone, to
-a file chosen) instead.
+**The page's own chrome went with the whole panel** (step 14; his "drop", Dec 5, and Dec 2):
+"Open a generator…", "New generator", "Open as the generator", the generator's drop-down (its
+Name, project and WCID), Save generator, Save generator as… and Show SQL. The weenie tab opens,
+names, saves and shows the generator.
 
 **With no floor there is no height to take**: each thing has a height offset,
 typed, 0 until set.
 
-**Where the work happens.** Reading a weenie's file, the folders' names and the
-footprints is the worker's, shared with the map page through the panel (its
-signals, its facts and footprints); a file opened with "Open a generator…" is one
-small file, read at the click. Everything here is a few dozen rows: laid out on
-the window thread when something changes, never in a paint.
-
-Nothing is written but by File ▸ Save generator (after a yes) and "Save generator as…"
-(where the user chooses), rows of the window's File menu while this page is shown. Every question goes through the panel's `ask_…` methods or this page's
-`ask_open_file` and `ask_weenie`, so a test can replace them.
+**Where the work happens.** The folders' names and the footprints are read on the worker,
+shared with the map page through the panel (its signals, its facts and footprints).
+Everything here is a few dozen rows: laid out on the window thread when something changes,
+never in a paint. Every question goes through the panel's `ask_…` methods or this page's
+`ask_weenie`, so a test can replace them.
 """
 import math
 import os
@@ -69,28 +48,20 @@ import os
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
-                               QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
+                               QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
                                QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu,
-                               QPlainTextEdit, QPushButton, QSizePolicy, QSpinBox, QSplitter,
+                               QPlainTextEdit, QPushButton, QSizePolicy, QSplitter,
                                QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
-from core.fileact import FileRow
-from core import baseace, newgen, placealone, placeedit, placement, projectfolders, rightclick, settings
-from core.encounter import stubs
+from core import newgen, placealone, placeedit, placement, rightclick, settings
 from core.roomy import Flow, Pages, narrow
-from core.projects import NO_PROJECT, check_wcid
 
 from . import view as V
 from .floatview import FloatPanel
+from .pickers import build_template_page
 
 K = V.K + "alone."
-HOLD_KEY = "placement.alone"         # `Projects.hold`: the number of a new generator not saved
-NEW_NAME_TIP = ("The new generator's Name; its class name is <WCID>-<NameInCamelCase> and "
-                "its file <WCID> <Name>.sql")
-OPENED_NAME_TIP = ("The generator's Name. File \u25b8 Save generator writes a changed name into the weenie's Name "
-                   "property; the file is not renamed and its class name is left as it is.")
 GENERATOR_COLOUR = QColor(255, 255, 255)
-GEN_LETTERS = 16                   # the generator's name on its drop-down, cut short past this
 PICK_ROWS = 12                     # rows the Add weenie search shows without scrolling
 MODES = (("Each thing at its own spot (relative)", placealone.RELATIVE_MODE),
          ("Scattered around the generator", placealone.SCATTER_MODE))
@@ -146,16 +117,36 @@ class GeneratorAlone(QWidget):
         self.source = None                # the generator's weenie file, once it has one
         self.opened = None                # that weenie as read, when its file reads back whole
         self.loaded = 0                   # how many rows that file had when read
-        self.opening = None               # the WCID the worker was asked for
-        self.dirty = False                # edits not written anywhere
-        if getattr(panel.projects, "hold", None) is not None:
-            panel.projects.hold(HOLD_KEY, self.held_wcids)
+        self.dirty = False                # edits not put on the weenie
         self.asked = set()                # WCIDs already looked for in the folders
         self._project, self._folder, self.gate_message = None, None, ""   # fill_projects
         self.ghosts = []
         self.things, self.flagged = [], set()
         self._holders = []
 
+        centre = self._build_grid(panel)
+
+        self._build_pages()
+
+        split = QSplitter(Qt.Horizontal)
+        split.addWidget(centre)
+        split.addWidget(self.pages)
+        split.setStretchFactor(0, 1)
+        split.setSizes([640, 300])
+        settings.restore_splitter(split, K + "split")
+        split.splitterMoved.connect(lambda *_a: settings.keep_splitter(split, K + "split"))
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(split)
+
+        self._connect_tools(panel)
+        if self.panel.projects is not None:
+            self.panel.projects.listen(self._project_changed)
+        self.fill_projects()
+        self.new_generator()
+
+    def _build_grid(self, panel):
+        """The tools and the grid: the way, Add weenie…, the boxes, the lines over the grid, and the view choices floating in it."""
         # -- the tools and the grid --
         centre = QWidget()
         cv = QVBoxLayout(centre)
@@ -169,32 +160,9 @@ class GeneratorAlone(QWidget):
             "How the generator's rows are made. Relative: each thing at a spot of its own, "
             "an offset from the generator (where_Create Specific). Scattered: each thing "
             "anywhere around the generator, within its Radius, the GeneratorRadius (where_Create Scatter).")
-        self.name_box = QLineEdit(placealone.NEW_NAME)
-        self.name_box.setToolTip(NEW_NAME_TIP)
-        self.name_box.setMinimumWidth(60)
-        self.project_line = QLabel("")
-        self.project_line.setToolTip("The project the generator is saved into, chosen in the Project "
-                                     "menu: its Weenies/Generators folder, and the next free WCID of its "
-                                     "range (its Generators band, if it has one)")
-        self.wcid_box = QLineEdit()
-        self.wcid_box.setPlaceholderText("Its WCID")
-        self.wcid_box.setToolTip("With no current project (the Project menu) there is no next free number to take: "
-                                 "the WCID Show SQL and File \u25b8 Save generator as\u2026 write the rows under")
-        self.wcid_box.setMaximumWidth(90)
-        # Save generator and Save generator as… are rows of File while this page is shown: the page's
-        # two buttons and the generator menu's two items are gone
-        self.save_button = FileRow(V.SAVE_GENERATOR, self,
-                                   tip="Write the generator: a new weenie file in the project's folder, or, once "
-                                   "it has a file, that file again. Asks first.")
-        self.save_as_button = FileRow(V.SAVE_GENERATOR_AS, self,
-                                      tip="Write the generator's rows alone to a file you choose, to paste into a "
-                                      "weenie")
-        # New generator, Open a generator… and Show SQL are rows of File while this page is shown,
-        # Undo, Redo, Duplicate and Delete rows of Edit; the generator's drop-down keeps its name, project and WCID
-        self.open_button = V.Item("Open a generator…")
-        self.open_button.setToolTip("Pick a generator's weenie file (.sql) to lay out its rows")
-        self.new_button = V.Item("New generator")
-        self.new_button.setToolTip("Begin again from the toolkit's base generator, in no file yet")
+        # the page's own Open a generator…, New generator, the generator's drop-down (its Name,
+        # project and WCID), Save generator, Save generator as… and Show SQL went with the whole
+        # panel (step 14; his "drop", Dec 5): the weenie tab is the generator, and writes it
         self.add_button = QToolButton()
         self.add_button.setText("Add weenie…")
         self.add_button.setToolTip("Find a weenie by WCID or name and add a row of it: placed "
@@ -242,8 +210,6 @@ class GeneratorAlone(QWidget):
         self.turned.setChecked(panel.turned.isChecked())
         self.fit_button = V.Item(V.keyed("Fit the grid to the window", V.FIT_KEYS))
         self.fit_button.setToolTip("Zoom and centre so the generator and its rows show")
-        self.sql_button = V.Item("Show SQL")
-        self.sql_button.setToolTip("The generator's weenie, or its rows, as they would be written")
         self._build_menus(flow)
         self.which = QLabel()             # a line of its own, asking no width
         self.which.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -277,7 +243,10 @@ class GeneratorAlone(QWidget):
         cv.addWidget(self.map, 1)
         centre.setMinimumWidth(V.CENTRE_LEAST)
         self.centre = centre
+        return centre
 
+    def _build_pages(self):
+        """The headings beside the grid: Rows, Row picked, Weenies and the templates."""
         # -- the rows, the row picked, the weenies, the templates --
         self.pages = Pages()
         self.rows_page = QWidget()
@@ -298,24 +267,9 @@ class GeneratorAlone(QWidget):
         self.pages.addTab(self.names_page, "Weenies")
         self.pages.addTab(self.template_page, V.TEMPLATES_TAB)
 
-        split = QSplitter(Qt.Horizontal)
-        split.addWidget(centre)
-        split.addWidget(self.pages)
-        split.setStretchFactor(0, 1)
-        split.setSizes([640, 300])
-        settings.restore_splitter(split, K + "split")
-        split.splitterMoved.connect(lambda *_a: settings.keep_splitter(split, K + "split"))
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(split)
-
+    def _connect_tools(self, panel):
+        """The page's signals, the worker's answers, the right click and the keys."""
         self.mode_box.activated.connect(lambda *_a: self._mode_picked())
-        self.name_box.textChanged.connect(lambda *_a: self._update_state())
-        self.wcid_box.textChanged.connect(lambda *_a: self.refresh())
-        self.save_button.triggered.connect(lambda *_a: self.save())
-        self.save_as_button.triggered.connect(lambda *_a: self.save_as())
-        self.open_button.triggered.connect(lambda *_a: self.open_file())
-        self.new_button.triggered.connect(lambda *_a: self.new_generator())
         self.add_button.clicked.connect(self.add_weenie)
         self.place_button.toggled.connect(self._placing_changed)
         self.radius.valueChanged.connect(self._radius_set)
@@ -330,7 +284,6 @@ class GeneratorAlone(QWidget):
         self.facing.valueChanged.connect(self._facing_set)
         self.turned.toggled.connect(panel.turned.setChecked)
         self.fit_button.triggered.connect(lambda *_a: self.fit())
-        self.sql_button.triggered.connect(lambda *_a: self.show_sql())
         self.rows.currentRowChanged.connect(self._row_clicked)
         # a right click on a row: Remove (its button) and Edit's Duplicate, with its key; clicking
         # picks the row, as a left click does (core/rightclick.py)
@@ -341,7 +294,6 @@ class GeneratorAlone(QWidget):
         self.map.moved.connect(self._moved)
         self.map.clicked_at.connect(self._clicked_at)
         self.map.turned.connect(self._turned)
-        panel.worker.generator_ready.connect(self._generator_ready)
         # bound methods, so they run here on the window's thread, after the panel's own
         panel.worker.weenies_ready.connect(self._arrived)
         panel.worker.footprints_ready.connect(self._arrived)
@@ -351,21 +303,12 @@ class GeneratorAlone(QWidget):
             sc = QShortcut(keys, self)
             sc.setContext(Qt.WidgetWithChildrenShortcut)
             sc.activated.connect(act)
-        if self.panel.projects is not None:
-            self.panel.projects.listen(self._project_changed)
-        self.fill_projects()
-        self.new_generator()
 
     def _build_menus(self, flow):
-        """The row over the grid, one line at 1,100 wide with words as wide as Windows
-        draws them, left to right: how rows are made (a drop-down of the two ways), the
-        generator (a drop-down named for it: open, new, save, save as, Show SQL, its
-        name, its project and folder, and its WCID when no project gives one), "Add
-        weenie…", "Edit" (Click to place, the heading and height of what is picked,
-        snapping, Duplicate, Delete, Undo, Redo), "View" (Fit, which way the generator
-        faces, whether offsets turn with it) and, scattered, the Scatter radius. The
-        line under the row says the WCID and folder Save writes; every item keeps its
-        tooltip and its key. The way box, never shown, keeps which way is chosen."""
+        """The row over the grid, left to right: how rows are made (a drop-down of the two
+        ways), "Add weenie…" and "Edit" (Click to place, the heading and height of what is
+        picked, snapping, Duplicate, Delete); every item keeps its tooltip and its key. The
+        way box, never shown, keeps which way is chosen."""
         def held(menu, label, w):
             if label:
                 row = QWidget()
@@ -389,15 +332,6 @@ class GeneratorAlone(QWidget):
             self.way_menu.addAction(it)
             self.way_items.append(it)
         self.way_button = V.drop_button("", self.way_menu, self.mode_box.toolTip())
-        self.gen_menu = QMenu()
-        self.name_act = held(self.gen_menu, "Name", self.name_box)
-        self.project_act = held(self.gen_menu, "", self.project_line)
-        self.wcid_act = held(self.gen_menu, "WCID", self.wcid_box)
-        # a new generator's basics (regen time, delay, how many), asked where it is made
-        self.basics = V.basic_boxes()
-        self.basic_acts = [held(self.gen_menu, label, self.basics[key])
-                           for key, label, _most, _suffix, _tip in newgen.BASICS]
-        self.gen_menu_button = V.drop_button("", self.gen_menu, "")
         self.edit_menu = QMenu()
         self.edit_menu.addAction(self.place_button)
         for box in (self.heading, self.height, self.snap_box):
@@ -408,11 +342,9 @@ class GeneratorAlone(QWidget):
         self.edit_menu_button = V.drop_button(
             "Edit", self.edit_menu, "Click to place, the heading and height of the thing "
             "picked, snapping, Duplicate and Delete (Edit, in the menu bar, holds Undo and Redo too)")
-        for w in (self.way_button, self.gen_menu_button, self.add_button,
-                  self.edit_menu_button):
+        for w in (self.way_button, self.add_button, self.edit_menu_button):
             flow.addWidget(w)
         self.mode_box.currentIndexChanged.connect(lambda *_a: self._show_menus())
-        self.name_box.textChanged.connect(lambda *_a: self._show_menus())
         self._show_menus()
 
     def _way_item(self, i):
@@ -423,20 +355,11 @@ class GeneratorAlone(QWidget):
         self._show_menus()
 
     def _show_menus(self):
-        """The two drop-downs' words: the way chosen, ticked, and the generator's name,
-        cut short (the whole of it, its project and its file in the tooltip)."""
+        """The way's drop-down: the way chosen, ticked, and its word."""
         i = self.mode_box.currentIndex()
         for k, it in enumerate(self.way_items):
             it.setChecked(k == i)
         self.way_button.setText(("Relative", "Scattered")[max(i, 0)] + " \u25be")
-        name = self.name_box.text().strip() or placealone.NEW_NAME
-        short = name if len(name) <= GEN_LETTERS else name[:GEN_LETTERS - 1] + "\u2026"
-        self.gen_menu_button.setText(short + " \u25be")
-        self.gen_menu_button.setToolTip(
-            f"The generator: {name}"
-            + (f", project {self.project_name()}" if self.project_name() else "")
-            + (f", in {self.source}" if self.source else ", in no file yet")
-            + ". Its name, project and folder; File opens, begins a new one and saves it.")
 
     def _spin(self, label, low, high, step, suffix, wrap=False):
         """A labelled number box; its holder is the box's parent()."""
@@ -456,13 +379,6 @@ class GeneratorAlone(QWidget):
         return box
 
     # ---- questions, replaced by the tests ----------------------------------------
-    def ask_open_file(self):
-        folders = stubs.folders_of(self.panel.projects, self.project_name())
-        start = folders[0] if folders else settings.load_value(K + "openfrom", "") or ""
-        path, _ = QFileDialog.getOpenFileName(self, "Open a generator's weenie file", start,
-                                              "SQL (*.sql);;All files (*)")
-        return path
-
     def ask_weenie(self):
         dlg = WeeniePick(self, self.name_model.all)
         return dlg.wcid() if dlg.exec() == QDialog.Accepted else None
@@ -511,78 +427,26 @@ class GeneratorAlone(QWidget):
         self.name_list.setUniformItemSizes(True)
         self.placing_label = QLabel("Nothing picked to place")
         self.placing_label.setWordWrap(True)
-        self.open_picked = QPushButton("Open as the generator")
-        self.open_picked.setToolTip("Open the weenie picked here, from the weenie folders, "
-                                    "as the generator whose rows are laid out")
         v.addWidget(self.name_search)
         v.addWidget(self.name_list, 1)
         v.addWidget(self.placing_label)
-        v.addWidget(self.open_picked)
         self.name_search.textChanged.connect(self.name_model.set_filter)
         self.name_list.selectionModel().currentChanged.connect(self._name_picked)
         self.name_list.clicked.connect(self._name_chosen)
         self.name_list.activated.connect(self._name_chosen)
-        self.open_picked.clicked.connect(lambda: self.open_generator(self.to_place))
         return page
 
     def _build_template_page(self):
-        page = QWidget()
-        form = QFormLayout(page)
-        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        self.tpl_kind = narrow(QComboBox(), 6)
-        self.tpl_kind.addItems(["Ring", "Line", "Grid"])
-        self.tpl_count = QSpinBox()
-        self.tpl_count.setRange(1, 200)
-        self.tpl_count.setValue(6)
-        self.tpl_rows = QSpinBox()
-        self.tpl_rows.setRange(1, 50)
-        self.tpl_rows.setValue(2)
-        self.tpl_size = QDoubleSpinBox()
-        self.tpl_size.setRange(0.1, 200.0)
-        self.tpl_size.setDecimals(2)
-        self.tpl_size.setValue(3.0)
-        self.tpl_size.setSuffix(" m")
-        self.tpl_facing = narrow(QComboBox(), 6)
-        self.tpl_facing.addItems(["Outward", "Inward", "As the generator"])
-        self.tpl_heading = QDoubleSpinBox()
-        self.tpl_heading.setRange(0.0, 360.0)
-        self.tpl_heading.setWrapping(True)
-        self.tpl_heading.setSuffix("°")
-        self.tpl_add = QPushButton("Add these rows")
-        self.tpl_add.setToolTip("One row each, relative to the generator, of the weenie "
-                                "picked in the Weenies tab, at the height offset set")
-        self.tpl_note = QLabel()
-        self.tpl_note.setWordWrap(True)
-        form.addRow("Shape", self.tpl_kind)
-        form.addRow("How many (columns)", self.tpl_count)
-        form.addRow("Rows (a grid)", self.tpl_rows)
-        form.addRow("Radius or spacing", self.tpl_size)
-        form.addRow("A ring faces", self.tpl_facing)
-        form.addRow("Line or grid turned to", self.tpl_heading)
-        form.addRow(self.tpl_add)
-        form.addRow(self.tpl_note)
-        for w in (self.tpl_kind, self.tpl_facing):
-            w.currentIndexChanged.connect(lambda *_a: self._update_template())
-        for w in (self.tpl_count, self.tpl_rows, self.tpl_size, self.tpl_heading):
-            w.valueChanged.connect(lambda *_a: self._update_template())
-        self.tpl_add.clicked.connect(self.add_template)
-        return page
+        return build_template_page(self, "One row each, relative to the generator, of the weenie "
+                                         "picked in the Weenies tab, at the height offset set")
 
     # ---- the project it is saved into -----------------------------------------------
     def fill_projects(self):
         """The current project (the Project menu's) and the folder a new generator
-        goes into, or why there is none; said on the generator's drop-down."""
+        goes into, or why there is none: the number the page's first, empty generator is shown
+        under until the tab's weenie is laid out (`new_generator`)."""
         name, folder, why = newgen.current(self.panel.projects)
         self._project, self._folder, self.gate_message = name, folder, why
-        if self.panel.projects is None:
-            self.project_line.setText("")
-        elif name:
-            self.project_line.setText(f"Project: {name}")
-            self.project_line.setToolTip(f"Saved into {folder}, chosen in the Project menu")
-        else:
-            self.project_line.setText(NO_PROJECT if self.panel.projects.current() is None else why)
-            self.project_line.setToolTip(why)
-        self.project_line.setWordWrap(True)
 
     def project_name(self):
         """The project a new generator is saved into, or ""."""
@@ -599,19 +463,7 @@ class GeneratorAlone(QWidget):
     def next_wcid(self):
         """(the WCID Save would give a new generator, the project's name), or
         (None, why not)."""
-        return newgen.next_wcid(self.panel.projects, self.project_name(), self.save_folder(), by=HOLD_KEY)
-
-    def held_wcids(self):
-        """The number of a new generator whose rows are laid out and not saved: no other panel
-        offers it (`Projects.hold`)."""
-        return {self.b.generator} if self.is_new and self.dirty and getattr(self, "b", None) is not None \
-            and self.b.generator else ()
-
-    def _typed_wcid(self):
-        try:
-            return placealone.check_wcid(self.wcid_box.text())
-        except ValueError:
-            return None
+        return newgen.next_wcid(self.panel.projects, self.project_name(), self.save_folder())
 
     # ---- which generator ---------------------------------------------------------
     def mode(self):
@@ -627,14 +479,10 @@ class GeneratorAlone(QWidget):
                                    f"{doing[1:]} and lose them?", doing)
 
     def new_generator(self):
-        """Begin again from the toolkit's base generator: a name, no rows, no file."""
-        if not self._may_drop("begin a new generator"):
-            return
-        self.is_new, self.source, self.loaded, self.opening = True, None, 0, None
+        """What the page begins with, before the tab's weenie is laid out: the toolkit's base
+        generator, no rows, no file."""
+        self.is_new, self.source, self.loaded = True, None, 0
         self.opened, self.adding = None, None
-        self.name_box.setReadOnly(False)
-        self.name_box.setText(placealone.NEW_NAME)
-        self.name_box.setToolTip(NEW_NAME_TIP)
         self._set_mode(placealone.RELATIVE_MODE)
         self.radius.blockSignals(True)
         self.radius.setValue(placealone.DEFAULT_RADIUS)
@@ -643,92 +491,6 @@ class GeneratorAlone(QWidget):
                                   self.turned.isChecked(), self.facing.value())
         self.sel, self.dirty = None, False
         self._changed()
-
-    def open_generator(self, wcid):
-        """Ask the worker for a weenie in the weenie folders, to lay out its rows."""
-        if wcid is None:
-            self.panel.say("Pick a weenie in the Weenies tab first, or open its file with "
-                           "Open a generator…")
-            return
-        if not self.panel.weenie_folders():
-            self.panel.say("Set a weenie folder first (Folders \u25b8 Weenie folder, Extra weenie "
-                           "folders or Base ACE folder), or open the generator's file with Open a generator…")
-            return
-        if not self._may_drop("open another generator"):
-            return
-        self.opening = wcid
-        self.panel.say(f"Looking for weenie {wcid} in the weenie folders…")
-        self.panel.want_generator.emit(self.panel.weenie_folders(), wcid)
-
-    def _generator_ready(self, got):
-        wcid, facts, rows = got
-        if wcid != self.opening:
-            return                          # asked for before the last one
-        self.opening = None
-        self.panel.progress_bar.hide()
-        if facts is None:
-            self.panel.say(f"No weenie {wcid} in the weenie folders or Base ACE")
-            return
-        self._load(wcid, facts, rows)
-
-    def open_file(self):
-        """Open a weenie file he picks as the generator, read here: one small file,
-        and no weenie folder needed."""
-        if not self._may_drop("open another generator"):
-            return
-        path = V.native(self.ask_open_file())
-        if not path:
-            return
-        name = os.path.basename(path)
-        try:
-            got = placement.read_files([path])
-        except Exception as err:          # noqa: BLE001 - said, not raised
-            self.panel.say(f"Not opened: {name} could not be read ({err})")
-            return
-        if not got.weenies:
-            self.panel.say(f"Not opened: {name} " + (
-                f"could not be read ({got.problems[0]})" if got.problems else
-                "holds no weenie"))
-            return
-        if len(got.weenies) > 1:
-            self.panel.say(f"Not opened: {name} holds {len(got.weenies)} weenies, and a "
-                           f"generator's file holds one")
-            return
-        settings.save_value(K + "openfrom", os.path.dirname(path))
-        wcid, facts = next(iter(got.weenies.items()))
-        facts.path = path
-        self._load(wcid, facts, [r for r in got.generators if r.value("object_Id") == wcid])
-
-    def _load(self, wcid, facts, rows):
-        """A generator read from its file, laid out to edit."""
-        self.is_new, self.source, self.loaded = False, facts.path, len(rows)
-        self.adding = None
-        # the weenie itself, for its MaxGeneratedObjects: said beside the rows as he
-        # builds, not only when he writes (one small file, read once on opening)
-        self.opened = placeedit.weenie_file_roundtrips(
-            facts.path, self.panel._lookups_for_writer())[0]
-        self.b = placealone.alone(wcid, rows, facts, self.turned.isChecked(),
-                                  self.facing.value())
-        self.name_box.setText(facts.name or "")
-        self.name_box.setReadOnly(False)
-        self.name_box.setToolTip(OPENED_NAME_TIP)
-        self.radius.blockSignals(True)
-        self.radius.setValue(facts.radius or 0.0)
-        self.radius.blockSignals(False)
-        self._set_mode(placealone.mode_of(self.b))
-        self.sel, self.dirty = None, False
-        self._changed()
-        hidden = sum(1 for it in self.b.items if self._listed_only(it))
-        self.panel.say(f"{wcid} {facts.name}: {len(rows) - hidden} of its {len(rows)} "
-                       f"generator row(s) laid out here"
-                       + (f"; {hidden} not drawn here are kept as they are (see Rows)"
-                          if hidden else "") + f" ({os.path.basename(facts.path)})")
-        self.fit()
-
-    def _listed_only(self, it):
-        """A row this page lists and keeps but does not lay out: in a cell of its
-        own, or in the generator's inventory or shop."""
-        return self.b.where_kind(it) in (placeedit.IN_CELL, placeedit.ELSEWHERE)
 
     def _mode_picked(self):
         """The way new rows are made changed: rows of the other way are converted,
@@ -790,8 +552,8 @@ class GeneratorAlone(QWidget):
         if b is None:
             return
         b.rotation_offset = self.turned.isChecked()
-        if self.is_new:                                 # the number Save will give it
-            b.generator = self.next_wcid()[0] or self._typed_wcid() or 0
+        if self.is_new:                                 # the project's next number, until the weenie is laid out
+            b.generator = self.next_wcid()[0] or 0
         facts = self.panel.facts()
         wanted = {it.value("weenie_Class_Id") for it in b.items} - set(facts) - self.asked
         wanted = {w for w in wanted if isinstance(w, int)}
@@ -936,9 +698,6 @@ class GeneratorAlone(QWidget):
         self.radius.parent().setVisible(scatter)
         self.scatter_note.setVisible(scatter or bool(placealone.scatter_centres(b)))
         self.scatter_line.setVisible(scatter or self.scatter_note.isVisibleTo(self.scatter_line))
-        self.wcid_act.setVisible(self.is_new and self.next_wcid()[0] is None)
-        for act in self.basic_acts:         # an opened generator keeps its own: the Weenie panel's
-            act.setVisible(self.is_new)
         self._show_menus()
         self.scatter_note.setPlainText(placealone.scatter_text(self.radius.value()))
         self.place_button.setEnabled(not scatter)
@@ -1243,177 +1002,12 @@ class GeneratorAlone(QWidget):
         self._changed(got[-1] if got else None, edited=True)
 
     # ---- writing ------------------------------------------------------------------
-    def _has_wcid(self):
-        if self.b.generator:
-            return True
-        self.panel.say(NO_PROJECT + ", or type a WCID: the rows are written under "
-                       "the generator's WCID, the next free number of its project")
-        return False
-
-    def sql_text(self):
-        return placeedit.generator_rows_sql(self.b.generator, self.b.generator_rows(),
-                                            self.panel._lookups_for_writer())
-
-    def show_sql(self):
-        if self._has_wcid():
-            self.panel.show_text(f"Generator {self.b.generator}'s rows", self.sql_text())
-
-    def file_rows(self):
-        """File's rows while this page is shown (core/filemenu.py): New generator (Ctrl+N);
-        Open a generator… (Ctrl+O); Save generator (Ctrl+S), Save generator as…
-        (Ctrl+Shift+S) and Show SQL, greyed saying why as their items are."""
-        return [(self.new_button, "new"), (self.open_button, "open"),
-                (self.save_button, "save"), (self.save_as_button, "save_as"), None, self.sql_button]
-
     def edit_rows(self):
         """Edit's rows while this page is shown: Undo (Ctrl+Z), Redo (Ctrl+Y),
         Duplicate (Ctrl+D) and Delete (Del) of the row picked."""
         return [(self.undo_row, "undo"), (self.redo_row, "redo"), None,
                 (self.dup_row, "duplicate"), (self.delete_row, "delete")]
 
-    def save_as(self):
-        if not self._has_wcid():
-            return
-        path = self.panel.ask_save(f"Save generator {self.b.generator}'s rows",
-                                   f"{self.b.generator} generator rows.sql")
-        if not path:
-            return
-        if not self.panel.write_text(path, self.sql_text()):
-            return
-        settings.save_value(V.K + "sqldir", os.path.dirname(path))
-        self.dirty = False
-        self.panel.say(f"Wrote {V.native(path)}: the generator's rows alone")
-
     def _radius_to_write(self):
-        """The GeneratorRadius Save writes: the box's, while rows are scattered."""
+        """The GeneratorRadius the weenie is given: the box's, while rows are scattered."""
         return self.radius.value() if self.mode() == placealone.SCATTER_MODE else None
-
-    def save(self):
-        """Write the generator: into its own file once it has one, else as a new
-        weenie in the project's folder."""
-        if self.source:
-            self.write_into_weenie()
-        else:
-            self.save_new_weenie()
-
-    def write_into_weenie(self):
-        b = self.b
-        if not self.source:
-            return
-        name = os.path.basename(self.source)
-        if baseace.is_library(self.source):
-            self.panel.say(f"Not written: {name} is Base ACE's own, read from the built-in "
-                           f"library, which is never written. Copy it into a project first "
-                           f"and open the copy with Open a generator…")
-            return
-        w, newline, why = placeedit.weenie_file_roundtrips(self.source,
-                                                           self.panel._lookups_for_writer())
-        if w is not None:
-            have = len(w.rows("weenie_properties_generator"))
-            if have != self.loaded or w.class_id != b.generator:
-                w, why = None, (f"it now holds {have} generator row(s) for {w.class_id}, "
-                                f"where {self.loaded} were read for {b.generator}: it has "
-                                f"changed since it was read")
-        if w is None:
-            self.panel.say(f"{name} is left alone: {why}. Show SQL or File \u25b8 Save generator as\u2026 give the "
-                           f"rows alone, to paste.")
-            return
-        new = b.generator_rows()
-        note = placealone.counts_note(w, new)
-        name_now, name_was = self.name_box.text().strip(), w.name
-        if not name_now:
-            self.panel.say("Not written: give the generator a name first")
-            return
-        rename = name_now != name_was
-        radius, was = self._radius_to_write(), placealone.radius_of(w)
-        set_radius = radius is not None and (was is None or abs(was - radius) > 1e-9)
-        also = (f", and set its GeneratorRadius to {radius:g}"
-                + (f" (it is {was:g})" if was is not None else " (it has none)")
-                if set_radius else "")
-        if rename:
-            also += (f", and change its Name from \"{name_was}\" to \"{name_now}\" "
-                     f"(the file is not renamed, and its class name stays)")
-        if not self.panel.ask_yes(f"Write {len(new)} generator row(s) into {name}, in place "
-                                  f"of the {have} it has{also}? Nothing else in the file "
-                                  f"changes."
-                                  + (f"\n\nNote: {note}." if note else "")):
-            self.panel.say("Not written")
-            return
-        if set_radius:
-            w = placealone.with_radius(w, radius)
-        if rename:
-            w = placealone.with_name(w, name_now)
-        text = placeedit.weenie_with_rows(w, new, self.panel._lookups_for_writer())
-        if not self.panel.write_text(self.source, text, newline):
-            return
-        self.loaded, self.dirty = len(new), False
-        self.opened = w
-        self.panel.say(f"Wrote {len(new)} generator row(s) into {V.native(self.source)}"
-                       + (f" and its GeneratorRadius {radius:g}" if set_radius else "")
-                       + (f"; its Name is now {name_now} (the file keeps its name)" if rename else "")
-                       + (f". Note: {note}" if note else ""))
-
-    def save_new_weenie(self):
-        """A new generator weenie with these rows, a new file in the project's folder."""
-        name = self.name_box.text().strip()
-        if not name:
-            self.panel.say("Give the new generator a name first")
-            return
-        project, folder = self.project_name(), self.save_folder()
-        if not project or not folder:
-            if self.panel.ask_yes("No project to save the generator into "
-                                  + (f"({self.gate_message}) " if self.gate_message else "")
-                                  + "- a new generator takes its folder and its WCID from "
-                                    "one. Write its rows alone to a file you choose "
-                                    "(File \u25b8 Save generator as\u2026) instead?"):
-                self.save_as()
-            else:
-                self.panel.say("Not written")
-            return
-        if hasattr(self.panel.projects, "reread"):
-            self.panel.projects.reread(project)          # the next free number from the files on disk now
-        shown = self.b.generator if self.b is not None else None
-        wcid, why = self.next_wcid()
-        if wcid is None:
-            self.panel.say(f"Not written: {why}")
-            return
-        moved = (f"WCID {shown} was taken since the generator was begun, so {wcid} is used. "
-                 if shown and shown != wcid else "")
-        try:
-            sql, filename, class_name, said = placealone.new_generator_weenie(
-                wcid, name, self.b.generator_rows(), self.panel._lookups_for_writer(),
-                radius=self._radius_to_write(), **V.basic_values(self.basics))
-        except ValueError as err:
-            self.panel.say(f"Not written: {err}")
-            return
-        path = os.path.join(folder, filename)
-        if os.path.exists(path):
-            self.panel.say(f"Not written: {filename} is already in that folder, and a new "
-                           f"weenie never replaces a file")
-            return
-        projects = self.panel.projects
-        problems = check_wcid(projects, wcid, name, path).problems
-        if not self.panel.confirm_new_generator(
-                moved + f"Write {filename} ({class_name}) into {folder}? WCID {wcid} is the next "
-                f"free number of project {project}."
-                + ("\n\n" + "\n".join(problems) if problems else ""), plain=not problems and not moved):
-            self.panel.say("Not written")
-            return
-        try:
-            projectfolders.make_folder(folder)          # made when first needed
-        except OSError as err:
-            self.panel.say(f"Not written: {folder} could not be made ({err.strerror or err})")
-            return
-        if not self.panel.write_text(path, sql):
-            return
-        facts = placement.Facts(wcid)
-        facts.name, facts.path, facts.radius = name, path, self._radius_to_write()
-        self.is_new, self.source, self.loaded = False, path, len(self.b.items)
-        self.b.generator, self.b.facts = wcid, facts
-        self.opened = placeedit.weenie_file_roundtrips(path, self.panel._lookups_for_writer())[0]
-        self.name_box.setReadOnly(False)
-        self.name_box.setToolTip(OPENED_NAME_TIP)
-        self.dirty = False
-        self.refresh()
-        self.panel.say(f"Wrote {V.native(path)}: a new generator, {class_name}, with "
-                       f"{len(self.b.items)} row(s); {said}. File \u25b8 Save generator now rewrites that file.")

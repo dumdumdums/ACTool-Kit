@@ -180,6 +180,7 @@ class Plan:
     warnings: list = field(default_factory=list)
     refused: list = field(default_factory=list)
     said: list = field(default_factory=list)
+    weenie: object = None       # the NPC as `text` writes it (a saved NPC's tab puts it on its weenie)
 
     @property
     def same(self):
@@ -229,6 +230,7 @@ def plan(opened, does, quests_folder=None, lookups=None, names=None, when=None):
         new_rows = rows_[-n:]
         del rows_[-n:]
         rows_[old_shop:old_shop] = new_rows                          # where the old rows for sale stood
+    out.weenie = w
     text = WeenieWriter(lookups).write(w).replace("\n", w.newline or "\n")
     if opened.note:
         out.warnings.append(CANONICAL.format(label=opened.label, note=opened.note))

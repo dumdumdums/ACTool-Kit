@@ -67,11 +67,12 @@ REFRESH_MS = 150           # how often an open menu reads its rows' greying agai
 class Row:
     """A row given more than its source: the `role` whose key is shown, other `words`
     (when a button's own are a symbol), or `shown=True` for a button on another page
-    of the panel that acts on this list too (`Row(split, shown=True)`)."""
-    __slots__ = ("source", "role", "words", "shown")
+    of the panel that acts on this list too (`Row(split, shown=True)`); `bold=True` makes
+    it the menu's default row, drawn bold (a double click's own action: "Open")."""
+    __slots__ = ("source", "role", "words", "shown", "bold")
 
-    def __init__(self, source, role=None, words=None, shown=None):
-        self.source, self.role, self.words, self.shown = source, role, words, shown
+    def __init__(self, source, role=None, words=None, shown=None, bold=False):
+        self.source, self.role, self.words, self.shown, self.bold = source, role, words, shown, bold
 
 
 def _row(item):
@@ -201,6 +202,11 @@ def build(items, parent):
             act.setToolTip(words)
             continue
         act.source, act.role = row.source, row.role
+        if row.bold:
+            f = act.font()
+            f.setBold(True)
+            act.setFont(f)
+            menu.setDefaultAction(act)
         _sync(act)
         act.triggered.connect(lambda _c=False, s=row.source: run(s))
     return menu

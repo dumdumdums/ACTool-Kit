@@ -20,6 +20,12 @@ during a full build is fifty megabytes of writing to save twenty. Appending a
 16-byte row costs nothing, a later row for the same icon simply wins, and a run
 that is killed loses only whatever was in the last buffer.
 
+**More than one writer.** Each weenie tab's Icon Editor and the whole panel open the same dat's
+cache (step 11 of the window's rebuild), so two may append at once. A thumbnail's offset is where
+the file ends at the moment it is written (asked of the file, under one lock for the program, each
+picture pushed out before the next), never a count kept by this writer alone, which another
+writer's pictures would have made wrong; a writer's own index rows point at its own pictures.
+
 The cache is keyed to the dat it came from - name, length, directory offset and
 version - so patching the client quietly starts a new one instead of showing
 yesterday's pictures.
@@ -29,6 +35,9 @@ used; it is never a reason to stop the person browsing.
 """
 import os
 import struct
+import threading
+
+_LOCK = threading.Lock()       # one for the program: every writer's offset is where the file ends
 
 # id, width, height, format, palette id
 _HEADER_ROW = struct.Struct("<IHHII")
@@ -154,13 +163,16 @@ class Previews:
         """Append one thumbnail. Quietly does nothing if it cannot be written."""
         if not blob or object_id in self.thumbs:
             return False
+        _LOCK.acquire()
         try:
             os.makedirs(self.folder, exist_ok=True)
             if self._thumb_handle is None:
                 self._thumb_handle = open(self.thumbs_path, "ab")
                 self._index_handle = open(self.index_path, "ab")
-                self._thumb_end = self._thumb_handle.tell()
+            # where the file ends now: another writer on this dat may have appended since
+            self._thumb_end = os.fstat(self._thumb_handle.fileno()).st_size
             self._thumb_handle.write(blob)
+            self._thumb_handle.flush()           # so the next writer's end is past it
             # The picture is written before the row that points at it, so a run
             # that stops in between leaves an unreferenced thumbnail rather than
             # a row pointing at nothing.
@@ -171,6 +183,8 @@ class Previews:
         except OSError as exc:
             self.problem = f"thumbnails could not be saved - {exc}"
             return False
+        finally:
+            _LOCK.release()
         return True
 
     def flush(self):

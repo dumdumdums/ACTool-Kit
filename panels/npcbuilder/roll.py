@@ -136,7 +136,7 @@ class RollBlock:
     def _roll_refresh(self):
         """The ticks of this kind of look, as kept; Randomise greyed with nothing ticked,
         Undo greyed with nothing to put back - or once the look has changed since the roll."""
-        ready = self.face is not None and self.cat is not None and self.editing is None
+        ready = self.face is not None and self.cat is not None
         if self._roll_undo is not None and (not ready or self.look_state() != self._roll_after):
             self._roll_undo = self._roll_after = None
             self._roll_say("")                 # what the last roll did is no longer what is shown
@@ -186,7 +186,7 @@ class RollBlock:
     def randomise(self):
         """A roll: what is ticked picked at random, the rest left exactly as it is; the state
         before kept for "Undo roll". One refresh, so one change for the view and unsaved work."""
-        if self.face is None or self.cat is None or self.editing is not None:
+        if self.face is None or self.cat is None:
             return False
         kind = self.roll_kind()
         ticks = self.roll_ticks[kind] & set(self.roll_applies(kind))

@@ -214,7 +214,7 @@ def outfit_of(weenie):
 def roll_outfit(stock, heritage, gender, weenie_of, rng, tries=20):
     """(WCID, name, worn list) of a random stock NPC of this heritage and gender that wears
     something (the NPC Builder's Roll, "clothes"), its rows as `outfit_of` copies them; None
-    when none does. `stock` is core.npc.stock_npcs's list, `weenie_of` a WCID's parsed
+    when none does. `stock` is the [core.npc.stock_record] list the panel's worker reads, `weenie_of` a WCID's parsed
     weenie (or None); at most `tries` are read, in a random order."""
     pool = [r for r in stock if r[2] == heritage and r[3] == gender]
     rng.shuffle(pool)

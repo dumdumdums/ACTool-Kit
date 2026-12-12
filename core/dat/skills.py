@@ -1,5 +1,8 @@
 """The skill table (0x0E000004): every skill, and its icon.
 
+An input of the icon sort's build (`tools/sort icons.py`, which writes `icon sort.json`): only that
+tool and `tests/test_dat.py` import it.
+
 Written from ACE's own reader, ACEmulator/ACE @ 212e05e:
 
     SkillTable.cs:21-22             uint32 id; a packed hash table of skills

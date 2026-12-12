@@ -1081,6 +1081,57 @@ def build(d, spec):
     return made
 
 
+def roles_of(made):
+    """Each file's role as `build` names it (`Made.new`), in order, made unique: a role met again takes " (2)"."""
+    out, seen = [], {}
+    for role, w in made.new:
+        seen[role] = seen.get(role, 0) + 1
+        out.append((role if seen[role] == 1 else f"{role} ({seen[role]})", w))
+    return out
+
+
+def build_numbered(d, spec, start=None, hand=None):
+    """`build` with its WCIDs given out as the AoE page's WCIDs heading says: counting up from `start` past every number taken (`Draft.take_wcid` with `first_wcid`), or the
+    project's next free by kind as before when `start` is None; a file in `hand` ({role: WCID}, the roles of
+    `roles_of`) takes the number set by hand as it is made, and the counting passes every number set by hand,
+    so the others count on as if it were not there and no two files share one (a number set by hand for two
+    roles: the first keeps it). With numbers set by hand the pattern is built twice in `d`, a new draft: once
+    to learn which new weenie each role is, then for real. Returns the `Made`."""
+    hand = {r: int(w) for r, w in (hand or {}).items() if w}
+    if start:
+        d.first_wcid = int(start)
+    d.reserved = set(hand.values())
+    if not hand:
+        return build(d, spec)
+    before = d._state()
+    d.wcid_log = []
+    made = build(d, spec)
+    order = {w: i for i, w in enumerate(d.wcid_log)}
+    d._restore(before)
+    queue, given = [None] * len(d.wcid_log), set()
+    for r, w in roles_of(made):
+        if r in hand and hand[r] not in given and w in order:
+            given.add(hand[r])
+            queue[order[w]] = hand[r]
+    d.wcid_log, d.wcid_queue = None, queue
+    try:
+        return build(d, spec)
+    finally:
+        d.wcid_queue = []
+
+
+def wcid_used(wcid, projects):
+    """Who already has `wcid`, in words, or "": a weenie file of a project (`Projects.who_has`) or a weenie of
+    the library (`Projects.stock_name`). The AoE page's WCIDs heading warns with it."""
+    if projects is None:
+        return ""
+    who = projects.who_has(wcid) if hasattr(projects, "who_has") else []
+    if who:
+        return f"already used by {who[0].found.name or 'a weenie'} in project {who[0].project}"
+    stock = projects.stock_name(wcid) if hasattr(projects, "stock_name") else None
+    return f"already used by the library's {stock}" if stock else ""
+
+
 def script_actions(spec, steps=None, sigs=None):
     """The controller's one emote set, in order: Generate (every group generator appears),
     then each step - a windmill's Generate first, making again the position that went a

@@ -1,20 +1,20 @@
-"""WCID ranges and the Ranges page: "All ranges…", a range added, changed or
-removed and its conflicts asked about, a conflict's numbers taken out of a range
-(`take_out_actions`, `take_out`), what was joined said (`_joined`), the map and its table picked from either,
-the right clicks on both, bands split, changed, removed and a Levers band split
-off, the next free WCID, and the page shown from the survey in hand.
+"""Ranges and the Ranges page: "All ranges…", a range added, changed or removed and
+its conflicts asked about, a conflict's numbers taken out of a range (`take_out_actions`,
+`take_out`), what was joined said (`_joined`), the map and its table picked from either,
+the right clicks on both and on a project of the list, bands split, changed, removed and a
+Levers band split off, the next free number, and the page shown from the survey in hand.
 
-A part of `ProjectsPanel` (its methods, unchanged), split out of `view.py` with no
-change in behaviour (`view.py`'s docstring says how the panel works).
+A part of `ProjectsPanel` (its methods), split out of `view.py` (`view.py`'s docstring
+says how the panel works).
 """
 from PySide6.QtCore import QModelIndex, Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QColorDialog, QMessageBox
-from core import rightclick
+from PySide6.QtWidgets import QColorDialog
+from core import rangeasks, rightclick
 from core import projects as pj
 from core import rangemap as rm
 
-from .common import ALL_RANGES, DELETE_PROJECT, EXCLUDE, KEEP
+from .common import ALL_RANGES, EXCLUDE, KEEP
 
 
 class Ranges:
@@ -33,6 +33,9 @@ class Ranges:
 
     # ---- the number space the Ranges page shows ---------------
     space = pj.WCIDS                    # the "Numbers:" choice
+    # no WCID range below 100,000 or above 2,147,483,647 from any action on the tab; there is no control for it: a suite that predates the floor and drives the panel with
+    # small numbers sets it False on its own panel, as the one way to keep those checks as they were
+    hold_floor = True
 
     def _sp(self):
         """The number space a range action works in: the Ranges page's choice while
@@ -60,7 +63,7 @@ class Ranges:
         self.fit_all()
         self.say(f"The Ranges page shows {space}." + (
             f" They are numbers here: 0x{pj.CLOTHING_FIRST:08X} is {pj.CLOTHING_FIRST:,}; a range's First "
-            "and Last can be typed in hex (0x10000100)." if space == pj.CLOTHING_IDS else ""))
+            "and Last are typed in hex, with or without 0x (10000100)." if space == pj.CLOTHING_IDS else ""))
 
     # ---- ranges -------------------------------------------------------------------
     def _range_input(self, start):
@@ -68,7 +71,9 @@ class Ranges:
         if got is None:
             return None
         first, last, note = got[:3]
-        return (pj.parse_wcid(first, "first WCID"), pj.parse_wcid(last, "last WCID"), note) + tuple(got[3:])
+        sp = self._sp()      # ClothingBase ids are typed in hex, with or without 0x
+        return (pj.parse_number(sp, first, "first number" if sp == pj.CLOTHING_IDS else "first WCID"),
+                pj.parse_number(sp, last, "last number" if sp == pj.CLOTHING_IDS else "last WCID"), note) + tuple(got[3:])
 
     def add_range(self, start=None):
         name = self._need_project()
@@ -92,15 +97,15 @@ class Ranges:
                     return self.say(f"Every number of {got[0]:,} to {got[1]:,} is taken: no range was added.")
                 joined = []
                 for a, b in pieces:
-                    self.projects.registry.add_range(name, a, b, *got[2:], space=sp)
+                    self.projects.registry.add_range(name, a, b, *got[2:], space=sp, floor=self.hold_floor)
                     joined += self.projects.registry.join_said
                 self.say(f"Added to {name}, leaving out what was taken: "
                          + ", ".join(f"{a:,} to {b:,}" if a != b else f"{a:,}" for a, b in pieces) + "."
                          + "".join(" " + j for j in joined))
                 return self.refresh(pick=name)
-            notes = self.projects.registry.add_range(name, *got, space=sp)
+            notes = self.projects.registry.add_range(name, *got, space=sp, floor=self.hold_floor)
         except pj.ProjectError as err:
-            return self._refused(err)
+            return self._refused(err, f"No range was added to {name}.")
         if found:                       # he was told before he chose: no second window
             self.say(f"Added {got[0]:,} to {got[1]:,} to {name} with {len(found)} conflict(s); they are "
                      "listed under Problems." + self._joined())
@@ -182,6 +187,11 @@ class Ranges:
         """(range as it is, first, last it would become, words for the line under the map)."""
         r = self._ranges(name)[index]
         reach, why = self._ssurvey().edge_room(name, index, end, want)
+        if self.hold_floor and self._sp() == pj.WCIDS:        # the floor and the top: a bar's end stops there
+            if end == "first" and reach < min(pj.WCID_FLOOR, r.first):
+                reach, why = min(pj.WCID_FLOOR, r.first), f"a WCID range starts at {pj.WCID_FLOOR:,} or above"
+            elif end == "last" and reach > max(pj.WCID_TOP, r.last):
+                reach, why = max(pj.WCID_TOP, r.last), f"a WCID range ends at {pj.WCID_TOP:,} or below"
         first, last = (r.first, reach) if end == "last" else (reach, r.last)
         more = (last - first + 1) - r.size
         if more == 0:
@@ -211,9 +221,9 @@ class Ranges:
                 self._map_hovered("")
                 return self.say(f"{name}'s range {r.text()} is as it was." + (
                     words[words.index(" It stops"):] if " It stops" in words else ""))
-            self.projects.registry.set_range(name, index, first, last, r.note, space=self._sp())
+            self.projects.registry.set_range(name, index, first, last, r.note, space=self._sp(), floor=self.hold_floor)
         except (pj.ProjectError, IndexError) as err:
-            return self._refused(err)
+            return self._refused(err, f"Not changed: the range of {name} is kept as it was.")
         self._map_hovered("")
         self.say(f"{name}'s range {r.text()} is now {first:,} to {last:,}."
                  + (words[words.index(" It stops"):] if " It stops" in words else "") + self._joined())
@@ -224,45 +234,24 @@ class Ranges:
         self.say("Cancelled: the range is as it was.")
 
     def _conflicts_said(self, name, got, found):
-        """The question's text: each conflict's numbers and what has them."""
-        lines = [(f"{a:,} to {b:,}" if a != b else f"{a:,}") + f": {why}" for a, b, why in found[:15]]
-        if len(found) > 15:
-            lines.append(f"… and {len(found) - 15} more")
-        left = pj.without(got[0], got[1], found)
-        return (f"{got[0]:,} to {got[1]:,} for {name} conflicts with what is already taken:\n\n"
-                + "\n".join(lines) + "\n\n"
-                + (f"Leave those numbers out? The range would then be "
-                   + ", ".join(f"{a:,} to {b:,}" if a != b else f"{a:,}" for a, b in left) + "."
-                   if left else "Every number of it is taken, so leaving them out leaves nothing."))
+        """The question's text: each conflict's numbers and what has them (`core/rangeasks.py`)."""
+        return rangeasks.conflicts_said(name, got, found)
 
     def ask_conflicts(self, text):
         """EXCLUDE (leave the taken numbers out), KEEP (add the whole range anyway) or
-        None (add nothing)."""
-        box = QMessageBox(QMessageBox.Warning, "This range conflicts", text, QMessageBox.NoButton, self)
-        out = box.addButton("Leave those numbers out", QMessageBox.AcceptRole)
-        keep = box.addButton("Add the whole range anyway", QMessageBox.DestructiveRole)
-        box.addButton(QMessageBox.Cancel)
-        box.setDefaultButton(out)
-        box.exec()
-        return EXCLUDE if box.clickedButton() is out else KEEP if box.clickedButton() is keep else None
+        None (add nothing): `core/rangeasks.py`."""
+        return rangeasks.ask_conflicts(self, text)
 
     def _picked_range(self):
-        """The index of the picked range of the picked project: on the Ranges page
-        the one picked on the map or in its table (its project becomes the picked
-        project), elsewhere the row picked in Folders and ranges."""
-        if self.pages.currentWidget() is self.ranges_page:
-            pick = self.range_pick
-            if pick is None or pick[0] is None or self.projects.registry.find(pick[0]) is None:
-                self.say("Pick a range on the map or in the table first.")
-                return None
-            if pick[0] != self.current():
-                self.pick_project(pick[0])
-            return pick[1]
-        row = self.rview.currentIndex()
-        if not row.isValid():
-            self.say("Pick a range in Folders and ranges first.")
+        """The index of the picked range of the picked project: the one picked on the map or in its
+        table (its project becomes the picked project)."""
+        pick = self.range_pick
+        if pick is None or pick[0] is None or self.projects.registry.find(pick[0]) is None:
+            self.say("Pick a range on the map or in the table first.")
             return None
-        return row.row()
+        if pick[0] != self.current():
+            self.pick_project(pick[0])
+        return pick[1]
 
     def pick_project(self, name):
         for i in range(self.plist.count()):
@@ -310,12 +299,12 @@ class Ranges:
         self.map.relayout()
 
     def map_clicked(self, hit):
-        """A click on the map: a weenie's own mark shows it on the Weenies page; a
+        """A click on the map: a weenie's own mark in no range is said; a
         range is picked and, when it was not the one picked, filled into view;
         empty space is remembered for "Add a range here…"."""
         self.free_run = hit.free
-        if hit.project and len(hit.wcids) == 1 and hit.first == hit.last:
-            return self.show_weenie(hit.project, hit.wcids[0])
+        if hit.project and len(hit.wcids) == 1 and hit.first == hit.last and hit.index is None:
+            return self.say(rm.describe(self.map.view, hit))     # a weenie's own mark, in no range
         if hit.project and hit.index is not None:
             key = (hit.project, hit.index, hit.band)
             before = self.range_pick
@@ -340,6 +329,7 @@ class Ranges:
             name, index = hit.project, hit.index
             if sp == pj.WCIDS and self._levers_band(name, index, hit.band) is not None:
                 acts.append(("Split off a Levers band…", self.split_levers))
+            acts.append(("Add a range here…", lambda: self._add_range_at(name, (hit.first, hit.last))))
             acts.append(("Colour…", lambda: self.colour_range(name, index)))
             if self._ranges(name)[index].colour:
                 acts.append(("Use the project's colour", lambda: self.colour_range(name, index, "")))
@@ -348,7 +338,7 @@ class Ranges:
                 acts.append((f"Stretch to cover {name}'s weenies outside it…",
                              lambda: self._stretch(name, index, sorted(set(out)))))
             taken = self.take_out_actions(name, index, hit.first, hit.last)    # the conflicts under the pointer
-            return acts + taken
+            return acts + taken + [None, (ALL_RANGES, lambda: self._all_ranges_of(name))]
         if hit.project and hit.outside is not None and self._sp() == pj.WCIDS:
             first, last, wcids = hit.outside
             name = hit.project
@@ -394,20 +384,30 @@ class Ranges:
         if actions:
             self.show_menu(actions, where)
 
-    def project_actions(self, name):
-        """[(label, what to do)] for a right click on a project in the list."""
-        return [("Make this the current project", self.make_current), ("Rename…", self.rename_project),
-                (DELETE_PROJECT, self.remove_project)] if name else []
-
     def _project_rows(self, hit):
-        """The project list's right click (core/rightclick.py): its own three rows, then
-        the Project drop-down's Open in the Weenie panel, and File's Export weenie list as .csv… and Reload from disk. Nothing off a row."""
-        item = self.plist.item(hit.row()) if hit is not None else None
-        acts = self.project_actions(item.data(Qt.UserRole)) if item is not None else []
-        if not acts:
+        """The project list's right click (core/rightclick.py), the rows of the drawing: Make this
+        the current project, Rename…; Adopt the content folder…, Move into the content folder…;
+        Delete project…; then File's Export weenie list as .csv… and Reload from disk, kept from
+        before. Nothing off a row."""
+        if hit is None or self.plist.item(hit.row()) is None:
             return []
-        return (acts + [None, self.buttons["open"], None]
-                + rightclick.from_rows(self.file_rows, self.buttons["export"], self.buttons["rescan"]))
+        b = self.buttons
+        return ([b["current"], b["rename"], None, b["adopt"], b["intocontent"], None, b["remove"], None]
+                + rightclick.from_rows(self.file_rows, b["export"], b["rescan"]))
+
+    def _add_range_at(self, name, numbers):
+        """"Add a range here…" from a range's right click: the project of that range, and with
+        `numbers` (first, last) the numbers under the pointer typed in; with none, the window blank."""
+        self.pick_project(name)
+        if numbers is None:
+            return self.add_range()
+        self.free_run = numbers
+        self.add_range_here()
+
+    def _all_ranges_of(self, name):
+        """"All ranges…" from a range's right click: that project's."""
+        self.pick_project(name)
+        self.show_all_ranges()
 
     def table_actions(self, row):
         """[(label, what to do)] for a right click on a row of the Ranges page's table:
@@ -426,12 +426,15 @@ class Ranges:
         acts = [("Change…", self.change_picked), ("Remove", self.remove_picked)]
         if self._sp() in (pj.WCIDS, pj.TREASURE_TYPES):
             acts.append(("Split into bands…", self.split_into_bands))
+        if self._sp() == pj.WCIDS and self._levers_band(name, index, key[2]) is not None:
+            acts.append(("Split off a Levers band…", self.split_levers))
+        acts.append(("Add a range here…", lambda: self._add_range_at(name, None)))
         acts.append(("Colour…", lambda: self.colour_range(name, index)))
         r = self._ranges(name)[index]
         if r.colour:
             acts.append(("Use the project's colour", lambda: self.colour_range(name, index, "")))
         taken = self.take_out_actions(name, index, r.first, r.last)       # every conflict of the range
-        return acts + taken
+        return acts + taken + [None, (ALL_RANGES, lambda: self._all_ranges_of(name))]
 
     def _table_menu(self, pos):
         index = self.aview.indexAt(pos)
@@ -455,20 +458,6 @@ class Ranges:
             self.pick_project(name)
             self.add_range(start=(first, last, ""))
         return [(f"Add {first:,} to {last:,} as a range of {name}…", add)]
-
-    def show_weenie(self, project, wcid):
-        """Show one weenie of a project on the Weenies page, selected."""
-        self.pick_project(project)
-        self.filter.clear()
-        self.tree_pick(None)
-        row = next((r for r, row in enumerate(self.wmodel.rows) if row[0] == wcid), None)
-        if row is None:
-            return self.say(f"{wcid} is not in the Weenies table of {project}.")
-        self.pages.setCurrentIndex(0)
-        index = self.wproxy.mapFromSource(self.wmodel.index(row, 0))
-        self.wview.selectRow(index.row())
-        self.wview.scrollTo(index)
-        self.say(f"{wcid} {self.wmodel.rows[row][1]} of {project}.")
 
     def add_range_here(self):
         """Add range…, with the free run last clicked on the map already typed."""
@@ -526,7 +515,7 @@ class Ranges:
             new = pj.Band(pj.parse_wcid(first, "first WCID"), pj.parse_wcid(last, "last WCID"), kind, note)
             self.projects.registry.set_bands(name, index, [b for i, b in enumerate(r.bands) if i != band] + [new])
         except pj.ProjectError as err:
-            return self._refused(err)
+            return self._refused(err, f"Not changed: the band {r.bands[band].text()} is kept as it was.")
         self.range_pick = (name, index, None)
         self.say(f"The band is now {pj.shown(pj.kind_name(kind))} {new.first:,} to {new.last:,}.")
         self.refresh(pick=name)
@@ -636,9 +625,12 @@ class Ranges:
             got = self._range_input((r.first, r.last, r.note) + ((r.colour,) if r.colour else ()))
             if got is None:
                 return
-            notes = self.projects.registry.set_range(name, index, *got, space=sp)
+            notes = self.projects.registry.set_range(name, index, *got, space=sp, floor=self.hold_floor)
         except pj.ProjectError as err:
-            return self._refused(err)
+            # the reason alone stood on the status line after the box closed, and read as
+            # the range itself (a tester saw "1,500,000 to 150,000" on the Projects
+            # panel while the Weenies tab, rightly, said 1,500,000 to 15,000,000)
+            return self._refused(err, f"Not changed: {r.text()} of {name} is kept as it was.")
         finally:
             self._changing = None
         self._ranges_changed(notes, got)

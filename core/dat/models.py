@@ -62,6 +62,8 @@ index, solid, sphere, polygon ids), a PORT node (tag, plane, front, back).
 """
 import struct
 
+from core.dat import datmath
+
 SETUP, GFXOBJ, SURFACE, SURFACE_TEXTURE, ANIMATION = 0x02, 0x01, 0x08, 0x05, 0x03
 POS_FRAMES = 0x1            # AnimationFlags.PosFrames
 
@@ -166,16 +168,7 @@ class _Reader:
                              f"with {len(self.b) - self.at:,} bytes left" + self.why_unread())
         return n
 
-    def compressed(self, what):
-        """ReadCompressedUInt32: 1, 2 or 4 bytes, by the top bits of the first."""
-        b0 = self.u8(what)
-        if not b0 & 0x80:
-            return b0
-        b1 = self.u8(what)
-        if not b0 & 0x40:
-            return ((b0 & 0x7F) << 8) | b1
-        s = self.u16(what)
-        return ((((b0 & 0x3F) << 8) | b1) << 16) | s
+    compressed = datmath.compressed
 
     def data_id(self, known, what):
         """ReadAsDataIDOfKnownType."""

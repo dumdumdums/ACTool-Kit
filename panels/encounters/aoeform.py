@@ -113,6 +113,17 @@ class FormSteps:
                 rows.append((None, w))
 
         self.graphic_rows, self.mine_rows = [], []
+        self._build_damage_step(head, row, note_row, h)
+
+        self._build_spot_step(box, form, head, row, note_row)
+
+        self._build_pattern_step(form, head, note_row, d, h)
+
+        self._connect_form()
+        return box
+
+    def _build_damage_step(self, head, row, note_row, h):
+        """Step 1, damage and how it starts: the damage, the message, how it starts and how it runs."""
         # ---- 1. damage and how it starts ---------------------------------------------------
         head(0)
         self.damage_type = narrow(QComboBox())
@@ -171,6 +182,8 @@ class FormSteps:
         self.runs_line = _note()
         note_row(self.runs_line)
 
+    def _build_spot_step(self, box, form, head, row, note_row):
+        """Step 2, what each spot is: the two ways, the graphic or the weenie, and the line under them."""
         # ---- 2. what each spot is -------------------------------------------------------
         head(1)
         # each way, and the line under them, a row of the form's own: a row's height is its own
@@ -221,6 +234,8 @@ class FormSteps:
         self.hurts_line = LinesLabel("", 3)
         form.addRow(self.hurts_line)
 
+    def _build_pattern_step(self, form, head, note_row, d, h):
+        """Step 3, the pattern: its shape, sizes, spacing and timing."""
         # ---- 3. the pattern -------------------------------------------------------------
         head(2)
         self.shape = narrow(QComboBox())
@@ -288,6 +303,8 @@ class FormSteps:
         self.behaviour_label = QLabel(BEHAVIOUR_WORDS[PT.RING][0])
         form.addRow(self.behaviour_label, self.behaviour)
 
+    def _connect_form(self):
+        """Every box of the form tied to the drawing, and the ties between them."""
         for w in (self.name, self.message, self.signal):
             w.textChanged.connect(lambda *_: self.changed())
         for w in (self.rings, self.spot_width, self.overlap, self.step, self.lasts, self.damage, self.spread,
@@ -303,7 +320,6 @@ class FormSteps:
             w.toggled.connect(lambda *_: self.changed())
         for key, b in self.choice.items():
             b.toggled.connect(lambda on, key=key: self._mode_changed(key) if on else None)
-        return box
 
     def mode(self):
         """What each spot is: SPOT_FIT or SPOT_MINE (step 2's two ways)."""

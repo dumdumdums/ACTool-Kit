@@ -26,11 +26,11 @@ from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, Signal
 from PySide6.QtGui import QIcon, QImage, QPixmap
 
 from . import settings
+from . import gcwindow
 from .dat import locate, texture
 from .dat.container import DatError
 from .dat.library import Library
 
-ICON_TYPES = (8, 50, 51, 52)          # PropertyDataId: Icon, IconOverlay, -Secondary, IconUnderlay
 DAT_KEY = "places/dat"                # the Folders menu's portal dat (core.places)
 SIZE = 32
 
@@ -83,6 +83,7 @@ class IconPictures(QObject):
         self.icons = {}               # id -> QIcon, or None when it is not a picture
         self.why = {}                 # id -> why there is no picture
         self.asked = set()
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(1)    # one thread: the dat is opened once, used by it alone
         self._lib, self._lib_path = None, ""

@@ -87,6 +87,12 @@ Where the work happens:
   each question afterwards is a dictionary lookup or a binary search.
   `Projects` keeps one and rebuilds it only when the registry or a scan changed.
 
+**Three modules, one way down** (code review 3.2). `Survey` and what only it uses are in
+`core/projectsurvey.py`; what it shares with the registry and `Projects` - the number
+spaces, the kinds, `Span`, `Band`, `Range`, `Project`, `Found`, `Item` - is in
+`core/projectmodel.py`, which imports neither; this module keeps `Registry`, `Projects`
+and `check_wcid` and re-exports every name that moved, so `projects.X` answers as before.
+
 A WCID is only known to be taken by a file in a folder that is assigned to some
 project: the stock ACE-World folder counts only if he assigns it (to a project with no
 ranges, say), and a folder that has not been scanned yet knows nothing.
@@ -130,7 +136,7 @@ as WCIDs are - each file ACE writes begins by deleting its own name or id, so tw
 files with the same one replace each other. Recipe ids and wielded treasure types
 have ranges; event and quest names and death treasure types do not.
 
-**Recipe ids** (`Registry.add_recipe_range`, `Survey.next_recipe_id`). A recipe's id
+**Recipe ids** (`Registry.add_range(space=RECIPE_IDS)`, `Survey.next_recipe_id`). A recipe's id
 is the `recipe` table's primary key, an unsigned 32-bit number
 (`Database/Base/WorldBase.sql:200-201`), and not a WCID: a project's recipe id ranges
 are kept beside its WCID ranges as a number space of their own, with no bands. The
@@ -138,7 +144,7 @@ next id skips every id a project's file holds and base ACE's (`stock_recipes`, r
 by a panel and handed over with `Projects.set_base`), and every other project's
 recipe range. A recipe inside another project's recipe range is a problem.
 
-**Wielded treasure types** (`Registry.add_treasure_range`, `Survey.next_treasure_id`).
+**Wielded treasure types** (`Registry.add_range(space=TREASURE_TYPES)`, `Survey.next_treasure_id`).
 A wielded table's `treasure_Type` is an unsigned 32-bit number
 (`Database/Base/WorldBase.sql:696`) that a weenie's WieldedTreasureType names
 (`Source/ACE.Server/WorldObjects/Creature_Equipment.cs:729-743`); it is not a WCID
@@ -171,15 +177,6 @@ numbers; a project with no band of the kind answers as if no kind were named.
 Changing, stretching or claiming keeps a range's bands where they are; a change
 that would leave a band outside its range is refused.
 
-**What the Weenie panel has read** (`Projects.lend_index`): the Weenie panel lends
-a method that returns the folders its file list holds whole and that list's rows
-(path, WCID, name), or nothing while it is still reading. It is asked when an answer
-needs it, so it is always as fresh as the panel's list - after a re-index or a save
-alike - and nothing is copied or scanned. A project folder inside one of those folders
-is not "unread" in `check_wcid` (or `unread_folders`); the rows count as files that
-use their WCIDs in `check_wcid`, and those lying in an assigned folder are taken in
-`Projects.next_free`. The Projects pages still show only what they scanned.
-
 **Joining ranges** (`join_ranges`): a project's ranges that touch or overlap are one
 range, when their names are the same or one has none (it takes the other's) and their
 colours are the same; their bands go together. A band of one overlapping a band of the
@@ -198,32 +195,94 @@ range each; a run that begins just past one of the project's ranges, or ends jus
 before one, extends that range; a number inside another project's range is refused
 and named, and the rest still added.
 """
-import bisect
+import bisect  # noqa: F401  (kept for `projects.bisect`, as before the split)
 import csv
 import io
 import json
 import os
 import re
+import threading
+import time
 import weakref
 from dataclasses import dataclass, field
 
 from . import projectsql as psql
+from . import recipealiases, recipealiasnames, recipehardcoded  # noqa: F401  (`projects.recipehardcoded`)
 from . import safewrite
 from . import settings
 from .propmeta import ENUMS
-from .weenie.index import (CREATURE_TYPES, HAS_ROWS, STAMPS, STARTS, TARGETS, UNATTACKABLE, Cache,
+from .weenie.index import (CREATURE_TYPES, HAS_ROWS, STAMPS, STARTS, TARGETS, UNATTACKABLE, Cache,  # noqa: F401
                            cache_path_for, index_folder, scan_file, template_of)
 
-MAX_WCID = 4294967295
-# the number spaces a project's ranges are kept in; the words are what the choice shows
-WCIDS, RECIPE_IDS, TREASURE_TYPES, CLOTHING_IDS = ("WCIDs", "Recipe ids", "Treasure types (wielded)",
-                                                   "ClothingBase ids")
-SPACES = (WCIDS, RECIPE_IDS, TREASURE_TYPES, CLOTHING_IDS)
-SPACE_ATTR = {WCIDS: "ranges", RECIPE_IDS: "recipe_ranges", TREASURE_TYPES: "treasure_ranges",
-              CLOTHING_IDS: "clothing_ranges"}
-# the ClothingBase ids the CustomClothingBase mod adds (core/dat/modjson.py, FIRST and LAST:
-# above FIRST, to LAST); a test holds the two the same
-CLOTHING_FIRST, CLOTHING_LAST = 0x10000001, 0x10FFFFFF
+# moved out, kept here by name: every `projects.X` and `from core.projects import X` still answers
+from .projectmodel import (MAX_WCID, recipe_alias, recipe_hardcoded, CLOTHING_IDS, RECIPE_IDS,  # noqa: F401
+                           TREASURE_TYPES, WCIDS, SPACES, SPACE_ATTR, CLOTHING_FIRST, CLOTHING_LAST,
+                           ProjectError, norm, number_text, CONTROLS, CREATURES, GENERATORS, GRAPHICS, ITEMS,
+                           LEVERS, NPCS, OTHER, PLACEHOLDERS, KINDS, ONE, SHOWN, _OLD_KINDS, BY_LABEL,
+                           STOPGAP, _FIXTURES, _KIND_TYPES, weenie_kind, weenie_kind_why, shown, kind_name,
+                           stands_for, has_levers_band, Span, Band, Range, Project, ref_key, _ref_match,
+                           space_bounds, meant_range, backwards_text, Found, Item, REFERENCE, REPLACES)
+from .projectsurvey import (other_kind, Refs, backwards_in, OtherItem, Fill, BandFill, OUTSIDE_RANGES,  # noqa: F401
+                            UNASSIGNED, RangeRow, Problem, DUPLICATE, CLASS_NAME, OUTSIDE, OVERLAP,
+                            NO_FOLDER, BACKWARDS, EMPTY_FILE, STOCK, BAD_FILE, EVENT_DUP, QUEST_DUP,
+                            RECIPE_DUP, TREASURE_DUP, STOCK_TABLE, NAME_NOTE, ACCOUNT_NOTE, RECIPE_OTHER,
+                            RECIPE_OVERLAP, RECIPE_NOTE, TREASURE_OTHER, TREASURE_OVERLAP, TREASURE_NOTE,
+                            KIND_NOTE, FILLED_NOTE, FILLED_WORD, Survey)
+
+
+# the lowest WCID a project's range may start at; held by New project ranges (`core/projectblocks.py`) and by the Projects
+# tab's own range actions (`floor_fault`, the registry's `floor=` argument)
+WCID_FLOOR = 100000
+# the highest WCID ACE can send the client unchanged (`WritePackedDword` sends a value over 32,767 with
+# bit 31 as its own flag, so W and W + 2^31 go out as the same bytes: ACE.Server/WorldObjects/
+# WorldObject_Networking.cs:80, ACE.Server/Network/Extensions.cs:23-35, fork 7aab12b); held with the floor
+WCID_TOP = 2147483647
+
+
+ALIAS_KEY = "prompts/wcid.alias"        # `core.prompts` NAMES/NOTES "wcid.alias": True = turned off
+
+
+def alias_warning_on():
+    """Whether the recipe-alias warning is shown: Help > Confirmation prompts; on unless turned off. It never touches the skip in
+    "next free", which is not a setting."""
+    return not settings.load_value(ALIAS_KEY, False, cast=bool)
+
+
+def alias_warning(wcid):
+    """One line saying that ACE's recipes read this WCID as a stock item, or "" when it is not one
+    (`recipe_alias`) or the warning is turned off. A number typed by hand is warned of, never
+    refused."""
+    try:
+        low = recipe_alias(wcid)
+    except (TypeError, ValueError):
+        return ""
+    if low is None or not alias_warning_on():
+        return ""
+    enum, foolproof = recipealiases.STOCK[low]
+    plain = recipealiasnames.NAMES.get(low, enum)    # the stock weenie's own name
+    extra = " It forces tinkering to succeed." if foolproof else ""
+    return (f"{int(wcid):,} is read by ACE's recipes as {low:,} ({plain}) when a player uses it on an item "
+            f"with no recipe for the pair.{extra} It only matters for an item a player can use on another "
+            "item; the next free number avoids these.")
+
+
+RECIPE_KEY = "prompts/recipe.hardcoded"     # `core.prompts` NAMES/NOTES "recipe.hardcoded": True = turned off
+
+
+def recipe_warning_on():
+    """Whether the hard-coded recipe id warning is shown: Help > Confirmation prompts; on unless turned
+    off. It never touches the skip in "next free", which is not a setting."""
+    return not settings.load_value(RECIPE_KEY, False, cast=bool)
+
+
+def recipe_id_warning(rid, own=()):
+    """One line saying that ACE's own code loads this recipe id by number, or "" when it does not or the
+    warning is turned off. `own` is the ids of the stock recipe the recipe being edited is a copy of, kept
+    under its own id: editing or copying a stock recipe that keeps its id says nothing."""
+    if not recipe_hardcoded(rid) or int(rid) in {int(o) for o in own if o is not None} or not recipe_warning_on():
+        return ""
+    return (f"Recipe id {int(rid):,} is one ACE's code loads by number for a stock dye, salvage or tinkering "
+            "item: a recipe with it changes what that item does. The next free id avoids these.")
 CURRENT_KEY = "project.current"          # the Project menu's choice, for every panel
 # each panel's own project choice from before the Project menu: read once, in this
 # order, to seed the current project when none was ever set (`Projects._first_current`)
@@ -232,10 +291,6 @@ OLD_PICKS = ("panel.encounters.build.project", "panel.recipes.project",
 NO_PROJECT = "Pick a project in the Project menu"     # one wording, every panel
 VERSION = 3          # 2 added each project's reference marks, 3 a range's bands; older files load as they are
 _BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-
-
-class ProjectError(ValueError):
-    """The text is a sentence for the user: what is wrong, and with what."""
 
 
 def type_name(number):
@@ -256,11 +311,6 @@ def _type_names():
     return _TYPES
 
 
-def norm(path):
-    """The key two spellings of one folder or file share."""
-    return os.path.normcase(os.path.abspath(path))
-
-
 def parse_wcid(text, what="number"):
     """A WCID typed by the user: 12000000, 12,000,000 or 0xB71B00."""
     raw = str(text).strip().replace(",", "").replace(" ", "")
@@ -274,24 +324,18 @@ def parse_wcid(text, what="number"):
     return value
 
 
-# ---- what kind of thing a weenie is ------------------------------------------
-
-CREATURES, NPCS, ITEMS, GENERATORS, CONTROLS, LEVERS, GRAPHICS, PLACEHOLDERS, OTHER = (
-    "Creatures", "NPCs", "Items", "Generators", "Controllers", "Levers", "Graphics", "Placeholders", "Other")
-KINDS = (CREATURES, NPCS, ITEMS, GENERATORS, CONTROLS, LEVERS, GRAPHICS, PLACEHOLDERS, OTHER)
-# "Items (it is a Creature)": what one weenie of a kind is called
-ONE = {CREATURES: "a Creature", NPCS: "an NPC", ITEMS: "an Item", GENERATORS: "a Generator",
-       CONTROLS: "a Building block", LEVERS: "a Lever", GRAPHICS: "a Graphic", PLACEHOLDERS: "a Placeholder",
-       OTHER: "of no listed kind"}
-# the words a kind is shown in on screen where they differ from the kind itself, which is what a project's
-# file stores and what the folders' names go by; `shown` goes from the kind to the words, `kind_name` back
-SHOWN = {CONTROLS: "Building blocks"}
-# a kind written before the split, in today's spelling; and the words it is shown in, typed back
-_OLD_KINDS = {"controllers and levers": CONTROLS, "building blocks": CONTROLS, "building block": CONTROLS}
-# his Template words (`core.weenie.index.TEMPLATES`) to the kind each one makes
-BY_LABEL = {"Controller": CONTROLS, "Generator": GENERATORS, "Placeholder": PLACEHOLDERS,
-            "Graphic": GRAPHICS, "Lever": LEVERS, "NPC": NPCS, "Stopgap": GENERATORS}
-STOPGAP = "Stopgap"
+def parse_number(space, text, what="number"):
+    """A number typed for a kind: decimal (or 0x hex) as `parse_wcid` reads it, but a
+    ClothingBase id is hexadecimal with or without a leading 0x.
+    Anything else is a ProjectError saying so."""
+    if space != CLOTHING_IDS:
+        return parse_wcid(text, what)
+    raw = str(text).strip().replace(",", "").replace(" ", "")
+    digits = raw[2:] if raw[:2].lower() == "0x" else raw
+    if not digits or any(c not in "0123456789abcdefABCDEF" for c in digits):
+        raise ProjectError(f"The {what} \"{str(text).strip()}\" is not hexadecimal: ClothingBase ids "
+                           "are written with the digits 0 to 9 and A to F, with or without 0x.")
+    return parse_wcid("0x" + digits, what)
 # how each kind is told, in a sentence: the legend's and the band dialog's tooltips
 KIND_TIPS = {
     CREATURES: "A creature that can be attacked or that targets",
@@ -310,125 +354,6 @@ KIND_TIPS = {
 LABEL_TIP = ("The label is the weenie's Template (string 5): Controller, Generator, Stopgap, Lever, NPC, "
              "Graphic or Placeholder decides the kind before anything is guessed. A player who "
              "examines the object may be shown the word.")
-# WeenieType names that are fixtures of the world, not things carried: "Other"
-_FIXTURES = ("Undef", "Portal", "Door", "LifeStone", "HotSpot", "PressurePlate", "House", "SlumLord",
-             "Hook", "Storage", "HousePortal", "BootSpot", "AllegianceBindstone", "Corpse", "Admin",
-             "Sentinel", "AI", "Machine", "Channel", "Allegiance", "Entity", "HUD", "Game",
-             "SocialManager", "EventCoordinator")
-_KIND_TYPES = None
-
-
-def weenie_kind(wtype, facts=0):
-    """Which of KINDS a weenie is, from its WeenieType and the index's facts
-    (module docstring): his Template label first, then its properties. A type
-    the enum does not have is Other."""
-    return weenie_kind_why(wtype, facts)[0]
-
-
-def weenie_kind_why(wtype, facts=0):
-    """(kind, reason): `weenie_kind`'s answer and, in plain words, the rule that gave
-    it - each rule of the function with a reason of its own, written from what it
-    tests. The reason fits "Guessed <kind>: <reason> in this weenie's file." It is
-    a labelling of the guess; it claims nothing about how the server treats the kind."""
-    global _KIND_TYPES
-    facts = int(facts or 0)
-    label = template_of(facts)
-    if label:
-        return BY_LABEL[label], f'its Template label is "{label}"'
-    if _KIND_TYPES is None:
-        wt = ENUMS.get("WeenieType") or {}
-        _KIND_TYPES = (wt.get("Switch"), frozenset(wt[n] for n in _FIXTURES if n in wt),
-                       frozenset(wt.values()))
-    switch, fixtures, known = _KIND_TYPES
-    if wtype in CREATURE_TYPES:
-        if facts & UNATTACKABLE and facts & (STAMPS | STARTS):
-            return CONTROLS, ("a creature that is not attackable (Attackable False) and whose "
-                              "emotes stamp quests or start or stop events")
-        if facts & HAS_ROWS and facts & UNATTACKABLE:
-            return GENERATORS, ("a creature that is not attackable (Attackable False) and makes "
-                                "other things (it has generator rows)")
-        if facts & UNATTACKABLE and not facts & TARGETS:
-            return NPCS, "a creature that is not attackable (Attackable False)"
-        if facts & UNATTACKABLE:
-            return CREATURES, ("a creature that is not attackable (Attackable False) but picks "
-                               "targets (it has a Targeting Tactic)")
-        return CREATURES, "a creature that can be attacked"
-    if wtype == switch:
-        return LEVERS, "its type is Switch"
-    if facts & HAS_ROWS:
-        return GENERATORS, "it makes other things (it has generator rows)"
-    if wtype in fixtures:
-        return OTHER, "its type is a fixture of the world, not something carried"
-    if wtype not in known:
-        return OTHER, "its type is not one the toolkit knows"
-    return ITEMS, "it is not a creature, a switch, a generator or a fixture"
-
-
-def shown(kind):
-    """A kind as the screen says it: "Building blocks" for Controllers, every other as it is
-    (a name he gave a band himself too)."""
-    return SHOWN.get(kind, kind)
-
-
-def kind_name(text):
-    """A kind as typed, in the list's own spelling when it is one of the list;
-    "Controllers and levers", from before levers had a kind, is Controllers, and the words
-    it is shown in, "Building blocks", are Controllers too."""
-    text = " ".join(str(text).split())
-    old = _OLD_KINDS.get(text.casefold())
-    if old:
-        return old
-    return next((k for k in KINDS if k.casefold() == text.casefold()), text)
-
-
-def stands_for(kind, wtype):
-    """The kinds a weenie fits a band of: its own, and for a placeholder what it
-    stands in for (a creature for a type ACE makes a Creature of, else an item)."""
-    if kind == PLACEHOLDERS:
-        return (PLACEHOLDERS, CREATURES if wtype in CREATURE_TYPES else ITEMS)
-    return (kind,)
-
-
-def other_kind(band_kind, kind, has_levers=False):
-    """Whether a weenie of `kind` (a kind, or the tuple a weenie `fits`) is of
-    another kind than its band's. Only a band of one of the listed kinds says
-    what belongs in it: "Other" and a kind he named himself take anything. A
-    lever fits a Controllers band, as levers and controllers shared a band
-    before they were two kinds - unless the project `has_levers`, a Levers
-    band of its own (`has_levers_band`)."""
-    kinds = (kind,) if isinstance(kind, str) else tuple(kind)
-    if band_kind not in KINDS or band_kind == OTHER or band_kind in kinds:
-        return False
-    return has_levers or not (band_kind == CONTROLS and LEVERS in kinds)
-
-
-def has_levers_band(project):
-    """Whether a project has a band of the kind Levers."""
-    return any(b.kind == LEVERS for r in project.ranges for b in r.bands)
-
-
-@dataclass
-class Span:
-    """A run of WCIDs, first to last: what a range and a band both are."""
-    first: int
-    last: int
-
-    def __contains__(self, wcid):
-        return self.first <= wcid <= self.last
-
-    @property
-    def size(self):
-        return self.last - self.first + 1
-
-
-@dataclass
-class Band(Span):
-    """A named part of a range, for one kind of weenie."""
-    kind: str = ""
-    note: str = ""
-
-    def text(self):
-        return f"{shown(self.kind)} {self.first:,} to {self.last:,}" + (f" ({self.note})" if self.note else "")
 
 
 def clean_colour(text):
@@ -440,87 +365,12 @@ def clean_colour(text):
     return text
 
 
-@dataclass
-class Range(Span):
-    note: str = ""                 # the range's name, when he gave it one
-    bands: list = field(default_factory=list)    # Band, sorted, inside the range, never overlapping
-    colour: str = ""               # "#rrggbb" he gave this range; "" keeps its project's colour
-
-    def copy(self):
-        return Range(self.first, self.last, self.note,
-                     [Band(b.first, b.last, b.kind, b.note) for b in self.bands], self.colour)
-
-    def band_of(self, wcid):
-        """The band holding the WCID, or None (unassigned)."""
-        return next((b for b in self.bands if wcid in b), None)
-
-    def overlaps(self, other):
-        return self.first <= other.last and other.first <= self.last
-
-    def text(self):
-        return f"{self.first:,} to {self.last:,}" + (f" ({self.note})" if self.note else "")
-
-
-@dataclass
-class Project:
-    name: str
-    folders: list = field(default_factory=list)
-    ranges: list = field(default_factory=list)
-    references: list = field(default_factory=list)   # reference marks, see ref_key
-    recipe_ranges: list = field(default_factory=list)   # Range of recipe ids, never bands: see "Recipe ids"
-    meant: list = field(default_factory=list)   # [kind, treasure_Type, ref_key]: stock tables edited on purpose
-    treasure_ranges: list = field(default_factory=list)  # Range of wielded treasure types; a band's kind is his name for it
-    clothing_ranges: list = field(default_factory=list)  # Range of ClothingBase ids, never bands
-
-    def ranges_of(self, space=WCIDS):
-        """The list of the project's ranges in one number space (SPACES)."""
-        return getattr(self, SPACE_ATTR[space])
-
-    def holds(self, wcid):
-        return any(wcid in r for r in self.ranges)
-
-    def range_of(self, wcid):
-        """The project's own range holding the WCID, or None."""
-        return next((r for r in self.ranges if wcid in r), None)
-
-
 def _loaded_colour(text):
     """A colour read from the project file: one that is not "#rrggbb" is left out, not fatal."""
     try:
         return clean_colour(text)
     except ProjectError:
         return ""
-
-
-def ref_key(folder, path, is_dir=False):
-    """A reference mark: `path` relative to the assigned `folder`, parts joined by
-    `/`, a folder's ending with `/`. The assigned folder itself is "/"."""
-    rel = os.path.relpath(os.path.abspath(path), os.path.abspath(folder))
-    rel = "" if rel == "." else rel.replace(os.sep, "/")
-    return rel + "/" if is_dir else rel
-
-
-def _ref_match(key):
-    return os.path.normcase(key.replace("/", os.sep)).replace(os.sep, "/")
-
-
-class Refs:
-    """A project's marks, ready to ask: is this file a reference?"""
-
-    def __init__(self, keys):
-        keys = [_ref_match(k) for k in keys]
-        self.files = {k for k in keys if not k.endswith("/")}
-        self.dirs = tuple(k for k in keys if k.endswith("/") and k != "/")
-        self.all = "/" in keys
-        self.any = bool(keys)
-
-    def holds(self, folder, path):
-        if not self.any:
-            return False
-        if self.all:
-            return True
-        rel = _ref_match(path[len(folder.rstrip("/" + os.sep)) + 1:].replace(os.sep, "/"))
-        return rel in self.files or (bool(self.dirs) and rel.startswith(self.dirs))
 
 
 def _without_twins(ranges):
@@ -609,19 +459,48 @@ def ranges_text(project, limit=6):
     return "; ".join(r.text() for r in shown[:limit]) + more
 
 
-def space_bounds(space):
-    """(lowest, highest) number a range of this number space may hold."""
-    return (CLOTHING_FIRST, CLOTHING_LAST) if space == CLOTHING_IDS else (0, MAX_WCID)
+def typed_range_fault(first, last, space=WCIDS, words=("first WCID", "last WCID")):
+    """What a range window says while the two numbers are typed: (why it cannot be
+    kept, the range most likely meant or None), or ("", None) when it can - or while
+    either box is still empty, nothing being wrong yet. The window offers OK only
+    when the first is ""."""
+    if not str(first).strip() or not str(last).strip():
+        return "", None
+    try:
+        a, b = parse_number(space, first, words[0]), parse_number(space, last, words[1])
+    except ProjectError as err:              # a number that does not read: no guess
+        return str(err), None
+    try:
+        check_range(a, b, space)
+    except ProjectError as err:
+        return str(err), (None if space == CLOTHING_IDS else meant_range(a, b, *space_bounds(space)))
+    return "", None
 
 
 def check_range(first, last, space=WCIDS):
     if first > last:
-        raise ProjectError(f"The range starts at {first:,}, after it ends at {last:,}.")
+        raise ProjectError(backwards_text("The range", first, last, *space_bounds(space), space))
     if space == CLOTHING_IDS and (first < CLOTHING_FIRST or last > CLOTHING_LAST):
         raise ProjectError(f"A ClothingBase id range must lie within 0x{CLOTHING_FIRST:08X} to 0x{CLOTHING_LAST:08X}: "
                            "the mod adds no other ids.")
     if first < 0 or last > MAX_WCID:
         raise ProjectError(f"A range must lie within 0 to {MAX_WCID:,}.")
+
+
+def floor_fault(space, first, last, was=None):
+    """Why a range of WCIDs may not be made or grown to first..last, or "": it starts below
+    `WCID_FLOOR` or ends above `WCID_TOP`. `was` is the (first, last)
+    of the range being changed: a range a project already has below the floor is kept as it is and
+    may shrink or grow upward; only growing further beyond a limit is refused.
+    Other number spaces have no floor here."""
+    if space != WCIDS:
+        return ""
+    if last > WCID_TOP and (was is None or last > was[1]):
+        return (f"A WCID range must end at {WCID_TOP:,} or below: the last number, {last:,}, is higher. ACE "
+                f"sends a WCID so that it and the same number plus {WCID_TOP + 1:,} look alike to the game.")
+    if first < WCID_FLOOR and (was is None or first < was[0]):
+        return f"A WCID range must start at {WCID_FLOOR:,} or above: the first number, {first:,}, is lower."
+    return ""
 
 
 def check_bands(rng, bands, named=False):
@@ -639,7 +518,7 @@ def check_bands(rng, bands, named=False):
                                + ("name: give it one." if named else "kind: pick one, or type a name."))
         band = Band(first, last, kind, str(b.note).strip())
         if first > last:
-            raise ProjectError(f"The band {shown(kind)} starts at {first:,}, after it ends at {last:,}.")
+            raise ProjectError(backwards_text(f"The band {shown(kind)}", first, last, rng.first, rng.last))
         if first < rng.first or last > rng.last:
             raise ProjectError(f"The band {band.text()} is outside its range {rng.first:,} to {rng.last:,}.")
         out.append(band)
@@ -745,6 +624,84 @@ def content_parent_hint(content):
     except (OSError, ValueError, TypeError):
         pass
     return None
+
+
+def content_own_folder(content, path):
+    """(the content folder's own `sql` or `json` folder, the name under it) when `path`
+    lies inside that folder under a name ACE does not read there, else None.
+
+    ACE reads `<content_folder>\\sql\\weenies` and its sisters (`landblocks`, `recipes`,
+    `quests`, `events`, `encounters`, `spells`) and `json\\weenies`, `landblocks`, `recipes`
+    and `quests`, and nothing else under them (`DeveloperContentCommands.cs` at
+    `212e05e`, `:109-219, 221-226, 283-480`; `core.projectfolders` cites it). A project's
+    folder at `Content\\sql\\My project` is therefore never imported, and
+    `projectfolders.ace_root` would take the content folder itself as its root, so its
+    new files would go into the server's own `sql\\weenies`. The `sql` and `json`
+    folders themselves, and folders inside ACE's own (`sql\\weenies\\NPCs`), are not
+    refused: their files are where ACE reads them. Names only; never raises."""
+    from .projectfolders import ACE_SQL, ACE_JSON
+    try:
+        if not content or not path:
+            return None
+        base = os.path.normpath(os.path.abspath(content))
+        rel = os.path.relpath(os.path.normpath(os.path.abspath(path)), base)
+    except (ValueError, TypeError):           # another drive, on Windows
+        return None
+    parts = rel.split(os.sep)
+    if len(parts) < 2:                         # "." or a name: the folder itself, or beside it
+        return None
+    kind = parts[0].casefold()
+    read = {"sql": set(ACE_SQL.values()), "json": set(ACE_JSON)}.get(kind)
+    if read is None or parts[1].casefold() in read:
+        return None
+    return os.path.join(base, parts[0]), parts[1]
+
+
+def misplaced_in_content(content):
+    """The folders inside the content folder's own `sql` or `json` folder that look like
+    a project put there by mistake (`content_own_folder` says why ACE never reads one):
+    each holds a `sql`, `json` or `weenies` folder, or a `.sql` file, in any case. The
+    server's own folders hold none of those (ACE's `weenies`, ... are not looked in; a
+    folder of `.es` or `.json` files is not counted). Sorted by name; reads two levels;
+    changes nothing; never raises."""
+    out = []
+    try:
+        tops = sorted(os.listdir(content), key=str.casefold) if content else []
+    except (OSError, TypeError, ValueError):
+        return out
+    for top in tops:
+        own = os.path.join(content, top)
+        if top.casefold() not in ("sql", "json") or not os.path.isdir(own):
+            continue
+        try:
+            names = sorted(os.listdir(own), key=str.casefold)
+        except OSError:
+            continue
+        for n in names:
+            path = os.path.join(own, n)
+            if not os.path.isdir(path) or content_own_folder(content, path) is None:
+                continue
+            try:
+                inside = os.listdir(path)
+            except OSError:
+                continue
+            if any(x.casefold() in ("sql", "json", "weenies") and os.path.isdir(os.path.join(path, x))
+                   or x.casefold().endswith(".sql") for x in inside):
+                out.append(path)
+    return out
+
+
+def _refuse_content_own(content, path):
+    """A ProjectError when `path` lies in the content folder's own sql or json folder
+    (`content_own_folder`)."""
+    got = content_own_folder(content, path)
+    if got is not None:
+        own, _n = got
+        base = os.path.dirname(own)
+        raise ProjectError(f"{path} is inside {own}, the server content folder's own "
+                           f"{os.path.basename(own)} folder. ACE never reads a project there, and its "
+                           f"new files would go into the server's own folders. Put the project's "
+                           f"folder in {base} instead, beside {os.path.basename(own)}.")
 
 
 def parts_blob(p):
@@ -956,9 +913,11 @@ class Registry:
         return [f for f in self.get(name).folders
                 if norm(f).rstrip(os.sep) != key and norm(f).startswith(key + os.sep)]
 
-    def assign_folder(self, name, folder, absorb=False):
+    def assign_folder(self, name, folder, absorb=False, content=""):
         """Assign a folder to a project. A folder the project already holds (it, or
         one above it, in any spelling) is refused: its files are read once already.
+        So is one inside the server content folder's (`content`) own sql or json
+        folder under a name ACE does not read there (`content_own_folder`).
         A folder above some of the project's folders takes them in - only with
         `absorb` (the panel asks first, naming them; `absorbed_by`): without it the
         refusal names them. Their reference marks are kept, made relative to the new
@@ -971,6 +930,7 @@ class Registry:
         owner = self.folder_owner(path)
         if owner is not None:
             raise ProjectError(f"{path} is already assigned to the project \"{owner.name}\".")
+        _refuse_content_own(content, path)
         holder = self.inside_own(name, path)
         if holder is not None:
             raise ProjectError(f"{path} is inside {holder}, which is already part of \"{project.name}\": "
@@ -986,6 +946,33 @@ class Registry:
         project.folders.append(path)
         self._changed()
         return path
+
+    def moved_into(self, name, target, olds, mapping, keep_olds=False):
+        """The project's folders after Project ▸ "Move into the content folder…"
+        (`core.projectfolders.move_plan`): the `olds` give way to `target`, and each
+        reference mark follows its file or folder (`mapping`: an old path's key, as
+        `projectfolders.mapped` gives it, to its new path). With `keep_olds` (a move
+        that stopped part-way) the old folders stay assigned beside `target`, and the
+        marks are kept in both forms, so every file is read wherever it is."""
+        from .projectfolders import _key
+        project = self.get(name)
+        target = os.path.normpath(os.path.abspath(target))
+        refs = []
+        for k in project.references:
+            new = None
+            for f in olds:
+                got = mapping.get(_key(os.path.join(f, *[x for x in k.split("/") if x])))
+                if got is not None:
+                    new = ref_key(target, got, k.endswith("/"))
+                    break
+            refs += ([k] if keep_olds or new is None else []) + ([new] if new is not None else [])
+        project.references = list(dict.fromkeys(refs))
+        gone = set() if keep_olds else {norm(f) for f in olds}
+        project.folders = [f for f in project.folders if norm(f) not in gone]
+        if norm(target) not in {norm(f) for f in project.folders}:
+            project.folders.append(target)
+        self._changed()
+        return target
 
     def move_folder(self, folder, to_name):
         """Move an assigned folder to another project, in the registry alone: the
@@ -1029,8 +1016,8 @@ class Registry:
 
     def content_project(self, name, content, folder_name=None):
         """A new project inside the server's content folder: its folder (named for the
-        project unless `folder_name` says otherwise) laid out as ACE lays out a content
-        folder (`core.projectfolders.make_ace_tree`), and assigned. Everything is
+        project unless `folder_name` says otherwise) with the sub folders the toolkit makes
+        (`core.projectfolders.make_ace_tree`), and assigned. Everything is
         checked before anything is made; a folder already there is used as it is,
         and a folder already assigned anywhere is refused. Returns (project, root,
         the folders made)."""
@@ -1063,8 +1050,10 @@ class Registry:
         project.folders = keep
         self._changed()
 
-    def new_folder(self, parent, folder_name, project_name):
-        """Make a folder named `folder_name` inside `parent` and assign it.
+    def new_folder(self, parent, folder_name, project_name, content=""):
+        """Make a folder named `folder_name` inside `parent` and assign it. One that
+        would lie in the server content folder's (`content`) own sql or json folder
+        under a name ACE does not read there is refused (`content_own_folder`).
 
         The only thing here that writes outside the data folder. Everything is
         checked before anything is made, and a folder that exists is refused,
@@ -1077,6 +1066,7 @@ class Registry:
         if os.path.lexists(path):
             raise ProjectError(f"{path} already exists. Choose another name, or assign "
                                "that folder as it is.")
+        _refuse_content_own(content, path)
         owner = self.folder_owner(path)
         if owner is not None:
             raise ProjectError(f"{path} is already assigned to the project \"{owner.name}\".")
@@ -1136,7 +1126,7 @@ class Registry:
                 if rng.overlaps(r):
                     where = ("this project" if other is project
                              else f"the project \"{other.name}\"")
-                    notes.append(f"{rng.text()} overlaps {r.text()} of {where}.")
+                    notes.append(f"{rng.text(space)} overlaps {r.text(space)} of {where}.")
         return notes
 
     def _join(self, project, about, space=WCIDS):
@@ -1156,11 +1146,14 @@ class Registry:
             return []
         return self._overlap_notes(project, ranges[at], skip=at, space=space)
 
-    def add_range(self, name, first, last, note="", colour="", space=WCIDS):
+    def add_range(self, name, first, last, note="", colour="", space=WCIDS, floor=False):
         """Give a project a range of WCIDs (or of another number space, SPACES).
-        Returns sentences about overlaps: they are allowed, and reported."""
+        Returns sentences about overlaps: they are allowed, and reported. `floor`: refuse a
+        WCID range below 100,000 or above 2,147,483,647 (`floor_fault`; the Projects tab asks it)."""
         project = self.get(name)
         check_range(first, last, space)
+        if floor and floor_fault(space, int(first), int(last)):
+            raise ProjectError(floor_fault(space, int(first), int(last)) + " Nothing was added.")
         rng = Range(int(first), int(last), str(note).strip(), [], clean_colour(colour))
         # a project never holds
         # the very same range twice (a file with such twins loses one when it is read)
@@ -1173,14 +1166,18 @@ class Registry:
         self._changed()
         return notes
 
-    def set_range(self, name, index, first, last, note="", colour=None, space=WCIDS):
-        """Change a range; `colour` None keeps the one it has, "" clears it."""
+    def set_range(self, name, index, first, last, note="", colour=None, space=WCIDS, floor=False):
+        """Change a range; `colour` None keeps the one it has, "" clears it. `floor`: as in
+        `add_range`, but a range already beyond a limit may keep it (`floor_fault`'s `was`)."""
         project = self.get(name)
         ranges = project.ranges_of(space)
         if not 0 <= index < len(ranges):
             raise ProjectError("That range is no longer there.")
         check_range(first, last, space)
         keep = ranges[index]
+        if floor and floor_fault(space, int(first), int(last), (keep.first, keep.last)):
+            raise ProjectError(floor_fault(space, int(first), int(last), (keep.first, keep.last))
+                               + " Nothing was changed.")
         rng = Range(int(first), int(last), str(note).strip(), keep.copy().bands,
                     keep.colour if colour is None else clean_colour(colour))
         left = [b for b in rng.bands if b.first < rng.first or b.last > rng.last]
@@ -1227,21 +1224,24 @@ class Registry:
         project the numbers would overlap, what is wrong with them, or that
         nothing overlaps. Changes nothing."""
         try:
-            a, b = parse_wcid(first, "first WCID"), parse_wcid(last, "last WCID")
+            words = ("first number", "last number") if space == CLOTHING_IDS else ("first WCID", "last WCID")
+            a, b = parse_number(space, first, words[0]), parse_number(space, last, words[1])
             check_range(a, b, space)
             notes = self._overlap_notes(self.get(name), Range(a, b), skip, space)
         except ProjectError as err:
             return str(err)
-        return " ".join(notes) if notes else f"{a:,} to {b:,} overlaps no range of any project."
+        return " ".join(notes) if notes else (
+            f"{number_text(space, a)} to {number_text(space, b)} overlaps no range of any project.")
 
-    def stretch_range(self, name, index, wcids, apply=True):
+    def stretch_range(self, name, index, wcids, apply=True, floor=False):
         """Grow the range he picked until it covers the WCIDs, as a `Stretch` saying
         what was (with `apply` False: would be) done. A range is one unbroken run, so
         it takes every number between as well, and the Stretch says how many. A WCID
         already inside one of the project's ranges is left; one inside another
         project's range is refused and named, and the range does not grow for it.
         A stretch that would run into any other range - this project's or
-        another's - is not made at all, and says which."""
+        another's - is not made at all, and says which. `floor`: a WCID below 100,000 or
+        above 2,147,483,647 is refused and named (`outside`), as in `add_range`."""
         project = self.get(name)
         if not 0 <= index < len(project.ranges):
             raise ProjectError("That range is no longer there.")
@@ -1250,6 +1250,9 @@ class Registry:
         for w in sorted({int(w) for w in wcids}):
             if project.holds(w):
                 out.already.append(w)
+                continue
+            if floor and floor_fault(WCIDS, w, w):
+                out.outside.append(w)
                 continue
             other = next(((p.name, r) for p in self.projects if p is not project
                           for r in p.ranges if w in r), None)
@@ -1271,18 +1274,22 @@ class Registry:
             self._changed()
         return out
 
-    def claim_wcids(self, name, wcids, apply=True):
+    def claim_wcids(self, name, wcids, apply=True, floor=False):
         """Add WCIDs to a project's ranges, as a `Claim` saying what was (with
         `apply` False: would be) done. A number already inside one of the project's
         ranges is left; one inside another project's range is refused and named;
         the rest are added - a run of consecutive numbers as one range, a run that
-        touches one of the project's ranges by extending that range."""
+        touches one of the project's ranges by extending that range. `floor`: as in
+        `stretch_range`."""
         project = self.get(name)
         claim = Claim(project.name)
         want = []
         for w in sorted({int(w) for w in wcids}):
             if project.holds(w):
                 claim.already.append(w)
+                continue
+            if floor and floor_fault(WCIDS, w, w):
+                claim.outside.append(w)
                 continue
             other = next(((p.name, r) for p in self.projects if p is not project
                           for r in p.ranges if w in r), None)
@@ -1345,104 +1352,11 @@ class Registry:
             self._changed()
         return cut
 
-    # ---- recipe ids -------------------------------------------------------
-    def _recipe_overlaps(self, project, rng, skip=None):
-        notes = []
-        for other in self.projects:
-            for i, r in enumerate(other.recipe_ranges):
-                if other is project and i == skip:
-                    continue
-                if rng.overlaps(r):
-                    where = "this project" if other is project else f"the project \"{other.name}\""
-                    notes.append(f"Recipe ids {rng.first:,} to {rng.last:,} overlap "
-                                 f"{r.first:,} to {r.last:,} of {where}.")
-        return notes
-
-    def add_recipe_range(self, name, first, last, note=""):
-        """Give a project a range of recipe ids: a number space of its own, apart
-        from WCIDs. Returns sentences about overlaps: allowed, and reported."""
-        project = self.get(name)
-        check_range(first, last)
-        rng = Range(int(first), int(last), str(note).strip())
-        notes = self._recipe_overlaps(project, rng)
-        project.recipe_ranges.append(rng)
-        self._join(project, (rng.first, rng.last), RECIPE_IDS)
-        self._changed()
-        return notes
-
-    def set_recipe_range(self, name, index, first, last, note=""):
-        project = self.get(name)
-        if not 0 <= index < len(project.recipe_ranges):
-            raise ProjectError("That recipe id range is no longer there.")
-        check_range(first, last)
-        rng = Range(int(first), int(last), str(note).strip())
-        notes = self._recipe_overlaps(project, rng, skip=index)
-        project.recipe_ranges[index] = rng
-        self._join(project, (rng.first, rng.last), RECIPE_IDS)
-        self._changed()
-        return notes
-
-    def remove_recipe_range(self, name, index):
-        project = self.get(name)
-        if not 0 <= index < len(project.recipe_ranges):
-            raise ProjectError("That recipe id range is no longer there.")
-        del project.recipe_ranges[index]
-        self._changed()
-
     # ---- wielded treasure types --------------------------------------------
-    def _treasure_overlaps(self, project, rng, skip=None):
-        notes = []
-        for other in self.projects:
-            for i, r in enumerate(other.treasure_ranges):
-                if other is project and i == skip:
-                    continue
-                if rng.overlaps(r):
-                    where = "this project" if other is project else f"the project \"{other.name}\""
-                    notes.append(f"Treasure types {rng.first:,} to {rng.last:,} overlap "
-                                 f"{r.first:,} to {r.last:,} of {where}.")
-        return notes
-
     def _treasure_range(self, project, index):
         if not 0 <= index < len(project.treasure_ranges):
             raise ProjectError("That treasure type range is no longer there.")
         return project.treasure_ranges[index]
-
-    def add_treasure_range(self, name, first, last, note=""):
-        """Give a project a range of wielded treasure types: a number space of its
-        own, apart from WCIDs and recipe ids. Returns sentences about overlaps:
-        allowed, and reported."""
-        project = self.get(name)
-        check_range(first, last)
-        rng = Range(int(first), int(last), str(note).strip())
-        notes = self._treasure_overlaps(project, rng)
-        project.treasure_ranges.append(rng)
-        self._join(project, (rng.first, rng.last), TREASURE_TYPES)
-        self._changed()
-        return notes
-
-    def set_treasure_range(self, name, index, first, last, note=""):
-        """Change a treasure range, keeping its bands; refused, and nothing
-        changed, when a band would be left outside it."""
-        project = self.get(name)
-        keep = self._treasure_range(project, index)
-        check_range(first, last)
-        rng = Range(int(first), int(last), str(note).strip(), keep.copy().bands)
-        left = [b for b in rng.bands if b.first < rng.first or b.last > rng.last]
-        if left:
-            raise ProjectError(f"The range cannot become {rng.first:,} to {rng.last:,}: its band "
-                               f"{left[0].text()} would be left outside it. Move or remove the band "
-                               "first. Nothing was changed.")
-        notes = self._treasure_overlaps(project, rng, skip=index)
-        project.treasure_ranges[index] = rng
-        self._join(project, (rng.first, rng.last), TREASURE_TYPES)
-        self._changed()
-        return notes
-
-    def remove_treasure_range(self, name, index):
-        project = self.get(name)
-        self._treasure_range(project, index)
-        del project.treasure_ranges[index]
-        self._changed()
 
     def set_treasure_bands(self, name, index, bands):
         """Divide a treasure range into named bands (none: undivided again).
@@ -1516,6 +1430,13 @@ class Registry:
         return changed
 
 
+def outside_text(wcids):
+    """The line for WCIDs a claim or a stretch refused for the floor or the top (`floor_fault`)."""
+    return (f"Refused: {len(wcids):,} WCID(s) lie below {WCID_FLOOR:,} or above {WCID_TOP:,} ({wcids[0]:,}"
+            + (f" to {wcids[-1]:,}" if len(wcids) > 1 else "") + "): a range lies from "
+            f"{WCID_FLOOR:,} to {WCID_TOP:,}.")
+
+
 @dataclass
 class Stretch:
     """What stretching one range of a project over a set of WCIDs does."""
@@ -1526,6 +1447,7 @@ class Stretch:
     covered: list = field(default_factory=list)     # the WCIDs it grows to hold
     already: list = field(default_factory=list)     # inside one of the project's ranges already
     refused: list = field(default_factory=list)     # (WCID, project, Range) held by another
+    outside: list = field(default_factory=list)     # WCIDs below the floor or above the top (`floor_fault`)
     blocked: str = ""                               # why it cannot grow that far, or ""
 
     @property
@@ -1546,6 +1468,8 @@ class Stretch:
                 for w, p, r in self.refused[:limit]]
         if len(self.refused) > limit:
             out.append(f"… and {len(self.refused) - limit} more refused.")
+        if self.outside:
+            out.append(outside_text(self.outside))
         return out
 
 
@@ -1591,6 +1515,7 @@ class Claim:
     extended: list = field(default_factory=list)    # (the range as it was, first, last added)
     already: list = field(default_factory=list)     # WCIDs inside the project's ranges already
     refused: list = field(default_factory=list)     # (WCID, project, Range) held by another
+    outside: list = field(default_factory=list)     # WCIDs below the floor or above the top (`floor_fault`)
 
     @property
     def count(self):
@@ -1612,50 +1537,12 @@ class Claim:
                 for w, p, r in self.refused[:limit]]
         if len(self.refused) > limit:
             out.append(f"… and {len(self.refused) - limit} more refused.")
+        if self.outside:
+            out.append(outside_text(self.outside))
         return out
 
 
 # ---- what is on disk -------------------------------------------------------
-
-@dataclass
-class Found:
-    wcid: int
-    name: str
-    class_name: str
-    type: int
-    path: str
-    facts: int = 0            # the index's facts bits (`core.weenie.index`): what `weenie_kind` reads
-
-    @property
-    def kind(self):
-        return weenie_kind(self.type, self.facts)
-
-    @property
-    def fits(self):
-        """The kinds of band it belongs in (`stands_for`)."""
-        return stands_for(self.kind, self.type)
-
-    @property
-    def label(self):
-        """His Template word when the toolkit knows it ("Stopgap"...), else ""."""
-        return template_of(self.facts)
-
-    @property
-    def finer(self):
-        """A finer word than its band's kind where a row has room for one:
-        "stopgap" or "placeholder"; else ""."""
-        if self.label == STOPGAP:
-            return "stopgap"
-        return "placeholder" if self.kind == PLACEHOLDERS else ""
-
-    @property
-    def one(self):
-        """What one such weenie is called: "a Generator (stopgap)", "a
-        Placeholder for a creature"."""
-        if self.kind == PLACEHOLDERS:
-            return ONE[PLACEHOLDERS] + (" for a creature" if self.fits[1] == CREATURES else " for an item")
-        return ONE[self.kind] + (f" ({self.finer})" if self.finer else "")
-
 
 @dataclass
 class FolderScan:
@@ -1675,8 +1562,11 @@ def scan_folder(folder, cache_root=None, on_progress=None, should_stop=None):
     Runs `index_folder` with its on-disk cache (keyed on each file's size and
     mtime) and takes each file's whole entry from that one walk: class name and
     type, which the file list does not carry, and the files with no weenie in them.
-    Those are classified here, on the caller's thread (`projectsql.classify_all`,
-    with a cache of its own beside the index's, same key): `others` holds every one,
+    Those are classified here, on the caller's thread, as the walk reaches each
+    (`projectsql.classify_one`, with a cache of its own beside the index's, same key;
+    a file the walk has just read is classified from the bytes it read, never opened a
+    second time, and one the index's cache knows holds no weenie is not opened by the
+    index at all): `others` holds every one,
     `unread` the paths of those with nothing readable in them. `dirs` is every
     subfolder, empty ones too, so a folder just made shows in the tree. A folder
     that is gone comes back with `exists` False; it is a finding, not an error.
@@ -1685,23 +1575,41 @@ def scan_folder(folder, cache_root=None, on_progress=None, should_stop=None):
         return FolderScan(folder, exists=False)
     where = cache_path_for(folder, cache_root or settings.cache_dir("projects"))
     cache = Cache(where)
-    entries, unread = [], []
+    other_cache = psql.OtherCache(where[:-5] + " other.json")
+    entries, others = [], []
     _rows, total = index_folder(
         folder, True, cache, should_stop=should_stop, batch=250,
         on_batch=(lambda r, done, tot: on_progress(done, tot)) if on_progress else None,
-        entries=entries, unread=unread)
+        entries=entries,
+        on_unread=lambda path, st, raw: others.append(psql.classify_one(path, other_cache, st, raw)))
     stopped = bool(should_stop and should_stop())
+    if stopped:
+        others = []                        # a scan stopped part-way is never kept: nothing to say of them
+    else:
+        other_cache.save({o.path for o in others})
     entries.sort(key=lambda e: e.as_row()[1:])
     found = [Found(e.class_id, e.name, e.class_name, e.type, e.path, e.facts) for e in entries]
-    others = psql.classify_all(unread, psql.OtherCache(where[:-5] + " other.json"), should_stop)
     return FolderScan(folder, True, total, found, [o.path for o in others if o.kind in psql.BROKEN],
                       not stopped, others, [] if stopped else subfolders(folder))
+
+
+JOIN_FOR = 10.0     # seconds a finished read may still be joined (`Projects.read_folder`)
+
+
+class _Read:
+    """A `Projects.read_folder` under way: what `told` was as it began, its scan once done."""
+
+    def __init__(self, told):
+        self.told = told
+        self.ended = 0.0                   # time.monotonic() as it finished
+        self.scan = None
+        self.done = threading.Event()
 
 
 def _with_files(scan, paths):
     """A copy of `scan` with these files as they are on disk now: each read again on its
     own as `scan_folder` reads it (a weenie by `index.scan_file`, any other `.sql` by
-    `projectsql.classify_all`), one no longer there dropped, a new subfolder added. What
+    `projectsql.classify_one` from the bytes that read), one no longer there dropped, a new subfolder added. What
     `Projects.wrote` keeps: a few files read, never the whole folder walked."""
     keys = {norm(p) for p in paths}
     weenies = [f for f in scan.weenies if norm(f.path) not in keys]
@@ -1718,12 +1626,13 @@ def _with_files(scan, paths):
         if rel != ".":
             parts = rel.split("/")
             dirs.update("/".join(parts[:i]) for i in range(1, len(parts) + 1))
-        e = scan_file(path)
+        kept = []
+        e = scan_file(path, kept)
         if e is None:
-            loose.append(path)
+            loose.append(psql.classify_one(path, raw=kept[0] if kept else None))
         else:
             weenies.append(Found(e.class_id, e.name, e.class_name, e.type, e.path, e.facts))
-    others += psql.classify_all(loose)
+    others += loose
     weenies.sort(key=lambda f: (f.wcid, f.name))
     return FolderScan(scan.folder, True, len(weenies) + len(others), weenies,
                       [o.path for o in others if o.kind in psql.BROKEN], True, others, sorted(dirs))
@@ -1738,1090 +1647,6 @@ def subfolders(folder):
         base = dirpath[len(root) + 1:].replace(os.sep, "/")
         out.extend(f"{base}/{d}" if base else d for d in dirs)
     return sorted(out)
-
-
-# ---- the questions ---------------------------------------------------------
-
-@dataclass
-class Item:
-    found: Found
-    project: str
-    folder: str
-    reference: bool = False        # marked as reference: raises nothing, takes no number
-
-
-@dataclass
-class OtherItem:
-    """A `.sql` with no weenie in it (a `projectsql.Other`), and whose it is."""
-    other: object
-    project: str
-    folder: str
-    reference: bool = False
-
-
-REFERENCE, REPLACES = "reference", "replaces stock"
-
-
-@dataclass
-class Fill:
-    range: Range
-    size: int
-    used: int                 # numbers in the range taken by some file, anywhere
-    elsewhere: int            # of those, taken only by files outside this project
-    next_free: object         # the lowest number in this range nobody has, or None
-
-
-@dataclass
-class BandFill:
-    """How full one band of a range is; `band` None is the range's unassigned numbers."""
-    range: Range
-    band: object
-    size: int
-    used: int                 # numbers in it taken by some file, anywhere
-    other_kind: int           # of the project's own weenies in it, those of another kind than the band's
-    next_free: object
-
-    @property
-    def kind(self):
-        return self.band.kind if self.band is not None else UNASSIGNED
-
-
-UNASSIGNED, OUTSIDE_RANGES = "unassigned", "outside ranges"
-
-
-@dataclass
-class RangeRow:
-    """One row of the Ranges page's table: a range, a band of one, a range's
-    unassigned numbers, or the free numbers between two ranges."""
-    what: str                 # "range", "band", "unassigned" or "free"
-    project: str = ""
-    index: object = None      # which of the project's ranges
-    band: object = None       # which of the range's bands
-    name: str = ""            # the range's or the band's own name (its note)
-    kind: str = ""
-    first: object = None
-    last: object = None
-    used: object = None
-    size: int = 0
-    next_free: object = None  # a number, "full", or None for a free row
-    other_kind: object = None
-    colour: str = ""          # a range's own colour, "#rrggbb"
-
-    @property
-    def key(self):
-        """What the map and the table both pick by."""
-        if self.what == "free":
-            return (None, self.first, self.last)       # no project: a project may be called anything
-        return (self.project, self.index, self.band)
-
-
-@dataclass
-class Problem:
-    kind: str
-    project: str
-    text: str
-    paths: list
-
-
-DUPLICATE = "Same WCID in two files"
-CLASS_NAME = "Same class name in two files"
-OUTSIDE = "Outside the project's ranges"
-OVERLAP = "Overlapping ranges"
-NO_FOLDER = "Folder not found"
-EMPTY_FILE = "Nothing readable in file"
-STOCK = "A stock weenie's number"
-BAD_FILE = "File could not be read"
-EVENT_DUP = "Same event in two files"
-QUEST_DUP = "Same quest in two files"
-RECIPE_DUP = "Same recipe id in two files"
-TREASURE_DUP = "Same treasure table in two files"
-STOCK_TABLE = "A stock treasure table's id"
-NAME_NOTE = "Note: name is not CamelCase"
-ACCOUNT_NOTE = "Note: account-wide prefix in another case"
-RECIPE_OTHER = "Recipe id in another project's range"
-RECIPE_OVERLAP = "Overlapping recipe id ranges"
-RECIPE_NOTE = "Note: recipe outside the project's recipe ids"
-TREASURE_OTHER = "Treasure type in another project's range"
-TREASURE_OVERLAP = "Overlapping treasure type ranges"
-TREASURE_NOTE = "Note: wielded table outside the project's treasure types"
-KIND_NOTE = "Note: another kind in a band"
-FILLED_NOTE = "Note: placeholder filled in"
-FILLED_WORD = "filled in: it keeps its number"
-
-
-class Survey:
-    """The answers, from the registry's projects and the scans in hand.
-
-    Built once; the projects are copied, so a later change to the registry
-    does not alter an answer already given (`Projects` builds a new one)."""
-
-    def __init__(self, projects, scans, stock=None, stock_treasure=None, stock_recipes=None):
-        self.stock = stock or {}       # WCID -> name of the weenies ACE-World ships: the built-in reference
-        # the recipe ids base ACE has (its folder's, or the shipped library's), once read: taken
-        self.stock_recipes = frozenset(stock_recipes or ())
-        # {"wielded": ids, "death": ids} of the treasure tables ACE-World ships
-        self.stock_treasure = stock_treasure or {}
-        self.projects = [Project(p.name, list(p.folders), [r.copy() for r in p.ranges],
-                                 list(p.references), [r.copy() for r in p.recipe_ranges],
-                                 [list(m) for m in p.meant], [r.copy() for r in p.treasure_ranges],
-                                 [r.copy() for r in p.clothing_ranges])
-                         for p in projects]
-        self.scans = scans
-        self.items = []                # every weenie that counts: reference files are not among them
-        self.by_wcid = {}
-        self.by_project = {p.name: [] for p in self.projects}
-        self.refs = {p.name: [] for p in self.projects}     # the reference weenies, shown and not counted
-        self._ref_wcids = None         # their WCIDs, worked out when asked (`ref_wcids`)
-        self.others = []               # OtherItem for every .sql with no weenie, reference or not
-        self.missing = []              # (project, folder) no longer on disk
-        self.unscanned = []            # (project, folder) with no scan yet
-        assigned = [(norm(f), p.name, f) for p in self.projects for f in p.folders]
-        marks = {p.name: Refs(p.references) for p in self.projects}
-        self._deeper = {}              # norm(folder) -> the assigned folders inside it that were read
-        seen = set()
-        for key, pname, folder in assigned:
-            scan = scans.get(key)
-            if scan is None:
-                self.unscanned.append((pname, folder))
-                continue
-            if not scan.exists:
-                self.missing.append((pname, folder))
-                continue
-            deeper = [k for k, _p, _f in assigned
-                      if k != key and k.startswith(key.rstrip(os.sep) + os.sep) and k in scans]
-            self._deeper[key] = deeper
-            deeper = tuple(d.rstrip(os.sep) + os.sep for d in deeper)
-            mine = marks[pname]
-            for found in scan.weenies:
-                pkey = norm(found.path)
-                if pkey in seen or (deeper and pkey.startswith(deeper)):
-                    continue
-                seen.add(pkey)
-                if mine.holds(folder, found.path):
-                    self.refs[pname].append(Item(found, pname, folder, True))
-                    continue
-                item = Item(found, pname, folder)
-                self.items.append(item)
-                self.by_wcid.setdefault(found.wcid, []).append(item)
-                self.by_project[pname].append(item)
-            for other in scan.others:
-                pkey = norm(other.path)
-                if pkey in seen or (deeper and pkey.startswith(deeper)):
-                    continue
-                seen.add(pkey)
-                self.others.append(OtherItem(other, pname, folder, mine.holds(folder, other.path)))
-        self.taken = sorted(self.by_wcid)
-        self._filled = None            # the placeholders filled in, worked out when first asked (`filled`)
-        self._of_project = {name: {i.found.wcid for i in items}
-                            for name, items in self.by_project.items()}
-
-    def project(self, name):
-        want = str(name).strip().lower()
-        for p in self.projects:
-            if p.name.lower() == want:
-                return p
-        raise ProjectError(f"There is no project called \"{name}\".")
-
-    def who_has(self, wcid):
-        """Every file that defines this WCID, across all projects, as Items."""
-        return list(self.by_wcid.get(wcid, ()))
-
-    def in_ranges(self, name, wcid):
-        """Whether the WCID is inside one of the project's ranges."""
-        return self.project(name).holds(wcid)
-
-    def range_of(self, wcid):
-        """[(project name, Range)] for every range, in any project, holding the WCID."""
-        return [(p.name, r) for p in self.projects for r in p.ranges if wcid in r]
-
-    def duplicates(self):
-        """[(wcid, [Item])] for each WCID that more than one file defines."""
-        return [(w, list(items)) for w, items in sorted(self.by_wcid.items())
-                if len(items) > 1]
-
-    def name_clashes(self):
-        """[(class name, [Item])] for a class name used by files with different WCIDs
-        (the same WCID twice is a duplicate, reported by `duplicates`)."""
-        names = {}
-        for item in self.items:
-            if item.found.class_name:
-                names.setdefault(item.found.class_name, []).append(item)
-        return [(n, items) for n, items in sorted(names.items())
-                if len({i.found.wcid for i in items}) > 1]
-
-    def outside_ranges(self, name):
-        """The project's weenies lying outside all its ranges. A project with no
-        ranges has claimed nothing, so nothing of it is outside; and a stock
-        weenie replaced under its own name (`replaces_stock`) is where it has to
-        be, so it is not outside either."""
-        project = self.project(name)
-        if not project.ranges:
-            return []
-        return [i for i in self.by_project[project.name]
-                if not project.holds(i.found.wcid) and not self.replaces_stock(i)]
-
-    def replaces_stock(self, item):
-        """Whether the weenie carries a stock WCID and the stock weenie's own name:
-        a replacement made on purpose."""
-        was = self.stock.get(item.found.wcid)
-        return was is not None and (item.found.name or "").strip().lower() == was.strip().lower()
-
-    def status(self, item):
-        """The word in the table's Status column: "reference", "replaces stock" or ""."""
-        if item.reference:
-            return REFERENCE
-        return REPLACES if isinstance(item, Item) and self.replaces_stock(item) else ""
-
-    def listed(self, name):
-        """Every weenie file of the project: those that count, then its reference files."""
-        pname = self.project(name).name
-        return self.by_project[pname] + self.refs[pname]
-
-    def conflicts(self, name, first, last, own=True):
-        """[(first, last, why)] in number order: the parts of first..last that are
-        spoken for - inside a range of another project or of this one, or the WCID
-        of another project's weenie. What a new range of `name` would walk into; the
-        panel warns with these and offers to leave them out (`without`). `own` False
-        leaves out the
-        ranges of `name` itself; Add range asks that way."""
-        pname = self.project(name).name
-        out = []
-        for p in self.projects:
-            for r in p.ranges:
-                if r.first <= last and first <= r.last and (own or p.name != pname):
-                    whose = "this project's own range" if p.name == pname else f"{p.name}'s range"
-                    out.append((max(first, r.first), min(last, r.last), f"inside {whose} {r.text()}"))
-        covered = [(a, b) for a, b, _w in out]
-        for item, _own in self.intruders(name, first, last):
-            w = item.found.wcid
-            if not any(a <= w <= b for a, b in covered):
-                out.append((w, w, f"the WCID of {item.found.name or item.found.class_name}, a weenie of "
-                                  f"project {item.project} ({os.path.basename(item.found.path)})"))
-        return sorted(out)
-
-    def in_space(self, space, held=()):
-        """This survey as one number space (SPACES) sees it, for the Ranges page's
-        "Numbers:" choice: a Survey whose projects hold
-        that space's ranges and whose "weenies" are the ids of that space their
-        files take - recipe ids, wielded treasure types (reference files aside), or
-        for ClothingBase ids `held`, [(id, path, project, folder)] the caller read -
-        and whose stock is base ACE's ids of that kind. Every range question asked
-        of it (conflicts, next free, the map, a dragged end) is then answered as for
-        WCIDs, and one space's ranges never meet another's. WCIDS: this survey."""
-        if space == WCIDS:
-            return self
-        cache = self.__dict__.setdefault("_spaces", {})
-        key = (space, tuple(held))
-        if key in cache:
-            return cache[key]
-        out = Survey([], {})
-        out.space = space
-        out.projects = [Project(p.name, list(p.folders), [r.copy() for r in p.ranges_of(space)],
-                                list(p.references)) for p in self.projects]
-        out.by_project = {p.name: [] for p in out.projects}
-        out.refs = {p.name: [] for p in out.projects}
-        if space == RECIPE_IDS:
-            ids = [(r[0], o.other.path, o.project, o.folder) for r, o in self.rows(psql.RECIPE)
-                   if not o.reference and r[0] is not None]
-            out.stock = {i: f"recipe {i}" for i in self.stock_recipes}
-            word = "recipe"
-        elif space == TREASURE_TYPES:
-            ids = [(r[1], o.other.path, o.project, o.folder) for r, o in self.rows(psql.TREASURE)
-                   if not o.reference and r[0] == "wielded"]
-            out.stock = {t: f"wielded table {t}" for t in self.stock_treasure.get("wielded", ())}
-            word = "wielded table"
-        else:
-            ids, word = list(held), "ClothingBase"
-        for n, path, pname, folder in ids:
-            if pname not in out.by_project:
-                continue
-            label = f"0x{n:08X}" if space == CLOTHING_IDS else f"{n}"
-            item = Item(Found(n, f"{word} {label}", "", 0, path), pname, folder)
-            out.items.append(item)
-            out.by_wcid.setdefault(n, []).append(item)
-            out.by_project[pname].append(item)
-        out.taken = sorted(out.by_wcid)
-        out._of_project = {name: {i.found.wcid for i in items} for name, items in out.by_project.items()}
-        cache[key] = out
-        return out
-
-    def edge_room(self, name, index, end, want):
-        """(the number one end of a range may be dragged to, why it stops there or
-        ""): `end` is "first" or "last", `want` the number the pointer is at. Growing,
-        it stops before anything taken - a range of another project or one of its
-        own (one it touches is joined after, `join_ranges`), another project's
-        weenie, ACE-World's own WCIDs; shrinking, it stops at the last of the
-        project's weenies or bands the range would leave outside."""
-        project = self.project(name)
-        r = project.ranges[index]
-        pname, up = project.name, end == "last"
-        edge = r.last if up else r.first
-        least, most = space_bounds(getattr(self, "space", WCIDS))
-        want, said = int(want), ""
-        if not least <= want <= most:          # ClothingBase ids: only what the mod adds
-            want = max(least, min(most, want))
-            said = (f"the numbers end at {want:,}" if getattr(self, "space", WCIDS) != CLOTHING_IDS
-                    else f"the mod adds ClothingBase ids from 0x{least:08X} to 0x{most:08X} only")
-        if up and want < r.first or not up and want > r.last:
-            want = r.first if up else r.last              # never past the other end
-        grows = want > edge if up else want < edge
-        if grows:
-            near, why = want, said
-            for p in self.projects:
-                for i, q in enumerate(p.ranges):
-                    if p is project and i == index:
-                        continue
-                    if up and q.last > r.last and q.first <= near:
-                        at = max(q.first, r.last + 1)
-                        if at <= near:
-                            near, why = at - 1, f"{p.name}'s range {q.text()} " + (
-                                "begins" if at == q.first else "holds") + f" {at:,}"
-                    elif not up and q.first < r.first and q.last >= near:
-                        at = min(q.last, r.first - 1)
-                        if at >= near:
-                            near, why = at + 1, f"{p.name}'s range {q.text()} " + (
-                                "ends" if at == q.last else "holds") + f" {at:,}"
-            if up:
-                walk = self.taken[bisect.bisect_right(self.taken, r.last):bisect.bisect_right(self.taken, near)]
-            else:
-                walk = reversed(self.taken[bisect.bisect_left(self.taken, near):bisect.bisect_left(self.taken, r.first)])
-            for w in walk:
-                other = next((i for i in self.by_wcid[w] if i.project != pname), None)
-                if other is not None:
-                    near, why = (w - 1 if up else w + 1), (f"{w:,} {other.found.name or other.found.class_name}, "
-                                                            f"a weenie of {other.project}")
-                    break
-            stock = self._stock_sorted()
-            at = (bisect.bisect_right(stock, r.last) if up else bisect.bisect_left(stock, r.first) - 1)
-            if 0 <= at < len(stock) and (stock[at] <= near if up else stock[at] >= near):
-                w = stock[at]
-                near, why = (w - 1 if up else w + 1), f"{w:,} is ACE's own WCID ({self.stock[w]})"
-            return near, why
-        # shrinking: never past the last weenie or band the range would leave outside
-        rest = [q for i, q in enumerate(project.ranges) if i != index]
-        near, why = want, ""
-        lo, hi = (want + 1, r.last) if up else (r.first, want - 1)
-        mine = [i.found.wcid for i in self.by_project.get(pname, ())
-                if lo <= i.found.wcid <= hi and not any(i.found.wcid in q for q in rest)]
-        if mine:
-            w = max(mine) if up else min(mine)
-            item = next(i for i in self.by_project[pname] if i.found.wcid == w)
-            near, why = w, f"{w:,} {item.found.name or item.found.class_name} would be left outside {pname}'s ranges"
-        for b in r.bands:
-            if up and b.last > near:
-                near, why = b.last, f"its band {b.text()} ends at {b.last:,}"
-            elif not up and b.first < near:
-                near, why = b.first, f"its band {b.text()} begins at {b.first:,}"
-        return near, why
-
-    def _stock_sorted(self):
-        if getattr(self, "_stock_list", None) is None:
-            self._stock_list = sorted(self.stock)
-        return self._stock_list
-
-    def intruders(self, name, first, last):
-        """[(Item, Range or None)]: the weenies of *other* projects whose WCID lies
-        in first..last, each with the range of its own project it falls in (None:
-        outside its own project's ranges). What a range given to `name` walks into."""
-        pname = self.project(name).name
-        own = {p.name: p for p in self.projects}
-        out = []
-        for w in self.taken[bisect.bisect_left(self.taken, first):bisect.bisect_right(self.taken, last)]:
-            for i in self.by_wcid[w]:
-                if i.project != pname:
-                    out.append((i, own[i.project].range_of(w)))
-        return out
-
-    def all_ranges(self):
-        """Every range of every project in number order, with the gaps between
-        them: [("range", project, Range, taken)] and [("free", first, last)].
-        `taken` counts the numbers in the range some file has, in any project."""
-        every = sorted(((r.first, r.last, p.name, r) for p in self.projects for r in p.ranges),
-                       key=lambda t: t[:3])
-        out, top = [], None
-        for first, last, pname, r in every:
-            if top is not None and first > top + 1:
-                out.append(("free", top + 1, first - 1))
-            used = bisect.bisect_right(self.taken, last) - bisect.bisect_left(self.taken, first)
-            out.append(("range", pname, r, used))
-            top = last if top is None else max(top, last)
-        return out
-
-    def tree(self, name):
-        """The project's folders as a tree, from the scans in hand (no disk):
-        [(assigned folder, files in and below it, [(subfolder, files in and below
-        it)])], a subfolder being relative with "/" between its parts. A file is any
-        `.sql` the scan read - a weenie, or a quest, event, landblock, recipe or
-        treasure file. Every subfolder the scan saw is there,
-        empty or not, but for those of an assigned folder nested inside (they are
-        that folder's)."""
-        project = self.project(name)
-        counts = {}
-        files = [(i.folder, i.found.path) for i in self.listed(project.name)]
-        files += [(o.folder, o.other.path) for o in self.others if o.project == project.name]
-        for folder, path in files:
-            root = folder.rstrip("/" + os.sep)
-            rel = os.path.dirname(path)[len(root) + 1:].replace(os.sep, "/")
-            counts[(folder, rel)] = counts.get((folder, rel), 0) + 1
-        out = []
-        for folder in project.folders:
-            scan = self.scans.get(norm(folder))
-            if scan is None or not scan.exists:
-                out.append((folder, 0, []))
-                continue
-            inner = [d[len(norm(folder).rstrip(os.sep)) + 1:].replace(os.sep, "/")
-                     for d in self._deeper.get(norm(folder), ())]
-            below, total = {d: 0 for d in scan.dirs}, 0
-            for (f, rel), n in counts.items():
-                if f != folder:
-                    continue
-                total += n
-                while rel:
-                    below[rel] = below.get(rel, 0) + n
-                    rel = rel.rpartition("/")[0]
-            subs = [(d, n) for d, n in sorted(below.items())
-                    if not any(_ref_match(d) == x or _ref_match(d).startswith(x + "/") for x in inner)]
-            out.append((folder, total, subs))
-        return out
-
-    def overlapping_ranges(self):
-        """[(project, Range, project, Range)] for each pair of ranges that share a
-        number - within one project or between two."""
-        every = [(p.name, r) for p in self.projects for r in p.ranges]
-        return [(a[0], a[1], b[0], b[1])
-                for i, a in enumerate(every) for b in every[i + 1:] if a[1].overlaps(b[1])]
-
-    def stock_name(self, wcid):
-        """The name of the stock weenie with this WCID, or None: ACE-World's own
-        numbers, shipped with the toolkit, are taken whatever folders are assigned."""
-        return self.stock.get(wcid)
-
-    def _first_free(self, project, r, taken=(), skip=()):
-        """The lowest WCID in `r` (a range of `project`, or a band of one) that is
-        free to use: no file in any assigned folder has it, no stock weenie has
-        it, no number in `taken` (what the caller has in hand that no scan has
-        read), and it is not inside a range of another project (reserved, used
-        yet or not) nor inside one of the bands in `skip`."""
-        others = [o for p in self.projects if p.name != project.name for o in p.ranges]
-        others += list(skip)
-        c = r.first
-        while c <= r.last:
-            held = next((o for o in others if c in o), None)
-            if held is not None:
-                c = held.last + 1          # past the whole of the other project's range
-            elif c in self.by_wcid or c in self.stock or c in taken or c in self.ref_wcids():
-                c += 1
-            else:
-                return c
-        return None
-
-    def ref_wcids(self):
-        """The WCIDs of the reference weenies of every project: they raise no problem and
-        count nowhere, but "next free" passes them by. """
-        if self._ref_wcids is None:
-            self._ref_wcids = frozenset(i.found.wcid for v in self.refs.values() for i in v)
-        return self._ref_wcids
-
-    def next_free(self, name, taken=(), kind=None):
-        """The lowest WCID inside the project's ranges that is free to use (see
-        `_first_free`): a gap left by a deleted weenie is found before the end
-        is. None if full. `taken` is a set of numbers the caller knows are used
-        that no scan has read (a panel's open list).
-
-        With a `kind` (one of KINDS, or a band's own name) and a band of that
-        kind in the project: the lowest free number of those bands, then of the
-        ranges' unassigned numbers, never another kind's band. A project with no
-        band of the kind answers as if none were named, but a lever with no
-        Levers band takes a Controllers band's number (module docstring).
-
-        `kind` may also be a list of kinds, the first that has a band winning:
-        a new placeholder asks for (Placeholders, Creatures) - the Placeholders
-        band where the project has one, else the band of what it stands in for."""
-        project = self.project(name)
-        ranges = sorted(project.ranges, key=lambda r: (r.first, r.last))
-        if kind:
-            have = {b.kind.casefold() for r in ranges for b in r.bands}
-            want = None
-            for k in ((kind,) if isinstance(kind, str) else tuple(kind)):
-                k = kind_name(k).casefold()
-                if k == LEVERS.casefold() and k not in have:
-                    k = CONTROLS.casefold()
-                if k in have:
-                    want = k
-                    break
-            if want is not None:
-                for r in ranges:
-                    for b in r.bands:
-                        if b.kind.casefold() == want:
-                            c = self._first_free(project, b, taken)
-                            if c is not None:
-                                return c
-                for r in ranges:
-                    c = self._first_free(project, r, taken, skip=r.bands)
-                    if c is not None:
-                        return c
-                return None
-        for r in ranges:
-            c = self._first_free(project, r, taken)
-            if c is not None:
-                return c
-        return None
-
-    # ---- bands ------------------------------------------------------------------
-    def place(self, name, wcid):
-        """(index of the project's range holding the WCID, the Range, its Band or
-        None), or None when the WCID is outside every range of the project."""
-        for i, r in enumerate(self.project(name).ranges):
-            if wcid in r:
-                return i, r, r.band_of(wcid)
-        return None
-
-    def band_word(self, item):
-        """The Weenies table's Band column for one weenie: the band's kind, with
-        "(it is a Creature)" when the weenie is of another kind; "unassigned" in
-        a range that has bands but in none of them; "outside ranges"; nothing in
-        a range with no bands, for a reference file, for a project without
-        ranges, or for a stock weenie replaced on purpose."""
-        if item.reference:
-            return ""
-        project = self.project(item.project)
-        if not project.ranges:
-            return ""
-        at = self.place(project.name, item.found.wcid)
-        if at is None:
-            return "" if self.replaces_stock(item) else OUTSIDE_RANGES
-        band = at[2]
-        if band is None:
-            return UNASSIGNED if at[1].bands else ""
-        f = item.found
-        if other_kind(band.kind, f.fits, has_levers_band(project)):
-            return f"{shown(band.kind)} (it is {f.one})"
-        if band.kind == PLACEHOLDERS and self.filled(item):
-            return f"{shown(band.kind)} ({FILLED_WORD})"
-        if band.kind == PLACEHOLDERS and f.finer == "placeholder":
-            return shown(band.kind)
-        return f"{shown(band.kind)} ({f.finer})" if f.finer else shown(band.kind)
-
-    def band_fill(self, name):
-        """[(Fill, [BandFill])] for each of the project's ranges, in the order
-        they were given: the range, then its bands in number order and, when
-        the bands leave some of it over, its unassigned numbers last. A range
-        with no bands has an empty list."""
-        project = self.project(name)
-        mine = self.by_project[project.name]
-        levers = has_levers_band(project)
-        out = []
-        for fill in self.fill(project.name):
-            r, rows, in_bands, size_bands = fill.range, [], 0, 0
-            for b in r.bands:
-                used = bisect.bisect_right(self.taken, b.last) - bisect.bisect_left(self.taken, b.first)
-                odd = sum(1 for i in mine if i.found.wcid in b and other_kind(b.kind, i.found.fits, levers))
-                rows.append(BandFill(r, b, b.size, used, odd, self._first_free(project, b)))
-                in_bands += used
-                size_bands += b.size
-            if r.bands and size_bands < r.size:
-                rows.append(BandFill(r, None, r.size - size_bands, fill.used - in_bands, 0,
-                                     self._first_free(project, r, skip=r.bands)))
-            out.append((fill, rows))
-        return out
-
-    def holding(self, name, first, last, kind):
-        """(the project's own weenies with a WCID in first..last, how many of them
-        are of another kind than `kind`): what a band drawn there would hold."""
-        project = self.project(name)
-        mine = [i for i in self.by_project[project.name] if first <= i.found.wcid <= last]
-        levers = has_levers_band(project)
-        return len(mine), sum(1 for i in mine if other_kind(kind_name(kind), i.found.fits, levers))
-
-    def range_table(self):
-        """[RangeRow]: every project in the registry's order, each range (in number
-        order) followed by its bands and its unassigned numbers; then the free
-        stretches between all the ranges, in number order."""
-        out = []
-        for p in self.projects:
-            rows = sorted(enumerate(self.band_fill(p.name)), key=lambda t: (t[1][0].range.first,
-                                                                            t[1][0].range.last))
-            for index, (fill, bands) in rows:
-                r = fill.range
-                out.append(RangeRow("range", p.name, index, None, r.note, "", r.first, r.last, fill.used,
-                                    fill.size, "full" if fill.next_free is None else fill.next_free,
-                                    None, r.colour))
-                for bf in bands:
-                    b = bf.band
-                    out.append(RangeRow(
-                        "band" if b is not None else UNASSIGNED, p.name, index,
-                        r.bands.index(b) if b is not None else None, b.note if b is not None else "",
-                        bf.kind if b is not None else "", b.first if b is not None else None,
-                        b.last if b is not None else None, bf.used, bf.size,
-                        "full" if bf.next_free is None else bf.next_free,
-                        bf.other_kind if b is not None else None))
-        out += [RangeRow("free", first=row[1], last=row[2], size=row[2] - row[1] + 1)
-                for row in self.all_ranges() if row[0] == "free"]
-        return out
-
-    def ranges_line(self, name):
-        """The project's ranges in one short line, each "900000-900999 Bosses:
-        Creatures 37/200 · Items 12/300 · free 451" (taken/size a band, then the
-        numbers of the range no file takes)."""
-        project = self.project(name)
-        if not project.ranges:
-            return (f"{project.name} has no WCID ranges yet: new weenies take their numbers from a range. "
-                    "Ranges, Add… gives it one, and a project can have several.")
-        out = []
-        for fill, bands in self.band_fill(project.name):
-            r = fill.range
-            parts = ([f"{shown(bf.band.kind)} {bf.used:,}/{bf.size:,}" for bf in bands if bf.band is not None]
-                     or [f"{fill.used:,}/{fill.size:,}"])
-            out.append(f"{r.first}-{r.last}" + (f" {r.note}" if r.note else "") + ": "
-                       + " · ".join(parts + [f"free {fill.size - fill.used:,}"]))
-        return f"{project.name}: " + ";  ".join(out)
-
-    def ranges_short(self, name):
-        """The project's ranges in a line that fits: "Work · 500–509 · 5 used · 5 free"
-        ("Work · Mobs · 500–509 · …" when its one range has a name),
-        or with several "Work · 3 ranges, 500–899 · 41 used · 259 free". His:
-        the line with every band "runs off the window"; `ranges_line` is still what
-        "All ranges…" shows."""
-        project = self.project(name)
-        fills = self.fill(project.name)
-        if not fills:
-            return self.ranges_line(name)
-        lo, hi = min(f.range.first for f in fills), max(f.range.last for f in fills)
-        used, size = sum(f.used for f in fills), sum(f.size for f in fills)
-        span = f"{lo}\u2013{hi}" if len(fills) == 1 else f"{len(fills)} ranges, {lo}\u2013{hi}"
-        # one range's name is said before its numbers: "ScratchThree · Three · 31000300–31000399 · …"
-        named = f"{fills[0].range.note} \u00b7 " if len(fills) == 1 and fills[0].range.note else ""
-        return f"{project.name} \u00b7 {named}{span} \u00b7 {used:,} used \u00b7 {size - used:,} free"
-
-    def next_free_lines(self, name, taken=()):
-        """What "Next free" says for a project: its next free number, then each
-        band kind's ("Creatures: 900037")."""
-        project = self.project(name)
-        if not project.ranges:
-            return [f"{project.name} has no WCID ranges yet."]
-        def said(n):
-            return "none left" if n is None else str(n)
-        out = [f"Next free in {project.name}: {said(self.next_free(project.name, taken))}"]
-        kinds = []
-        for r in sorted(project.ranges, key=lambda r: (r.first, r.last)):
-            kinds += [b.kind for b in r.bands if b.kind not in kinds]
-        out += [f"{k}: {said(self.next_free(project.name, taken, k))}" for k in kinds]
-        return out
-
-    def kind_notes(self):
-        """Worth a word and not a fault, as [Problem]: a weenie of one kind in
-        another kind's band."""
-        out = []
-        for p in self.projects:
-            if not any(r.bands for r in p.ranges):
-                continue
-            levers = has_levers_band(p)
-            for i in sorted(self.by_project[p.name], key=lambda i: (i.found.wcid, i.found.path)):
-                at = self.place(p.name, i.found.wcid)
-                if at is not None and at[2] is not None and other_kind(at[2].kind, i.found.fits, levers):
-                    out.append(Problem(KIND_NOTE, p.name,
-                                       f"WCID {i.found.wcid} {i.found.name or i.found.class_name} is "
-                                       f"{i.found.one} in the band {at[2].text()} of \"{p.name}\".",
-                                       [i.found.path]))
-        return out
-
-    def filled(self, item):
-        """Whether a weenie labelled Placeholder is no longer the stub the
-        encounter builder wrote (`core.encounter.stubs.filled_in`, read only):
-        saved over or edited. One the record never held - labelled by hand -
-        is not filled in. The record and the files are read once a survey, and
-        only for weenies so labelled."""
-        if self._filled is None:
-            from .encounter.stubs import filled_in, recorded
-            rec = recorded()
-            self._filled = {norm(i.found.path) for i in self.items
-                            if i.found.kind == PLACEHOLDERS and filled_in(i.found.path, rec)}
-        return norm(item.found.path) in self._filled
-
-    def filled_notes(self):
-        """Worth a word and not a fault, as [Problem]: a weenie that still says
-        Template "Placeholder" though its file is no longer the stub (`filled`).
-        The label changes nothing the server does (module docstring), and the
-        row is his to change or remove: the toolkit never does."""
-        out = []
-        for p in self.projects:
-            for i in sorted(self.by_project[p.name], key=lambda i: (i.found.wcid, i.found.path)):
-                if not self.filled(i):
-                    continue
-                f = i.found
-                text = (f"{f.wcid} {f.name or f.class_name} still says Template \"Placeholder\" but has been "
-                        f"filled in: change or remove the Template row.")
-                at = self.place(p.name, f.wcid) if p.ranges else None
-                if at is not None and at[2] is not None and at[2].kind == PLACEHOLDERS:
-                    text += f" It is in the band {at[2].text()} of \"{p.name}\": {FILLED_WORD}."
-                out.append(Problem(FILLED_NOTE, p.name, text, [f.path]))
-        return out
-
-    def stock_clashes(self, name):
-        """The project's weenies that carry a stock weenie's number under
-        another name: [(Item, the stock name)]. One with the stock weenie's own
-        name is a deliberate replacement of it, and is not listed."""
-        out = []
-        for i in self.by_project[self.project(name).name]:
-            was = self.stock.get(i.found.wcid)
-            if was is not None and not self.replaces_stock(i):
-                out.append((i, was))
-        return sorted(out, key=lambda t: (t[0].found.wcid, t[0].found.path))
-
-    def fill(self, name):
-        """[Fill] for each of the project's ranges, in the order they were given."""
-        project = self.project(name)
-        mine = self._of_project[project.name]
-        out = []
-        for r in project.ranges:
-            lo = bisect.bisect_left(self.taken, r.first)
-            hi = bisect.bisect_right(self.taken, r.last)
-            inside = self.taken[lo:hi]
-            out.append(Fill(r, r.size, len(inside),
-                            sum(1 for w in inside if w not in mine), self._first_free(project, r)))
-        return out
-
-    def unread_files(self, name=None):
-        """.sql files in the project's folders (all projects when no name) with
-        nothing readable in them: empty, unreadable or too large. An event, a
-        quest or any other SQL is not one of them; nor is a reference file."""
-        want = None if name is None else self.project(name).name
-        return [o.other.path for o in self.others
-                if o.other.kind in psql.BROKEN and not o.reference
-                and (want is None or o.project == want)]
-
-    # ---- events, quests, recipes and treasure tables ---------------------------
-    def rows(self, kind):
-        """[(row, OtherItem)] of one kind (`projectsql.EVENT`, `QUEST`, `RECIPE`,
-        `TREASURE`) over every project, reference files included (their OtherItem
-        says so). The row is as `projectsql.Other` documents it."""
-        return [(r, o) for o in self.others for r in o.other.of(kind)]
-
-    @staticmethod
-    def _key(kind, row):
-        if kind in (psql.EVENT, psql.QUEST):
-            return row[0].casefold()               # see projectsql: names differing in case are one
-        if kind == psql.RECIPE:
-            return None if row[3] else row[0]      # a file that only deletes defines nothing
-        if len(row) > 3 and row[3]:
-            return None                            # a treasure file that only deletes: likewise
-        return (row[0], row[1])                    # wielded 5 and death 5 are different tables
-
-    def id_clashes(self, kind):
-        """[(what it is called, [OtherItem])] for each event name, quest name,
-        recipe id or treasure table that more than one file defines. Reference
-        files are not counted."""
-        seen = {}
-        for row, o in self.rows(kind):
-            key = self._key(kind, row)
-            if key is not None and not o.reference:
-                seen.setdefault(key, (row, []))[1].append(o)
-        said = {psql.EVENT: lambda r: f"The event {r[0]}", psql.QUEST: lambda r: f"The quest {r[0]}",
-                psql.RECIPE: lambda r: f"Recipe {r[0]}",
-                psql.TREASURE: lambda r: f"The {r[0]} treasure table {r[1]}"}[kind]
-        return [(said(row), items) for _k, (row, items) in sorted(seen.items(), key=lambda t: str(t[0]))
-                if len({norm(o.other.path) for o in items}) > 1]
-
-    def _stock_table_rows(self):
-        return [(o, row[0], row[1]) for row, o in self.rows(psql.TREASURE)
-                if not o.reference and not row[3:4] == [True]
-                and row[1] in self.stock_treasure.get(row[0], ())]
-
-    def is_meant(self, o, kind, ttype):
-        """Whether the project marked this stock treasure table in this file as
-        edited on purpose (`Registry.mark_meant`)."""
-        p = self.project(o.project)
-        if not p.meant:
-            return False
-        key = (kind, ttype, _ref_match(ref_key(o.folder, o.other.path)))
-        return any((m[0], m[1], _ref_match(m[2])) == key for m in p.meant)
-
-    def stock_tables(self):
-        """[(OtherItem, kind, treasure_Type)] for each treasure table in the
-        projects whose type is one ACE-World ships, and which its project has not
-        marked as edited on purpose (`meant_tables` has those). Only the types are
-        shipped with the toolkit (300 wielded, 275 death), so only they can be told."""
-        return [t for t in self._stock_table_rows() if not self.is_meant(*t)]
-
-    def meant_tables(self):
-        """[(OtherItem, kind, treasure_Type)]: the stock treasure tables marked as
-        edited on purpose. Not a problem; the Treasure page notes them."""
-        return [t for t in self._stock_table_rows() if self.is_meant(*t)]
-
-    # ---- recipe ids ---------------------------------------------------------
-    def recipe_ids(self):
-        """Every recipe id taken: by a project's file (reference files aside; a
-        file that only deletes a recipe takes its id too) or by base ACE."""
-        used = {r[0] for r, o in self.rows(psql.RECIPE) if not o.reference and r[0] is not None}
-        return used | self.stock_recipes
-
-    def recipe_range_of(self, rid):
-        """[(project name, Range)] for every recipe id range holding the id."""
-        return [(p.name, r) for p in self.projects for r in p.recipe_ranges if rid in r]
-
-    def recipe_intruders(self):
-        """[(recipe id, OtherItem, project name, Range)]: a project's recipe whose
-        id lies in another project's recipe id range."""
-        out = []
-        for row, o in self.rows(psql.RECIPE):
-            if o.reference or row[0] is None:
-                continue
-            for pname, r in self.recipe_range_of(row[0]):
-                if pname != o.project:
-                    out.append((row[0], o, pname, r))
-        return out
-
-    def recipe_outside(self):
-        """[(recipe id, OtherItem)]: a recipe of a project that has recipe id
-        ranges, outside all of them. A note, not a problem: the ranges are his
-        own marking-out."""
-        have = {p.name: p.recipe_ranges for p in self.projects}
-        return [(row[0], o) for row, o in self.rows(psql.RECIPE)
-                if not o.reference and row[0] is not None and not row[3] and have.get(o.project)
-                and not any(row[0] in r for r in have[o.project])]
-
-    def overlapping_recipe_ranges(self):
-        every = [(p.name, r) for p in self.projects for r in p.recipe_ranges]
-        return [(a[0], a[1], b[0], b[1])
-                for j, a in enumerate(every) for b in every[j + 1:] if a[1].overlaps(b[1])]
-
-    def next_recipe_id(self, name, taken=()):
-        """The lowest recipe id in the project's recipe id ranges that no project's
-        file and no base ACE recipe has, and that is not inside another project's
-        recipe id range. None when the project has no recipe id ranges, or they
-        are full. `taken` is ids the caller knows are used that no scan has read
-        (a panel's open folder, the stock library)."""
-        project = self.project(name)
-        used = self.recipe_ids() | set(taken)
-        others = [r for p in self.projects if p.name != project.name for r in p.recipe_ranges]
-        for r in sorted(project.recipe_ranges, key=lambda r: (r.first, r.last)):
-            c = r.first
-            while c <= r.last:
-                held = next((r2 for r2 in others if c in r2), None)
-                if held is not None:
-                    c = held.last + 1
-                elif c in used:
-                    c += 1
-                else:
-                    return c
-        return None
-
-    # ---- wielded treasure types ---------------------------------------------------
-    def treasure_ids(self):
-        """Every wielded treasure type taken: by a project's file (reference files
-        aside; a file that only deletes the table takes its type too, his) or by
-        the shipped table of ACE-World's."""
-        used = {r[1] for r, o in self.rows(psql.TREASURE) if not o.reference and r[0] == "wielded"}
-        return used | set(self.stock_treasure.get("wielded", ()))
-
-    def death_ids(self):
-        """Every death treasure type a project's file holds (reference files aside).
-        Death types have no ranges: ACE's own are the caller's to add."""
-        return {r[1] for r, o in self.rows(psql.TREASURE) if not o.reference and r[0] == "death"}
-
-    def treasure_range_of(self, ttype):
-        """[(project name, Range)] for every treasure type range holding the type."""
-        return [(p.name, r) for p in self.projects for r in p.treasure_ranges if ttype in r]
-
-    def treasure_intruders(self):
-        """[(treasure type, OtherItem, project name, Range)]: a project's wielded
-        table whose type lies in another project's treasure range."""
-        out = []
-        for row, o in self.rows(psql.TREASURE):
-            if o.reference or row[0] != "wielded" or row[3:4] == [True]:
-                continue                           # a file that only deletes defines no table
-            for pname, r in self.treasure_range_of(row[1]):
-                if pname != o.project:
-                    out.append((row[1], o, pname, r))
-        return out
-
-    def treasure_outside(self):
-        """[(treasure type, OtherItem)]: a wielded table of a project that has
-        treasure ranges, outside all of them. A note: the ranges are his own."""
-        have = {p.name: p.treasure_ranges for p in self.projects}
-        return [(row[1], o) for row, o in self.rows(psql.TREASURE)
-                if not o.reference and row[0] == "wielded" and row[3:4] != [True]
-                and have.get(o.project) and not any(row[1] in r for r in have[o.project])]
-
-    def overlapping_treasure_ranges(self):
-        every = [(p.name, r) for p in self.projects for r in p.treasure_ranges]
-        return [(a[0], a[1], b[0], b[1])
-                for j, a in enumerate(every) for b in every[j + 1:] if a[1].overlaps(b[1])]
-
-    def _first_treasure(self, span, used, others):
-        c = span.first
-        while c <= span.last:
-            held = next((r for r in others if c in r), None)
-            if held is not None:
-                c = held.last + 1
-            elif c in used:
-                c += 1
-            else:
-                return c
-        return None
-
-    def next_treasure_id(self, name, taken=(), band=None):
-        """The lowest wielded treasure type in the project's treasure ranges that
-        no project's file and no shipped table has, and that is not inside another
-        project's treasure range; with `band` (a band's name, case ignored), the
-        lowest in the bands of that name alone. None when there is no such range
-        or band, or it is full. `taken` is types the caller has in hand that no
-        scan has read."""
-        project = self.project(name)
-        used = self.treasure_ids() | set(taken)
-        others = [r for p in self.projects if p.name != project.name for r in p.treasure_ranges]
-        spans = sorted(project.treasure_ranges, key=lambda r: (r.first, r.last))
-        if band is not None:
-            want = " ".join(str(band).split()).casefold()
-            spans = [b for r in spans for b in r.bands if b.kind.casefold() == want]
-        for span in spans:
-            c = self._first_treasure(span, used, others)
-            if c is not None:
-                return c
-        return None
-
-    def next_treasure_lines(self, name, taken=()):
-        """The Treasure page's answer, a line each: the project's next free
-        wielded treasure type, then each band's."""
-        project = self.project(name)
-
-        def said(n):
-            return "none free" if n is None else f"{n}"
-        out = [f"Next free wielded treasure type: {said(self.next_treasure_id(project.name, taken))}"]
-        names = []
-        for r in sorted(project.treasure_ranges, key=lambda r: (r.first, r.last)):
-            names += [b.kind for b in r.bands if b.kind not in names]
-        out += [f"{n}: {said(self.next_treasure_id(project.name, taken, n))}" for n in names]
-        return out
-
-    def next_id(self, what):
-        """One past the highest id in use, for `what` in "recipe", "wielded" and
-        "death": over the projects' files (reference files aside) and the stock
-        ones - the treasure types shipped, and base ACE's recipe ids once read
-        (`stock_recipes`)."""
-        if what == "recipe":
-            used = list(self.recipe_ids())
-        else:
-            used = [r[1] for r, o in self.rows(psql.TREASURE) if not o.reference and r[0] == what]
-            used += list(self.stock_treasure.get(what, ()))
-        return max(used) + 1 if used else 1
-
-    def other_counts(self):
-        """{kind: files} of the SQL that is neither a weenie nor listed on a page of
-        its own (landblock instances, spells, ...): counted, never a problem."""
-        out = {}
-        for o in self.others:
-            k = o.other.kind
-            if k not in psql.LISTED and k not in psql.BROKEN:
-                out[k] = out.get(k, 0) + 1
-        return out
-
-    def notes(self):
-        """Worth a word and not a fault, as [Problem]: an event or quest whose name
-        has a space or an underscore (CamelCase server strings are the toolkit's
-        own convention (CLAUDE.md), not a rule of ACE's) - a quest's `ACCOUNT_`
-        prefix, a server's mod's mark of an account-wide quest, is not counted,
-        and the prefix written in another case is noted (`projectsql.account_note`) -
-        then each placeholder filled in that still says so (`filled_notes`),
-        then each weenie of one kind in another kind's band (`kind_notes`)."""
-        out = []
-        for kind, word in ((psql.EVENT, "event"), (psql.QUEST, "quest")):
-            for row, o in self.rows(kind):
-                if o.reference:
-                    continue
-                why = psql.camel_note(row[0], kind == psql.QUEST)
-                if why:
-                    out.append(Problem(NAME_NOTE, o.project, f"The {word} name \"{row[0]}\" has {why}.",
-                                       [o.other.path]))
-                case = psql.account_note(row[0]) if kind == psql.QUEST else ""
-                if case:
-                    out.append(Problem(ACCOUNT_NOTE, o.project, f"The quest name \"{row[0]}\" {case}.",
-                                       [o.other.path]))
-        for rid, o in self.recipe_outside():
-            out.append(Problem(RECIPE_NOTE, o.project, f"Recipe {rid} in {o.other.path} is outside "
-                               f"every recipe id range of \"{o.project}\".", [o.other.path]))
-        for ttype, o in self.treasure_outside():
-            out.append(Problem(TREASURE_NOTE, o.project, f"The wielded treasure table {ttype} in "
-                               f"{o.other.path} is outside every treasure range of \"{o.project}\".",
-                               [o.other.path]))
-        return out + self.filled_notes() + self.kind_notes()
-
-    def problems(self):
-        """Everything worth a look, as [Problem], in a fixed order. Nothing is fixed."""
-        out = []
-        for pname, folder in self.missing:
-            out.append(Problem(NO_FOLDER, pname, f"{folder} is assigned but is not on disk.",
-                               [folder]))
-        for w, items in self.duplicates():
-            names = "; ".join(f"{i.found.path} ({i.project})" for i in items)
-            out.append(Problem(DUPLICATE, items[0].project,
-                               f"WCID {w} is defined by {len(items)} files: {names}. "
-                               "The one the server loads last replaces the others.",
-                               [i.found.path for i in items]))
-        for n, items in self.name_clashes():
-            names = "; ".join(f"{i.found.path} (WCID {i.found.wcid})" for i in items)
-            out.append(Problem(CLASS_NAME, items[0].project,
-                               f"The class name {n} is used by files with different WCIDs: "
-                               f"{names}. ACE keeps class names unique.",
-                               [i.found.path for i in items]))
-        for p in self.projects:
-            for i in self.outside_ranges(p.name):
-                held = [f"{r.text()} of \"{pn}\"" for pn, r in self.range_of(i.found.wcid)]
-                out.append(Problem(OUTSIDE, p.name,
-                                   f"WCID {i.found.wcid} {i.found.name or i.found.class_name} "
-                                   f"is in {i.found.path}, outside every range of \"{p.name}\""
-                                   + (f" and inside {'; '.join(held)}." if held else "."),
-                                   [i.found.path]))
-        for p in self.projects:
-            for i, was in self.stock_clashes(p.name):
-                out.append(Problem(STOCK, p.name,
-                                   f"WCID {i.found.wcid} {i.found.name or i.found.class_name} in "
-                                   f"{i.found.path} has the number of the stock weenie \"{was}\": "
-                                   "on the server it replaces that weenie.", [i.found.path]))
-        for pa, ra, pb, rb in self.overlapping_ranges():
-            out.append(Problem(OVERLAP, pa, f"{ra.text()} of \"{pa}\" overlaps {rb.text()} "
-                               f"of \"{pb}\".", []))
-        for kind, label, why in (
-                (psql.EVENT, EVENT_DUP, "ACE keeps one event a name, whatever its case"),
-                (psql.QUEST, QUEST_DUP, "ACE's quest table keeps one row a name"),
-                (psql.RECIPE, RECIPE_DUP, "each file begins by deleting that recipe"),
-                (psql.TREASURE, TREASURE_DUP, "each file begins by deleting that table")):
-            for what, items in self.id_clashes(kind):
-                names = "; ".join(f"{o.other.path} ({o.project})" for o in items)
-                out.append(Problem(label, items[0].project,
-                                   f"{what} is defined by {len(items)} files: {names}. {why[0].upper()}"
-                                   f"{why[1:]}: the one the server loads last replaces the others.",
-                                   [o.other.path for o in items]))
-        for rid, o, pname, r in self.recipe_intruders():
-            out.append(Problem(RECIPE_OTHER, o.project,
-                               f"Recipe {rid} in {o.other.path} lies in the recipe id range "
-                               f"{r.first:,} to {r.last:,} of \"{pname}\".", [o.other.path]))
-        for pa, ra, pb, rb in self.overlapping_recipe_ranges():
-            out.append(Problem(RECIPE_OVERLAP, pa, f"Recipe ids {ra.first:,} to {ra.last:,} of \"{pa}\" "
-                               f"overlap {rb.first:,} to {rb.last:,} of \"{pb}\".", []))
-        for ttype, o, pname, r in self.treasure_intruders():
-            out.append(Problem(TREASURE_OTHER, o.project,
-                               f"The wielded treasure table {ttype} in {o.other.path} lies in the "
-                               f"treasure range {r.first:,} to {r.last:,} of \"{pname}\".", [o.other.path]))
-        for pa, ra, pb, rb in self.overlapping_treasure_ranges():
-            out.append(Problem(TREASURE_OVERLAP, pa, f"Treasure types {ra.first:,} to {ra.last:,} of "
-                               f"\"{pa}\" overlap {rb.first:,} to {rb.last:,} of \"{pb}\".", []))
-        for o, kind, ttype in self.stock_tables():
-            out.append(Problem(STOCK_TABLE, o.project,
-                               f"The {kind} treasure table {ttype} in {o.other.path} has the id of "
-                               "one of ACE-World's own: on the server it replaces that table.",
-                               [o.other.path]))
-        for o in self.others:
-            if o.reference:
-                continue
-            if o.other.kind in psql.BROKEN:
-                out.append(Problem(EMPTY_FILE, o.project,
-                                   f"{o.other.path}: {o.other.why or o.other.kind}.", [o.other.path]))
-            elif o.other.why:
-                out.append(Problem(BAD_FILE, o.project,
-                                   f"{o.other.path} holds `{o.other.table}` rows and could not be "
-                                   f"read: {o.other.why}", [o.other.path]))
-        return out
 
 
 class Projects:
@@ -2840,6 +1665,7 @@ class Projects:
         self.stock = stock or {}           # WCID -> name: ACE-World's own weenies, the built-in reference
         self.stock_treasure = stock_treasure or {}   # {"wielded": types, "death": types} ACE-World ships
         self.stock_recipes = frozenset()   # base ACE's recipe ids, once a panel has read them
+        self.stock_clothing = frozenset()  # the portal dat's ClothingBase ids, read with them (`core.clothingstock`)
         self.base_key, self.base_lists = None, None   # set_base
         self.registry = Registry(path)
         self.cache_root = cache_root
@@ -2848,10 +1674,12 @@ class Projects:
         self._survey = None
         self._built_at = None
         self._listeners = []               # bound methods, held weakly: told "current" or "registry"
-        self._lender = None                # the Weenie panel's list, held weakly (`lend_index`)
         self._holders = {}                 # key -> weak method giving the WCIDs an unsaved plan holds (`hold`)
         self._scan_watchers = []           # bound methods, held weakly: given each folder read (`watch_scans`)
+        self._scan_holders = []            # objects with hold() and release(), held weakly (`hold_during_scans`)
         self._told = {}                    # norm(folder) -> times `wrote` or `reread` changed its scan
+        self._reads = {}                   # norm(folder) -> _Read: a `read_folder` under way, on some thread
+        self._reads_lock = threading.Lock()
         self.registry.on_change = self._registry_changed
         self._current = self._first_current()
         from core import decallink
@@ -2902,11 +1730,6 @@ class Projects:
         templates are no project of his: they are a folder in his documents."""
         from core import templateproject
         return templateproject.LIBRARY_NAME
-
-    def template_project(self):
-        """The library as a `Project` (never in the registry, no ranges)."""
-        from core import templateproject
-        return templateproject.library()
 
     def is_template_file(self, path):
         """Whether `path` is one of the templates: inside the library's folder. Then a
@@ -2960,14 +1783,25 @@ class Projects:
         reader on a thread reads the folder again rather than undo the save."""
         if since is not None and self.told(scan.folder) != since:
             return False
+        with self._reads_lock:             # a finished read is joined no more once a scan is kept
+            under = self._reads.get(norm(scan.folder))
+            if under is not None and under.done.is_set():
+                del self._reads[norm(scan.folder)]
         self.scans[norm(scan.folder)] = scan
         self._scan_revision += 1
-        for ref in list(self._scan_watchers):
-            method = ref()
-            if method is None:
-                self._scan_watchers.remove(ref)
-            else:
-                method(scan)
+        holders = [h for h in (ref() for ref in self._scan_holders) if h is not None]
+        for h in holders:
+            h.hold()
+        try:
+            for ref in list(self._scan_watchers):
+                method = ref()
+                if method is None:
+                    self._scan_watchers.remove(ref)
+                else:
+                    method(scan)
+        finally:
+            for h in reversed(holders):
+                h.release()
         return True
 
     # ---- the one door every save goes through -------------------------------------
@@ -3035,12 +1869,28 @@ class Projects:
         deleted there is not still listed here."""
         self._scan_watchers.append(weakref.WeakMethod(method))
 
+    def hold_during_scans(self, holder):
+        """`holder.hold()` before a kept scan's watchers are told and `holder.release()` after, so
+        what several of them change is made once (the Explorer: `core.explorer.Explorer.hold`).
+        Held weakly."""
+        self._scan_holders = [r for r in self._scan_holders if r() is not None]
+        self._scan_holders.append(weakref.ref(holder))
+
     def set_base(self, key, lists):
         """Base ACE's lists (`core.projectbase.BaseLists`) read for `key`, what
         base ACE was set to: kept here, so a panel opened again reads nothing, and
         its recipe ids taken from then on."""
         self.base_key, self.base_lists = key, lists
         self.set_stock_recipes(lists.recipe_ids)
+        self.set_stock_clothing(getattr(lists, "clothing_ids", ()))
+
+    def set_stock_clothing(self, ids):
+        """The portal dat's ClothingBase ids (`core.clothingstock`), read on a panel's worker: from then on
+        they are taken in the ClothingBase number space."""
+        ids = frozenset(ids)
+        if ids != self.stock_clothing:
+            self.stock_clothing = ids
+            self._scan_revision += 1
 
     def set_stock_recipes(self, ids):
         """Base ACE's recipe ids (`core.projectbase`), read on a panel's worker:
@@ -3053,6 +1903,48 @@ class Projects:
     def drop_scan(self, folder):
         if self.scans.pop(norm(folder), None) is not None:
             self._scan_revision += 1
+
+    def read_folder(self, folder, on_progress=None, should_stop=None, join=False):
+        """`scan_folder` for a reader on a thread of its own (the Project panel's worker, the
+        Explorer's): read the folder on the calling thread and return its FolderScan. Thread-safe;
+        keeps nothing (the caller hands the scan to `set_scan` on the window's thread).
+
+        `join`: a read of the same folder already under way on another thread, begun since the
+        folder was last told (`told`: no save since it began), is waited for and its scan returned,
+        not read a second time. The window's start asks for every folder with no scan yet twice -
+        the Explorer's Weenies for the current project's, the Project panel for all of them - and
+        the current project's folder was read by both. Only a read "for a folder not read yet" joins:
+        Rescan, Reload from disk and the read after a change ask for a read of their own. A read
+        finished whole stays to be joined until a scan of the folder is kept (`set_scan`), for at
+        most `JOIN_FOR` seconds: the other reader may ask only once the first has its answer and
+        before the window's thread has kept it. A joined read that comes back stopped part-way is
+        read here after all; a reader that stops while waiting gets an incomplete scan, as a read
+        stopped part-way would give."""
+        key = norm(folder)
+        while True:
+            with self._reads_lock:
+                under = self._reads.get(key)
+                if under is not None and under.done.is_set() and time.monotonic() - under.ended > JOIN_FOR:
+                    under = None
+                if not (join and under is not None and under.told == self.told(folder)):
+                    mine = _Read(self.told(folder))
+                    self._reads[key] = mine
+                    break
+            while not under.done.wait(0.02):
+                if should_stop is not None and should_stop():
+                    return FolderScan(folder, complete=False)
+            if under.scan is not None and under.scan.complete:
+                return under.scan
+            join = False                   # it stopped or failed: read it here
+        try:
+            mine.scan = scan_folder(folder, self.cache_root, on_progress, should_stop)
+            return mine.scan
+        finally:
+            mine.ended = time.monotonic()
+            with self._reads_lock:
+                if self._reads.get(key) is mine and not (mine.scan is not None and mine.scan.complete):
+                    del self._reads[key]           # kept whole: joinable until a scan is kept
+            mine.done.set()
 
     def scan(self, folder, on_progress=None, should_stop=None):
         """Read one folder now, on the calling thread, and keep the result."""
@@ -3098,44 +1990,13 @@ class Projects:
                 return key
         return None
 
-    # ---- what the Weenie panel has read ----------------------------------------
-    def lend_index(self, method):
-        """The Weenie panel lends its file list: `method()` returns (folders, rows) -
-        the folders the list holds whole and its rows, (path, WCID, name) - or
-        ((), ()) while it is still reading. A bound method, held weakly; asked
-        each time an answer needs it, so it is never older than the list."""
-        self._lender = weakref.WeakMethod(method) if method is not None else None
-
-    def lent(self):
-        """(folders, rows) the Weenie panel's list holds now; ((), ()) with none."""
-        method = self._lender() if self._lender is not None else None
-        if method is None:
-            return (), ()
-        folders, rows = method()
-        return tuple(folders or ()), rows or ()
-
-    def lent_taken(self):
-        """The WCIDs of the Weenie panel's rows that lie in a folder assigned to a
-        project: taken, as a scan of that folder would say. Worked out each time
-        (the list changes in place as he edits): every row's WCID when each folder
-        the list holds lies in an assigned one, the usual case and one pass over
-        the rows; else row by row by path."""
-        folders, rows = self.lent()
-        assigned = [f for _p, f in self.registry.all_folders()]
-        if not rows or not assigned:
-            return frozenset()
-        if folders and all(any(_inside(f, a) for a in assigned) for f in folders):
-            return frozenset(r[1] for r in rows)
-        heads = tuple(norm(a).rstrip(os.sep) + os.sep for a in assigned)
-        return frozenset(w for path, w, _n in rows if norm(path).startswith(heads))
-
     # ---- the answers ---------------------------------------------------------
     @property
     def survey(self):
         at = (self.registry.revision, self._scan_revision)
         if self._survey is None or self._built_at != at:
             self._survey = Survey(self.registry.projects, dict(self.scans), self.stock,
-                                  self.stock_treasure, self.stock_recipes)
+                                  self.stock_treasure, self.stock_recipes, self.stock_clothing)
             self._built_at = at
         return self._survey
 
@@ -3157,17 +2018,61 @@ class Projects:
     def overlapping_ranges(self):
         return self.survey.overlapping_ranges()
 
+    def _skipping(self, taken, by):
+        """`taken`, and the numbers other panels' unsaved plans hold (`hold`); `by`
+        is the asking panel's own key, whose own are not skipped."""
+        held = self.held_taken(by)
+        return (set(taken) | held) if held else taken
+
+    def next_free_said(self, name, taken=(), kind=None, by=None):
+        """`Survey.next_free_said`, skipping what `next_free` skips."""
+        return self.survey.next_free_said(name, self._skipping(taken, by), kind)
+
     def next_free(self, name, taken=(), kind=None, by=None):
-        """`Survey.next_free`, also skipping what the Weenie panel's list holds in
-        an assigned folder (`lent_taken`) and the numbers other panels' unsaved plans
-        hold (`hold`); `by` is the asking panel's own key, whose own are not skipped."""
-        lent = self.lent_taken() | self.held_taken(by)
-        return self.survey.next_free(name, (set(taken) | lent) if lent else taken, kind)
+        """`Survey.next_free`, skipping what `_skipping` names."""
+        return self.survey.next_free(name, self._skipping(taken, by), kind)
 
     def project_of(self, path):
         """(project, folder) of the deepest assigned folder holding this file or
         folder, or (None, None). Uses names only: nothing is read from disk."""
         return self.registry.project_of(path)
+
+    def reference_of(self, path):
+        """`Survey.reference_of`: (project, is reference) or None."""
+        return self.survey.reference_of(path)
+
+    def mark_reference_files(self, paths, on):
+        """Mark the files as reference in the project each belongs to, or unmark them
+        (`on` False); how many marks changed. The Explorer's right click on a file, and the
+        Treasure table tab's, do it through here."""
+        keys = {}
+        for p in paths:
+            project, folder = self.project_of(p)
+            if project is not None:
+                keys.setdefault(project.name, []).append(ref_key(folder, p))
+        return sum(self.registry.mark_reference(name, ks, on) for name, ks in keys.items())
+
+    def table_meant(self, path):
+        """For a treasure table file with a stock table in it: False while its project lists
+        it as a problem, True once marked as edited on purpose; None for any other file."""
+        want = norm(path)
+        survey = self.survey
+        if any(norm(o.other.path) == want for o, _k, _t in survey.stock_tables()):
+            return False
+        if any(norm(o.other.path) == want for o, _k, _t in survey.meant_tables()):
+            return True
+        return None
+
+    def mark_tables_meant(self, paths, on):
+        """Mark the stock treasure tables in these files as edited on purpose (or not), each
+        under the project whose folder holds it. How many marks changed."""
+        survey = self.survey
+        want = {norm(p) for p in paths}
+        by_project = {}
+        for o, kind, ttype in (survey.stock_tables() if on else survey.meant_tables()):
+            if norm(o.other.path) in want:
+                by_project.setdefault(o.project, []).append((kind, ttype, ref_key(o.folder, o.other.path)))
+        return sum(self.registry.mark_meant(name, marks, on) for name, marks in by_project.items())
 
     def next_recipe_id(self, name, taken=()):
         return self.survey.next_recipe_id(name, taken)
@@ -3209,10 +2114,11 @@ class Projects:
     def next_clothing_id(self, name, used=()):
         """(the lowest ClothingBase id in the project's ClothingBase ranges that no
         id in `used` has and no other project's range holds, the Range it is in), or
-        (None, None) when the project has no such range or every one is full."""
+        (None, None) when the project has no such range or every one is full. The client dat's own
+        ClothingBase ids (`stock_clothing`, when a dat is set) are taken as well."""
         project = self.registry.get(name)
         others = [r for p in self.registry.projects if p is not project for r in p.clothing_ranges]
-        used = set(used)
+        used = set(used) | self.stock_clothing
         for r in sorted(project.clothing_ranges, key=lambda r: (r.first, r.last)):
             c = r.first
             while c <= r.last:
@@ -3255,7 +2161,7 @@ def _inside(path, folder):
     return a == b or a.startswith(b + os.sep)
 
 
-def check_wcid(projects, wcid, name, target, listed=(), open_folders=(), base=False, class_name=""):
+def check_wcid(projects, wcid, name, target, listed=(), open_folders=(), base=False, class_name="", leaving=""):
     """What is wrong with writing weenie `wcid`, called `name`, to the file `target`.
 
     `base=True` is one of Base ACE's own weenies edited and saved into a project under
@@ -3266,8 +2172,7 @@ def check_wcid(projects, wcid, name, target, listed=(), open_folders=(), base=Fa
 
     Answers from what is in hand and reads nothing: `listed` is the caller's open
     list, (path, wcid, name) rows, `open_folders` the folders it was read from, and
-    `projects` the registry with whatever scans it holds and the Weenie panel's
-    list it was lent (`Projects.lend_index`), whichever panel asks. It never
+    `projects` the registry with whatever scans it holds, whichever panel asks. It never
     refuses; it returns sentences for the user to answer.
 
     * another file already defines it (ACE's `weenie` table has one row a WCID, and
@@ -3275,8 +2180,8 @@ def check_wcid(projects, wcid, name, target, listed=(), open_folders=(), base=Fa
       replaces the earlier, `WeenieSQLWriter.cs:86,91`): named with its project;
     * `class_name`, when given, is one another file in the project registry
       already has (ACE's `weenie.class_Name` is `UNIQUE KEY className_UNIQUE`,
-      `Database/Base/WorldBase.sql:749`, so the second import fails): named the same
-      way. Only files the registry has read are known, not the Weenie panel's
+      `Database/Base/WorldBase.sql:749`, so the second import fails), compared
+      without regard to case as ACE's name cache does: named the same way. Only files the registry has read are known, not the Weenie panel's
       unlisted ones;
     * it is a stock ACE-World number: another name is a problem, the same name a
       deliberate replacement (a note, not a question);
@@ -3287,14 +2192,15 @@ def check_wcid(projects, wcid, name, target, listed=(), open_folders=(), base=Fa
       `target` is in a different project's folder or in a folder of none;
     * a caveat when an assigned folder was not read (not scanned this session and
       not in the open list), so a clean answer is not taken for a complete one.
+
+    `leaving` is the file the weenie is being moved out of (Save renames its file): it is
+    not another file holding the class name, since it goes to the bin.
     """
     out = WcidCheck()
     here = norm(target)
+    gone = norm(leaving) if leaving else None
     owner, _folder = projects.project_of(target)
     seen, others = set(), []
-    _lent_folders, lent_rows = projects.lent() if hasattr(projects, "lent") else ((), ())
-    if lent_rows is not listed:
-        listed = list(listed) + list(lent_rows)
     for path, w, _n in listed:
         if w == wcid and norm(path) != here and norm(path) not in seen:
             seen.add(norm(path))
@@ -3317,7 +2223,8 @@ def check_wcid(projects, wcid, name, target, listed=(), open_folders=(), base=Fa
         for item in getattr(projects, "survey", projects).items:
             f = item.found
             k = norm(f.path)
-            if f.class_name == class_name and k != here and k not in seen_c:
+            # ACE looks class names up lower-cased (WorldDatabaseWithEntityCache.cs:39, 59, 111-120)
+            if (f.class_name or "").casefold() == class_name.casefold() and k != here and k != gone and k not in seen_c:
                 seen_c.add(k)
                 same.append(f.path)
         if same:
@@ -3328,6 +2235,9 @@ def check_wcid(projects, wcid, name, target, listed=(), open_folders=(), base=Fa
                                 "second import fails.")
     stock = projects.stock_name(wcid)
     replaces = False
+    note = alias_warning(wcid)
+    if note:
+        out.notes.append(note)                # said, never asked; a warning only
     if base:
         replaces = True
     elif stock is not None:
@@ -3359,12 +2269,10 @@ def check_wcid(projects, wcid, name, target, listed=(), open_folders=(), base=Fa
 
 def unread_folders(projects, open_folders=()):
     """[(project name, folder)] assigned to a project that no scan has read this
-    session and that no folder in `open_folders` (read whole by the caller), nor
-    one the Weenie panel's list holds whole (`Projects.lend_index`), contains:
-    what an answer from the registry cannot know about."""
-    held = tuple(open_folders) + (projects.lent()[0] if hasattr(projects, "lent") else ())
+    session and that no folder in `open_folders` (read whole by the caller)
+    contains: what an answer from the registry cannot know about."""
     return [(pn, f) for pn, f in projects.survey.unscanned
-            if not any(_inside(f, o) for o in held)]
+            if not any(_inside(f, o) for o in open_folders)]
 
 
 # ---- the list as a file ----------------------------------------------------

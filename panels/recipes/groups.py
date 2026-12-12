@@ -11,7 +11,7 @@ from core.recipe import meaning
 from core.roomy import Flow
 
 from .rows import ModTable
-from .widgets import NumEdit
+from core.recipe.recipewidgets import NumEdit
 
 
 def labelled(text, widget, tip=""):

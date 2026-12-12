@@ -46,6 +46,7 @@ Nov 14 2026).
 import os
 import re
 
+from .. import readfile
 from .model import EmoteSet, Weenie
 from .schema import WEENIE_TABLES
 
@@ -139,8 +140,7 @@ def read_text(path):
                             f"is {MAX_FILE_BYTES / 1e6:g} MB", path)
     # newline="" keeps the line endings as they are on disk so they can be
     # detected; the parser is given the text with them normalised.
-    with open(path, encoding="utf-8-sig", errors="strict", newline="") as fh:
-        raw = fh.read()
+    raw = readfile.read_text(path)       # the file is shut before it is decoded or parsed (core/readfile.py)
     return raw.replace("\r\n", "\n"), detect_newline(raw)
 
 

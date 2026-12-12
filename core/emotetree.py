@@ -363,17 +363,6 @@ def open_base(lib, wcid, lk=None, names=None):
                 names=names)
 
 
-def changed_on_disk(tree):
-    """True when the file read has changed since (a project's file only)."""
-    if not tree.path:
-        return False
-    try:
-        with open(tree.path, "rb") as fh:
-            return fh.read().decode("utf-8-sig", "replace") != tree.before
-    except OSError:
-        return True
-
-
 # ---- how ACE matches sets -----------------------------------------------------------------
 
 def trigger_key(f):

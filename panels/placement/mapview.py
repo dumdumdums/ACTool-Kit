@@ -11,10 +11,14 @@ from PySide6.QtWidgets import QToolTip, QWidget
 
 from core import placealone, placeland
 
-from .common import (BUILDING_COLOUR, CAPTION_EM, CAPTION_MOST, CAPTION_PAD, em, KNOB_RADIUS, KNOB_REACH,
-                     LAND_CAPTION, LAND_TIP, LINK_COLOUR, NO_ROOM_COLOUR, PICK_PIXELS, REACH_EDGE, REACH_FILL,
+from .common import (BUILDING_COLOUR, CAPTION_EM, CLOSE_EDGE, CAPTION_MOST, CAPTION_PAD, em, KNOB_RADIUS, KNOB_REACH,
+                     FIRE_COLOUR, LAND_CAPTION, LAND_TIP, LINK_COLOUR, NO_ROOM_COLOUR, PICK_PIXELS, REACH_EDGE, REACH_FILL, HEAR_EDGE, HEAR_FILL,
+                     PAST_EDGE, PAST_FILL,
                      ROAD_COLOUR, SCATTER_FILL, SCENERY_COLOUR, snap, TITLE_EM, TITLE_GAP, TITLE_INK,
                      TITLE_PLATE, TURN_STEP, WIRE_BUDGET, WIRE_MIN_PIXELS)
+
+
+TRAP_DRAG = 8                    # pixels a press must move to turn the trap standing there
 
 
 class MapView(QWidget):
@@ -36,6 +40,9 @@ class MapView(QWidget):
     menu_at = Signal(float, float, int)   # a right click: where, and the thing there or -1
     dropped = Signal(list)                # .sql files dropped on it (when it accepts drops)
     resized = Signal()                    # its size changed (the Legend's width follows)
+    trap_stood = Signal(float, float, object)   # the Traps tab's click: where, and the heading dragged to (None: not dragged)
+    trap_picked = Signal(int)             # a trap standing on the map was clicked
+    double_picked = Signal(int)           # a thing double-clicked (a landblock tab opens a generator so)
 
     def __init__(self):
         super().__init__()
@@ -46,6 +53,8 @@ class MapView(QWidget):
         self.fitted = None                # the bounds last fitted, until the user zooms or pans
         self.floor_path = QPainterPath()
         self.dim_path = QPainterPath()
+        self.past_path = QPainterPath()   # the cells past the landblock's count, when ticked on
+        self.past_outline = []
         self.ground = []                  # [(QPolygonF, QColor)]: open land's triangles
         self.show_ground = True           # the ground, its trees and its caption are drawn (the panel sets it)
         self.roads = []                   # [(QPointF, QPointF)]
@@ -69,7 +78,16 @@ class MapView(QWidget):
         self.snap_step = 0.0
         self.ghosts = []                  # [(x, y, fx, fy)]: a template, before it is added
         self.show_links = True            # Views: draw them at all
+        self.ringed, self.ring_colour = -1, None   # a landblock tab: the generator open for editing, ringed
+        self.show_plates = True           # each pressure plate's circle: its own Legend tick
+        self.show_hearing = True          # each listener's signal-hearing circle: its own Legend tick
         self.show_reach = True            # each hot spot's circle ("reach" of an item): the Legend's tick
+        self.show_fire = True             # each trap's line of fire (the Traps tab; its own Legend tick, mine)
+        self.show_often = True            # how often each trap fires (its own Legend tick, mine)
+        self.trap_stand = False           # the Traps tab is waiting for a click that stands a trap
+        self.trap_pins = []               # what the Traps tab draws, `traps.pin_item` (a dict a trap)
+        self.trap_aim = None              # (x, y, heading) while a trap's facing is dragged
+        self._trapping = None             # (press point, x, y) of a click that stands a trap
         self.link_lines = []              # [(x1, y1, x2, y2)]: a linkable generator to what it makes
         self.squares = []                 # [(x, y, half side, label)]: where Scatter lands
         self.grid = False                 # no floor plan: a plain grid about (0, 0)
@@ -293,10 +311,13 @@ class MapView(QWidget):
         return super().event(e)
 
     # -- what is drawn --
-    def set_floors(self, shown, dimmed, outline):
-        """Floor polygons [(cell, [(x, y)])] of the level shown and of the others."""
+    def set_floors(self, shown, dimmed, outline, past=(), past_outline=()):
+        """Floor polygons [(cell, [(x, y)])] of the level shown and of the others; and,
+        drawn faded over them with a dashed outline, the cells past the landblock's count
+        when the Legend's tick shows them (`cells.Plan.past`)."""
         self.floor_path, self.dim_path = _path(shown), _path(dimmed)
         self.outline = outline
+        self.past_path, self.past_outline = _path(past), list(past_outline)
         self.update()
 
     def set_ground(self, picture, outlines=(), trees=()):
@@ -411,8 +432,6 @@ class MapView(QWidget):
         """Each hot spot's reach, under the things (the painter in the map's metres): a
         transparent red disc with a red edge round every thing shown whose item has a
         "reach" (the panel's `_reach_of`), following it as it is dragged."""
-        if not self.show_reach:
-            return
         pen = QPen(REACH_EDGE, 1.5)
         pen.setCosmetic(True)
         p.setPen(pen)
@@ -420,7 +439,8 @@ class MapView(QWidget):
         block = QRectF(0.0, 0.0, placeland.BLOCK, placeland.BLOCK)
         for it in self.items:
             r = it.get("reach")
-            if r and it["shown"]:
+            if r and it["shown"] and (self.show_plates if it.get("reach_what") == "Pressure plate"
+                                      else self.show_reach):
                 if it.get("reach_clip"):     # a hot spot touches only a player in its own landblock
                     p.save()                 # (`PhysicsObj.is_touching`): the circle stops at the edge
                     p.setClipRect(block)
@@ -428,6 +448,99 @@ class MapView(QWidget):
                     p.restore()
                 else:
                     p.drawEllipse(QPointF(it["x"], it["y"]), r, r)
+
+    def paint_hearing(self, p):
+        """Each listener's signal-hearing circle (`placeedit.hear_reach`), dashed cyan, round every
+        thing shown whose item has a "hear": a signal is heard only on its own landblock, so it
+        stops at the edge."""
+        if not self.show_hearing:
+            return
+        pen = QPen(HEAR_EDGE, 1.5, Qt.DashLine)
+        pen.setCosmetic(True)
+        p.setPen(pen)
+        p.setBrush(HEAR_FILL)
+        p.save()
+        p.setClipRect(QRectF(0.0, 0.0, placeland.BLOCK, placeland.BLOCK))
+        for it in self.items:
+            r = it.get("hear")
+            if r and it["shown"]:
+                p.drawEllipse(QPointF(it["x"], it["y"]), r, r)
+        p.restore()
+
+    def pin_at(self, pos):
+        """The trap standing within a few pixels of a point of the window, else -1."""
+        best, found = PICK_PIXELS + 4.0, -1
+        for i, pin in enumerate(self.trap_pins):
+            s = self.to_screen(pin["x"], pin["y"])
+            d = math.hypot(s.x() - pos.x(), s.y() - pos.y())
+            if d <= best:
+                best, found = d, i
+        return found
+
+    def paint_traps(self, p):
+        """The Traps tab's traps (`trap_pins`), drawn in the window's pixels over the things: each
+        one's line of fire as an arrow along its facing that ends at the first wall, how often it
+        fires beside it, each caster, and the circle where a caster hears its signal (the
+        Signal hearing tick's, dashed cyan). Nothing here is saved."""
+        p.save()
+        p.setTransform(QTransform())
+        font = p.font()
+        font.setPixelSize(11)
+        p.setFont(font)
+        block = QRectF(0.0, 0.0, placeland.BLOCK, placeland.BLOCK)
+        for pin in self.trap_pins:
+            picked = pin.get("picked")
+            if self.show_hearing:
+                p.save()
+                p.setTransform(self.transform())
+                p.setClipRect(block)
+                pen = QPen(HEAR_EDGE, 1.5, Qt.DashLine)
+                pen.setCosmetic(True)
+                p.setPen(pen)
+                p.setBrush(HEAR_FILL)
+                for x, y, r in pin.get("hear", ()):
+                    p.drawEllipse(QPointF(x, y), r, r)
+                p.restore()
+            if self.show_fire:
+                pen = QPen(FIRE_COLOUR, 2.4 if picked else 1.6)
+                p.setPen(pen)
+                for x0, y0, x1, y1, stopped, _long in pin.get("arrows", ()):
+                    a, b = self.to_screen(x0, y0), self.to_screen(x1, y1)
+                    p.drawLine(a, b)
+                    n = math.hypot(b.x() - a.x(), b.y() - a.y())
+                    if n > 1:
+                        ux, uy = (b.x() - a.x()) / n, (b.y() - a.y()) / n
+                        p.drawLine(b, QPointF(b.x() - 9 * ux + 4 * uy, b.y() - 9 * uy - 4 * ux))
+                        p.drawLine(b, QPointF(b.x() - 9 * ux - 4 * uy, b.y() - 9 * uy + 4 * ux))
+                        if stopped:           # a bar across it at the wall
+                            p.drawLine(QPointF(b.x() - 6 * uy, b.y() + 6 * ux), QPointF(b.x() + 6 * uy, b.y() - 6 * ux))
+            for cx, cy in pin.get("casters", ()):
+                s = self.to_screen(cx, cy)
+                p.setPen(QPen(FIRE_COLOUR, 1))
+                p.setBrush(QColor(255, 220, 90, 120))
+                p.drawEllipse(s, 3.5, 3.5)
+            s = self.to_screen(pin["x"], pin["y"])
+            edge = QColor(255, 255, 255) if picked else pin.get("colour", FIRE_COLOUR)
+            p.setPen(QPen(edge, 2.0 if picked else 1.4))
+            p.setBrush(pin.get("colour", FIRE_COLOUR))
+            p.drawRect(QRectF(s.x() - 5, s.y() - 5, 10, 10))
+            if pin.get("cross"):
+                p.setPen(QPen(NO_ROOM_COLOUR, 2))
+                p.drawLine(QPointF(s.x() - 7, s.y() - 7), QPointF(s.x() + 7, s.y() + 7))
+                p.drawLine(QPointF(s.x() - 7, s.y() + 7), QPointF(s.x() + 7, s.y() - 7))
+            p.setPen(QColor(236, 240, 244))
+            words = pin.get("name", "")
+            if self.show_often and pin.get("often"):
+                words = (words + "  " if words else "") + pin["often"]
+            if words:
+                p.drawText(QPointF(s.x() + 8, s.y() - 8), words)
+        if self.trap_aim is not None:
+            x, y, h = self.trap_aim
+            s = self.to_screen(x, y)
+            r = math.radians(h)
+            p.setPen(QPen(QColor(255, 255, 255), 1.5, Qt.DashLine))
+            p.drawLine(s, QPointF(s.x() + 60 * math.sin(r), s.y() - 60 * math.cos(r)))
+        p.restore()
 
     def paintEvent(self, _event):
         p = QPainter(self)
@@ -473,6 +586,15 @@ class MapView(QWidget):
         p.setPen(pen)
         for x1, y1, x2, y2 in self.outline:
             p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
+        if self.past_outline or not self.past_path.isEmpty():   # past the count: faded, dashed
+            p.setPen(Qt.NoPen)
+            p.setBrush(PAST_FILL)
+            p.drawPath(self.past_path)
+            pen = QPen(PAST_EDGE, 1, Qt.DashLine)
+            pen.setCosmetic(True)
+            p.setPen(pen)
+            for x1, y1, x2, y2 in self.past_outline:
+                p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
         if self.grid:
             pen = QPen(QColor(70, 84, 100))
             pen.setCosmetic(True)
@@ -490,6 +612,7 @@ class MapView(QWidget):
             p.setBrush(QColor(230, 200, 90, SCATTER_FILL))
             p.drawRect(QRectF(x - r, y - r, 2 * r, 2 * r))
         self.paint_reach(p)
+        self.paint_hearing(p)
         wired = self._wired()
         self.wired = wired
         view = self.transform()
@@ -534,7 +657,7 @@ class MapView(QWidget):
             tip = QPointF(c.x() + fx * reach, c.y() - fy * reach)
             p.drawLine(c, tip)
             if it["flagged"]:
-                p.setPen(QPen(QColor(255, 70, 70), 2))
+                p.setPen(QPen(CLOSE_EDGE, 2, Qt.DotLine))
                 p.drawEllipse(c, 9, 9)
             if it.get("indoors"):              # written outdoors, made in a building's room
                 p.setPen(QPen(BUILDING_COLOUR, 2))
@@ -543,6 +666,9 @@ class MapView(QWidget):
                 p.setPen(QPen(NO_ROOM_COLOUR, 3))
                 p.drawLine(QPointF(c.x() - 8, c.y() - 8), QPointF(c.x() + 8, c.y() + 8))
                 p.drawLine(QPointF(c.x() - 8, c.y() + 8), QPointF(c.x() + 8, c.y() - 8))
+            if i == self.ringed and self.ring_colour is not None:
+                p.setPen(QPen(self.ring_colour, 3))
+                p.drawEllipse(c, 17, 17)
             if i == self.selected:
                 p.setPen(QPen(QColor(255, 255, 255), 1))
                 p.drawEllipse(c, 13, 13)
@@ -573,6 +699,7 @@ class MapView(QWidget):
             p.fillRect(box, QColor(16, 20, 26, 200))
             p.setPen(QColor(_shade(self.items[i])).lighter(125))
             p.drawText(QPointF(box.left() + CAPTION_PAD, box.top() + CAPTION_PAD + fm.ascent()), text)
+        self.paint_traps(p)                    # the Traps tab's traps, over the things
         title = self.selected_title()          # the picked thing's name, over it
         if title is not None:
             box, text = title
@@ -657,11 +784,22 @@ class MapView(QWidget):
         self._aiming = (i, self.items[i]["facing"])
         self._moving = self._drag = None
 
+    def mouseDoubleClickEvent(self, event):
+        super().mouseDoubleClickEvent(event)       # a press, as before
+        if event.button() == Qt.LeftButton and not self.placing:
+            i = self.thing_at(event.position())
+            if i >= 0:
+                self.double_picked.emit(i)
+
     def mousePressEvent(self, event):
         if event.button() != Qt.LeftButton:
             return
         self._moving = self._aiming = self._refusing = None
         pos = event.position()
+        if self.trap_stand:                    # the Traps tab: a press stands a trap, a drag turns it
+            x, y = self.to_world(pos)
+            self._trapping = (pos, snap(x, self.snap_step), snap(y, self.snap_step))
+            return
         over = self.thing_at(pos) if self.placing and self.placing_spares else -1
         if self.placing and not (over >= 0 and self.items[over].get("editable")):
             x, y = self.to_world(pos)
@@ -675,6 +813,11 @@ class MapView(QWidget):
                 self._start_aim(sel)          # the handle: a drag turns it
                 return
         hit = self.thing_at(pos)
+        if hit < 0 and self.trap_pins:
+            j = self.pin_at(pos)
+            if j >= 0:
+                self.trap_picked.emit(j)
+                return
         if self.rotating and hit < 0 and sel >= 0:
             hit = sel                          # Rotate: a drag anywhere turns the one picked
         self.selected = hit
@@ -691,6 +834,11 @@ class MapView(QWidget):
         self.update()
 
     def mouseMoveEvent(self, event):
+        if self._trapping is not None and event.buttons() & Qt.LeftButton:
+            h = self._trap_heading(event.position())
+            self.trap_aim = None if h is None else (self._trapping[1], self._trapping[2], h)
+            self.update()
+            return
         if self._aiming is not None and event.buttons() & Qt.LeftButton:
             i = self._aiming[0]
             h = self.heading_to(i, event.position())
@@ -729,7 +877,23 @@ class MapView(QWidget):
             return
         self.hovered.emit(self.thing_at(event.position()))
 
+    def _trap_heading(self, pos):
+        """The bearing from where a trap is being stood to the pointer, None for a press that
+        has not moved a few pixels (a click: the facing the tab has)."""
+        start, x, y = self._trapping
+        dx, dy = pos.x() - start.x(), pos.y() - start.y()
+        if math.hypot(dx, dy) < TRAP_DRAG:
+            return None
+        return math.degrees(math.atan2(dx, -dy)) % 360.0
+
     def mouseReleaseEvent(self, event):
+        if self._trapping is not None:
+            h = self._trap_heading(event.position())
+            _start, x, y = self._trapping
+            self._trapping, self.trap_aim = None, None
+            self.update()
+            self.trap_stood.emit(x, y, None if h is None else round(h, 1))
+            return
         self._drag = self._refusing = None
         if self._aiming is not None:
             i, before = self._aiming

@@ -24,8 +24,6 @@ class Filling:
             self.face = npcanekshay.default_face(self.race, self.sex)
         else:
             self.face = npc.default_face(self.race, self.sex, self.names)
-        settings.save_value(K + "race", rid)
-        settings.save_value(K + "sex", sid)
         self.class_typed = False
         self.split, self.split_picked = {}, {}      # a new face: its bands whole
         self._plate_for_race(same)                   # a Gear Knight's sex changed keeps its head and plating

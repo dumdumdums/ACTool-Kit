@@ -7,7 +7,7 @@ There is **one library of quest templates**: the files of the templates folder's
 and the other way about; nothing here is a second kind.
 
 **Use a copy** (File ▸ "Quest from a template…", a row of File's Open section like
-"Copy what an NPC does…", greyed while an NPC is open for editing as that is): the list in
+"Copy what an NPC does…"): the list in
 a window of its own (the tab is full, and a list inside it would be a second long page),
 then the one form. The tab edits one NPC, so the NPC blank is that NPC (no question: its
 WCID on screen, as the template's `fill` needs a weenie there) and the creature blanks are
@@ -151,21 +151,15 @@ class NpcActionTemplates:
 
     def _run_blanks(self, t, fixed):
         return run_blanks(self, t, self._choose_blank, lambda name, picks: self._check_blanks(t, name, picks),
-                          None, fixed, saved_by=filemenu.hint("Save NPC"))
+                          None, fixed, saved_by=filemenu.hint("Save"))
 
     def _template_npc(self):
-        """The WCID of the NPC the tab is for: the one open for editing, else the one on screen
-        (None when it has none yet)."""
-        if self.editing is not None:
-            return int(self.editing.wcid)
+        """The WCID of the NPC the tab is for: the one on screen (None when it has none yet)."""
         return int(getattr(self, "shown_wcid", None) or 0) or None
 
     def use_quest_template(self, path=None):
         """"Quest from a template…": the tab filled from a quest template, its blanks asked in one
         form, nothing written. The quest's name, or None (said why, on the line under the rows)."""
-        if self.editing is not None:
-            self._say_open(f"Already editing what {self.editing.label} does: \"Stop editing\" first.")
-            return None
         if path is None:
             path = self.template_chooser()
         if not path:
@@ -197,7 +191,7 @@ class NpcActionTemplates:
             return None
         lost = self.set_action(g.does)
         said = [f"A new quest, {g.name}, from the template \"{t.name}\". Nothing is written until "
-                f"{filemenu.hint('Save NPC')}."]
+                f"{filemenu.hint('Save')}."]
         later = [b.label for b in t.blanks if b.key not in t.creatures and not int(picks.get(b.key) or 0)
                  and b.key != QT.NPC_KEY]
         if later:

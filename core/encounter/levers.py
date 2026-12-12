@@ -206,8 +206,9 @@ class Plan:
 def taken_reason(wcid, projects=None, encounter=None, own_project=None, taken=None):
     """Why a WCID may not be used for a new lever, or None if it is free: a file
     in an assigned folder or in the encounter's folder has it (or one written since
-    the folder was read, `taken`: {wcid: label}), a stock weenie has it, or it is
-    inside another project's range."""
+    the folder was read, `taken`: {wcid: label}), a stock weenie has it, it is
+    inside another project's range, or ACE's recipes read it as a stock dye or
+    tinkering item (`projects.recipe_alias`)."""
     if encounter is not None and wcid in encounter.parts:
         return f"{encounter.label(wcid)} in this folder"
     if taken and wcid in taken:
@@ -223,6 +224,10 @@ def taken_reason(wcid, projects=None, encounter=None, own_project=None, taken=No
                   if own_project is None or p.lower() != own_project.lower()]
         if others:
             return f"inside {others[0]}'s range"
+    low = _pj.recipe_alias(wcid)
+    if low is not None:
+        stock = (projects.stock_name(low) if projects is not None else None) or f"WCID {low}"
+        return f"ACE's recipes read it as the stock {stock} ({low})"
     return None
 
 
@@ -272,6 +277,22 @@ def every_event(enc):
     return [e.name for e in sorted(enc.events.values(), key=lambda e: e.key)]
 
 
+def fight_names(enc, wcid):
+    """([signal names], [event names]) that the spawn tree of the top generator `wcid` names, as
+    the Events and signals tab's rows show them for its weenies (a signal its weenies send or
+    hear; an event they follow, start, stop or ask about), each as first written, in key order.
+    Both empty when `wcid` is no root of the folder."""
+    tree = set()
+    for root in enc.roots:
+        if root.wcid == wcid:
+            tree |= {n.wcid for n in M.walk([root])}
+    signals = [s.name for _k, s in sorted(enc.signals.items())
+               if any(u.wcid in tree for u in s.senders + s.hearers)]
+    events = [e.name for _k, e in sorted(enc.events.items())
+              if tree.intersection(e.bound) or any(u.wcid in tree for u in e.starts + e.stops + e.asks)]
+    return signals, events
+
+
 # ---- what the folder's levers already do ---------------------------------------
 
 def is_lever(part):
@@ -291,6 +312,22 @@ def lever_parts(enc, extra=()):
 
 def _on_use(uses):
     return [u for u in uses if u.category == USE]
+
+
+def works(part):
+    """[(is_signal, name)] a lever's Use sets start or stop (events) or send (signals), in that
+    order, one each; [] for a weenie that is not a lever or works none (the weenie tree's right
+    click, and Explorer ▸ Scripted fights')."""
+    if part is None or not is_lever(part):
+        return []
+    out, seen = [], set()
+    for uses, is_signal in ((part.starts, False), (part.stops, False), (part.sends, True)):
+        for u in _on_use(uses):
+            key = (is_signal, (M.signal_key if is_signal else M.event_key)(u.name))
+            if key not in seen:
+                seen.add(key)
+                out.append((is_signal, u.name))
+    return out
 
 
 def find_stop_all(levers, prefix=PREFIX):

@@ -36,6 +36,13 @@ One spell:
     recovery amount                                  float
     display order, target type, mana mod             3 x uint32
 
+The target type is the spell's NonComponentTargetType (SpellBase.cs:112): 0 for
+a spell cast with no target, 16 for the one every targeted projectile has on
+a real dat. It is the 2nd of the last three uint32 of the fixed tail, so
+60 bytes into the 68-byte tail (`_TARGET_AT`). `Spell.target_type` keeps it for
+`core/traps.py`, which offers a hidden caster only projectiles whose target
+type is 0 (EmoteManager.cs:1889-1900 picks the target by it; SpellProperties.cs:228).
+
 The SpellType numbers are declaration order in ACE.Entity/Enum/SpellType.cs,
 which gives them no explicit values: Undef 0, Enchantment 1, ... PortalSummon
 7, ... FellowEnchantment 12.
@@ -53,6 +60,7 @@ ENCHANTMENT, PORTAL_SUMMON, FELLOW_ENCHANTMENT = 1, 7, 12
 
 _FIXED = struct.Struct("<5I2fIfIf2I")      # school .. meta spell id, 52 bytes
 _TAIL = 8 * 4 + 3 * 4 + 8 + 4 + 3 * 4      # components .. mana mod, 68 bytes
+_TARGET_AT = _TAIL - 8                       # the target type: 2nd of the last three uint32
 
 
 class SpellTableError(Exception):
@@ -61,10 +69,10 @@ class SpellTableError(Exception):
 
 class Spell:
     __slots__ = ("spell_id", "name", "description", "school", "icon",
-                 "category", "spell_type")
+                 "category", "spell_type", "target_type")
 
     def __init__(self, spell_id, name, description, school, icon, category,
-                 spell_type):
+                 spell_type, target_type=0):
         self.spell_id = spell_id
         self.name = name
         self.description = description
@@ -72,6 +80,7 @@ class Spell:
         self.icon = icon
         self.category = category
         self.spell_type = spell_type
+        self.target_type = target_type
 
 
 def _string(blob, at):
@@ -114,8 +123,9 @@ def read(blob):
             at += 8 + 4 + 4
         elif spell_type == PORTAL_SUMMON:
             at += 8
-        at += _TAIL
-        if at > len(blob):
+        if at + _TAIL > len(blob):
             raise SpellTableError(f"spell {key} runs off the end")
-        spells[key] = Spell(key, name, desc, school, icon, category, spell_type)
+        target = struct.unpack_from("<I", blob, at + _TARGET_AT)[0]
+        at += _TAIL
+        spells[key] = Spell(key, name, desc, school, icon, category, spell_type, target)
     return spells

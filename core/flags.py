@@ -5,17 +5,16 @@ A flags property is one number standing for several choices - `PhysicsState` 103
 a person needs is the list of bits, not a longer list of combinations: 25 flags make
 33 million combinations, and no dropdown is going to hold them.
 
-So this splits an enum into the single-bit members worth ticking and the composite
-members that are really shorthand for several bits at once (`RegenLocationType`
+So this takes from an enum the single-bit members worth ticking, leaving out the
+composite members that are really shorthand for several bits at once (`RegenLocationType`
 declares `SpecificTreasure = 68`, which is `Specific | Treasure`). Nothing here is
 Qt-aware; `core/flagpicker.py` is the widget built on it.
 """
+import re
+
 from .enums._generated import ENUMS
 from .enums._sqlmaps import FLAGS
 from .weenie.csfmt import coerce, enum_to_string
-
-# re-exported so the widget has one import for everything it needs
-coerce_value = coerce
 
 
 def is_flag_enum(enum_name):
@@ -45,31 +44,6 @@ def single_bits(enum_name):
         out.append((value, name))
     out.sort(key=lambda p: p[0] & 0xFFFFFFFF)
     return out
-
-
-def composites(enum_name):
-    """[(value, name)] for members that are several bits at once, smallest first."""
-    seen, out = set(), []
-    for name, value in _members(enum_name).items():
-        if not isinstance(value, int) or value == 0:
-            continue
-        v = value & 0xFFFFFFFF
-        if not (v & (v - 1)):
-            continue
-        if v in seen:
-            continue
-        seen.add(v)
-        out.append((value, name))
-    out.sort(key=lambda p: p[0] & 0xFFFFFFFF)
-    return out
-
-
-def zero_member(enum_name):
-    """(value, name) for the enum's `None`/`Undef` member, if it has one."""
-    for name, value in _members(enum_name).items():
-        if value == 0:
-            return value, name
-    return None
 
 
 def set_bits(enum_name, value):
@@ -125,6 +99,36 @@ def to_column(value, bits=32, signed=True):
     if signed and v >= (1 << (bits - 1)):
         v -= 1 << bits
     return v
+
+
+def read(enum_name, text):
+    """(value, why not) for what was typed in a flags cell.
+
+    The cell shows "2  Wield" (`describe`), and what it shows must read back; so a
+    number at the front is the value, as before, and otherwise the words are the
+    enum's own member names, any case, one or several between commas, spaces, "|"
+    or "+" ("wield", "Contain, Treasure", "ContainTreasure"). Blank is (None, ""): the
+    cell cleared on purpose. Anything else is (None, a sentence saying why), so a
+    caller keeps the value it had rather than taking None for a word it could not
+    read.
+    """
+    t = (text or "").strip()
+    if not t:
+        return None, ""
+    head = t.split()[0].rstrip(",")
+    try:
+        return (int(head, 16) if head.lower().startswith("0x") else int(head)), ""
+    except ValueError:
+        pass
+    by = {n.lower(): v for n, v in _members(enum_name).items() if isinstance(v, int)}
+    words = [w for w in re.split(r"[,|+\s]+", t) if w]
+    unknown = [w for w in words if w.lower() not in by]
+    if unknown:
+        some = ", ".join(n for _v, n in single_bits(enum_name)[:3])
+        return None, (f"\"{unknown[0]}\" is not a {enum_name} name; type a number or "
+                      f"names such as {some}" if some else
+                      f"\"{unknown[0]}\" is not a number")
+    return combine(enum_name, [by[w.lower()] for w in words]), ""
 
 
 def describe(enum_name, value):

@@ -10,6 +10,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QLabel, QLineEdit, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
 
 from core import places, rightclick, settings
+from core import gcwindow
 from core.dat import graphicsizes as GS
 from core.dat import touchshapes as TS
 from core.encounter import patterns as PT
@@ -33,6 +34,7 @@ class _TouchReader(QObject):
     def start(self, token, path, cache):
         self.finish()
         self.cancel = False
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self.thread = threading.Thread(target=self._run, args=(token, path, cache), daemon=True)
         self.thread.start()
 

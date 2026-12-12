@@ -62,7 +62,7 @@ from core import settings
 from core import weenielist as wl
 from core.encounter import links as lk
 from core.encounter import saved as sv
-from core.roomy import loose, narrow, scrolling
+from core.roomy import enable_row, loose, narrow, scrolling
 from core.windowfit import centre_on
 
 ALWAYS = "always"           # a chance of -1, as a generator row's spin box shows it
@@ -975,9 +975,7 @@ class NamesForm(QDialog):
         if self.template is not None:
             for words, rows in lk.node_groups(a.kind):
                 box.addItem(f"{words}:", None)              # a heading, as "+ Add" groups them: not chosen
-                head = box.model().item(box.count() - 1)
-                if head is not None:
-                    head.setEnabled(False)
+                enable_row(box, box.count() - 1, False)
                 for label, key in rows:
                     box.addItem(f"A template: {label}…", (self.TEMPLATE_ROW, key))
                     box.setItemData(box.count() - 1, lk.STEPS[key].title, Qt.ToolTipRole)

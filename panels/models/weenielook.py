@@ -1,19 +1,19 @@
 """The look a weenie or a file gave the Appearance editor: shown from the Weenie
 panel's "Edit appearance" (`wear_item`), File's rows, File > Reload from disk,
-the unsaved look at closing, "Apply to <weenie>", "Use this table on the
-weenie", and the server offered the weenie's own ClothingBase.
+the unsaved look at closing, "Use this table on the weenie", and what the tab's
+Save puts back on the weenie (`_plain_note`, `_own_cid`; `apptab.py`'s `save_to_weenie`).
 A mixin of `ModelsPanel` (view.py), moved from it as it was.
 """
 import os
-from core import handoff as handoff_names, pathsay
-from core.dat import tailor
+
+from core.dat import modjson, tailor
 from core.fileact import changed, may_reload
 from core.weenie import appearance as looks
 from .common import NO_EDITS, NOTHING_CHANGED
 
 
 class WeenieLook:
-    """A weenie's look: shown, read again, and applied back to it."""
+    """A weenie's look: shown, read again, and what goes back to it."""
 
     def wear_item(self, req):
         """Show a look - from this panel's list, from a template, or from the
@@ -21,7 +21,7 @@ class WeenieLook:
         ClothingBase, PaletteTemplate and Shade, with its Setup and "wcid"):
         an item on a body, or, for a weenie that is not worn or has no look
         for any body, its own Setup dressed. A weenie's look is remembered as
-        the one "Apply to weenie" goes back to. Before the dat is read it
+        the one Save goes back to (`source`). Before the dat is read it
         waits for it. Says what it did."""
         if self.index is None:
             self.pending_wear = dict(req)
@@ -37,11 +37,14 @@ class WeenieLook:
         if file is None and req.get("wcid") and handoff is not None and handoff.fetch_weenie() == req["wcid"]:
             file = handoff.fetch_weenie_file()
         who = req.get("name") or self.label_of(req["cloth"])
+        self.worn_setup = req.get("setup")       # its model on the ground, named so in Save's question
         if req.get("wcid"):
             self.source = dict(req, name=who)
         setup = req.get("setup")
         body = None
         if req.get("cloth") and (req.get("worn", True) or not setup):
+            if req.get("wcid"):
+                self._one_body_of_file(req["cloth"])
             body = self.wear.select(req["cloth"], req.get("template"), req.get("shade"))
         if body is not None:
             self.tabs.setCurrentWidget(self.wear)
@@ -64,16 +67,24 @@ class WeenieLook:
         self._table_button()
         return said
 
+    def _one_body_of_file(self, cid):
+        """A weenie's look whose ClothingBase is a look saved here (a file in the mod's folder with the
+        toolkit's note): "This body only" as that file was saved, a file with no such line ticked (it
+        was saved when swaps went to one body). Any other look keeps what the tick has for it."""
+        folder = self.templates_dir()
+        t = tailor.read_template(os.path.join(folder, modjson.file_name(cid))) if folder else None
+        if t is not None and not t.problem and t.note.kind == "wearable":
+            self.one_body_for[("wear", cid)] = True if t.note.one_body is None else bool(t.note.one_body)
+
     def file_rows(self):
         """File's rows for this panel (core/filemenu.py): Save as template… (Ctrl+S), or
-        on the Templates tab its Save template (Ctrl+S, the Name and ClothingBase there)
-        and Put template on server; then "Apply to <weenie>" for a look opened from one."""
+        on the Templates tab its Save template (Ctrl+S, the Name and ClothingBase there); then Reload from disk."""
         if self.tabs.currentWidget() is self.templates:
-            rows = [(self.templates.save, "save"), self.templates.publish]
+            rows = [(self.templates.save, "save")]
         else:
             rows = [(self.save_b, "save")]
         self._reload_said()
-        return rows + [None, self.apply_b, (self.reload_row, "reload")]
+        return rows + [None, (self.reload_row, "reload")]
 
     # ---- File ▸ Reload from disk (F5): the look being worked on, read again ----
     def _set_look_file(self, kind, path, name, wcid=None, shipped=False):
@@ -94,8 +105,6 @@ class WeenieLook:
         if look["kind"] == "base":
             return None, (f"{look['name']} is one of Base ACE's own weenies, from the library that ships with "
                           "the toolkit: there is no file of yours to read again")
-        if look["kind"] == "template" and look["shipped"] is True:
-            return None, f"The template {look['name']} ships with the toolkit: there is no file of yours to read again"
         if not look["path"]:
             return None, (f"{look['name']} has no file to read again: it is one of ACE's own, or not saved yet"
                           if look["kind"] == "weenie" else f"{look['name']} has no file to read again")
@@ -157,10 +166,9 @@ class WeenieLook:
         return True
 
     def _apply_text(self):
-        src = self.source
-        self.apply_b.setVisible(src is not None)
-        self.apply_b.setText(f"Apply to {src['name']}" if src is not None else "Apply to weenie")
-        changed(self.services, "models")
+        """The look's weenie changed: File's rows and the line over the view follow (the tab's Save row
+        names it, `apptab.py`)."""
+        changed(self.services, self.pid)
         self._view_words()
 
     def _view_words(self):
@@ -182,7 +190,11 @@ class WeenieLook:
             return over + ([tuple(e) for e in w.get("extra") or ()],
                            {g: ps for g, ps in (w.get("pieces") or {}).items()
                             if len(ps) > 1 or any(p[2] is not None for p in ps)})
-        return over + ([tuple(e) for e in (self.colours or {}).get("extra") or ()], {})
+        col = self.colours or {}
+        extra, held = [tuple(e) for e in col.get("extra") or ()], [tuple(e) for e in col.get("held") or ()]
+        if held and extra[:len(held)] == held:
+            extra = extra[len(held):]     # the ClothingBase's own, brought in by a Shade (WearPane._hold)
+        return over + (extra, {})
 
     # ---- the window closing (core/unsaved.py): a look changed and not saved as a template ----
     def _look_key(self):
@@ -207,60 +219,19 @@ class WeenieLook:
     def discard_unsaved(self):
         self.look_kept = self._look_key()
 
-    def apply_to_weenie(self):
-        """Put what is shown on the weenie it was opened from. Unchanged but
-        for the item, colouring or Shade picked, it sets those properties and
-        makes nothing. Changed - a swap, an added range, a split - it is first
-        saved as a template under the weenie's name (over the one made for it
-        before, never over one of another name), then given to the weenie, offered to the server, and the
-        Weenie panel shown. Says what it did, when it did not start a save."""
-        def no(why):
-            self.status.setText(why)
-            return why
-        src, handoff = self.source, self.services.get("handoff")
-        if src is None:
-            return no("Nothing here came from a weenie: use \"Edit appearance\" in the Weenie panel")
-        missing = self.no_weenie_to_take(handoff, warn=True)
-        if missing:
-            return no(missing)
-        if self.target is None or self.scene is None or self.target[0] == "gfx":
-            return no("Nothing is shown to apply: pick a wearable or a Setup first")
-        if handoff.fetch_weenie() != src["wcid"]:
-            return no(f"{src['name']} is not the weenie open in the Weenie panel any more: open it "
-                      "there first")
+    def _plain_note(self, src):
+        """The look shown as properties alone, when nothing a ClothingBase would hold has changed:
+        the item, colouring or Shade picked. A Shade the weenie lacks is only given when one was
+        picked."""
         wearing = self.target[0] == "wear"
-        if wearing and not self.target[1].get("cloth"):
-            return no("The body wears nothing to apply: pick a wearable")
-        if not wearing and src.get("setup") and self.target[1] != src["setup"]:
-            return no(f"This is Setup 0x{self.target[1]:08X}, not {src['name']}'s 0x{src['setup']:08X}: "
-                      "a weenie given another Setup needs its MotionTable and the rest too - use a "
-                      "template's \"New weenie…\" for that")
-        if self._edits() != self.asis:
-            # A change makes a ClothingBase for this weenie alone: a new id,
-            # or the one made for it before - by this button, or staged under
-            # the weenie's name and worn by it already. Never a template that
-            # other weenies may wear.
-            self._fill_templates()
-            cid = self._own_cid() or self.free_id
-            self.applying = True
-            said = self.save_template(src["name"], f"0x{cid:08X}" if cid else "")
-            if said:
-                self.applying = False
-            return said
-        # nothing a ClothingBase would hold has changed: the properties alone.
-        # A Shade the weenie lacks is only given when one was picked.
         req = self.target[1] if wearing else (self.colours or {})
         shade = req.get("shade")
         if src.get("shade") is None and not shade:
             shade = None
         if wearing:
-            note = tailor.Note(src["name"], "wearable", req["cloth"], req.get("template"), shade)
-        else:
-            note = tailor.Note(src["name"], "item", self.dressed, None, shade, setup=self.target[1],
-                               base=req.get("base") if src.get("base") else 0)
-        said = handoff.send_look({"name": src["name"], "source": "the Appearance editor", "rows": note.properties()})
-        handoff.open_panel(handoff_names.WEENIE)
-        return no(said)
+            return tailor.Note(src["name"], "wearable", req["cloth"], req.get("template"), shade)
+        return tailor.Note(src["name"], "item", self.dressed, None, shade, setup=self.target[1],
+                           base=req.get("base") if src.get("base") else 0)
 
     def _table_button(self):
         """"Use this table on the weenie" is off, and says why, while no effect table is in use."""
@@ -275,8 +246,7 @@ class WeenieLook:
     def use_table_on_weenie(self):
         """Set PhysicsEffectTable (PropertyDataId 22, `weenie_properties_d_i_d` type 22) on the
         weenie this look belongs to to the table in use (`table_in_use`), unsaved, through the
-        handoff "Apply to weenie" uses; nothing else on it is touched. Refused, with the reason,
-        where "Apply" is: the look came from no weenie, another weenie is open, or the one open
+        handoff's `send_look`; nothing else on it is touched. Refused, with the reason: the look came from no weenie, another weenie is open, or the one open
         is read-only or there is none (the "Nothing was changed" window). Says what was set,
         on which weenie, that it is not saved, and what it replaced.
 
@@ -335,9 +305,9 @@ class WeenieLook:
         return said
 
     def _own_cid(self):
-        """The staged ClothingBase made for the weenie whose look is shown, or
-        0: a staged template under the weenie's name that is the one "Apply to
-        weenie" made for it this time it was sent, or the one it wears already
+        """The ClothingBase in the mod's folder made for the weenie whose look is shown, or
+        0: a template there under the weenie's name that is the one Save
+        made for it this time it was sent, or the one it wears already
         (sent again after a save, or on another day). Never a template of
         another name, which other weenies may wear - nor one that took the
         made id after that file was removed."""
@@ -346,57 +316,3 @@ class WeenieLook:
             return 0
         return next((t.note.cloth for t in self.templates_staged if t.note.name == src["name"]
                      and t.note.cloth in (src.get("made"), src.get("cloth"))), 0)
-
-    def _offer_server(self, t):
-        """Offer one staged template to the server (`publish_template`: one
-        file, after a question) and say in a few words how it then stands:
-        put there, updated, not updated (differs), not put there."""
-        if not self.mod_folder or not os.path.isdir(self.mod_folder):
-            return ("no mod folder - it is staged, not on the server: set Folders ▸ Clothing mod folder "
-                    "and put it there before the weenie is used")
-        cid = t.note.cloth
-        was = tailor.state(self.staging, self.mod_folder, cid)
-        said = self.publish_template(t)
-        now = tailor.state(self.staging, self.mod_folder, cid)
-        if now == "on the server":
-            return {"not on the server": "put there", "differs from the server's": "updated"}.get(
-                was, "already the same")
-        if now == "differs from the server's":
-            return "not updated (differs)"
-        if said.startswith("Not put on the server: "):
-            return "not put there - " + said[len("Not put on the server: "):]
-        return "not put there"
-
-    def _give(self, t, path):
-        """A look saved for "Apply to weenie": offer the file to the server first, give the
-        weenie its properties together with how the file then stands there, show
-        the Weenie panel, and say what was written where."""
-        handoff = self.services.get("handoff")
-        if self.source is not None:
-            self.source["made"] = t.note.cloth
-        # the question first (No: the look is still applied and is not on the server; closed,
-        # by X or Escape: nothing is applied), then the look goes to the weenie with how it stands
-        self.put_cancelled = False
-        offered = self._offer_server(t)
-        if self.put_cancelled:
-            # the question was closed (X, Escape): the whole Apply is cancelled, the weenie is
-            # left as it was; the ClothingBase file stays staged
-            said = (f"Cancelled: {self.source['name'] if self.source is not None else t.note.name} was not "
-                    f"changed. The look is saved as 0x{t.note.cloth:08X} in {pathsay.said(self.staging)}; "
-                    "Apply again to give it to the weenie")
-            self.templates.said.setText(said)
-            self.status.setText(said)
-            return
-        got = handoff.send_look({"name": t.note.name, "rows": t.note.properties(),
-                                 "written": {"cloth": t.note.cloth, "folder": self.staging},
-                                 "on_server": self._server_fact(t)})
-        weenie = self.source["name"] if self.source is not None else t.note.name
-        given = (f"{weenie} given ClothingBase 0x{t.note.cloth:08X}"
-                 + (" - not saved" if "not saved" in got else ""))
-        if not ("not saved" in got or "already has the look" in got or "already points at it" in got):
-            given += f" ({got})"          # the Weenie panel did not take it: say why
-        said = (f"Saved 0x{t.note.cloth:08X}  {os.path.basename(path)} in {pathsay.said(self.staging)}; {given}; "
-                f"on the server: {offered}")
-        self.templates.said.setText(said)
-        self.status.setText(said)
-        handoff.open_panel(handoff_names.WEENIE)

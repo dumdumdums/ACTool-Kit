@@ -3,7 +3,8 @@
 Lives in `core` rather than `shell` on purpose: if the spec lived in the shell then
 every panel would import the shell to declare itself, and the isolation rule would be
 violated by the very first panel - as it was, and as tests/test_isolation.py caught.
-Both sides depend on core; neither depends on the other.
+Both sides depend on core; neither depends on the other. For the same reason the
+panes a panel may offer parts to are named in `core/panes.py`, not in the shell.
 """
 import importlib
 from dataclasses import dataclass, field
@@ -27,6 +28,9 @@ class PanelSpec:
     # draws with OpenGL (a QOpenGLWidget): the shell then makes its window an
     # OpenGL one from the start, see shell/window.py
     uses_opengl: bool = False
+    # the parts it offers to the window's shared panes, each a core.panes.Part naming its
+    # pane; none (every panel today), and it opens whole as a tab (core/panes.py)
+    parts: tuple = ()
     _factory: Optional[Callable] = field(default=None, repr=False)
 
     def load(self):

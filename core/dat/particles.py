@@ -113,7 +113,7 @@ Everything else read is the same in both (diffed line by line):
 import math
 
 from . import effects as fx
-from . import meshes, models
+from . import datmath, meshes, models
 
 EPSILON = 0.0002              # ACE Physics/PhysicsGlobals.cs:9
 MOST_LIVE = 1000              # live particles a view draws at most
@@ -175,16 +175,6 @@ def turn(q, v):
     return meshes.rotate(q, v)
 
 
-def _mul(a, b):
-    """Quaternion product a * b, (w, x, y, z) (System.Numerics Quaternion.Multiply)."""
-    aw, ax, ay, az = a
-    bw, bx, by, bz = b
-    return (aw * bw - ax * bx - ay * by - az * bz,
-            aw * bx + ax * bw + ay * bz - az * by,
-            aw * by - ax * bz + ay * bw + az * bx,
-            aw * bz + ax * by - ay * bx + az * bw)
-
-
 def yaw_pitch_roll(yaw, pitch, roll):
     """System.Numerics Quaternion.CreateFromYawPitchRoll, as (w, x, y, z): yaw about
     Y, pitch about X, roll about Z."""
@@ -201,7 +191,7 @@ def rotated(q, v):
     """AFrame.Rotate(Vector3) (ACE AFrame.cs:117-121, 111-115): `v` turned by the
     frame, then that as yaw, pitch and roll multiplied on, normalised."""
     ang = turn(q, v)
-    w, x, y, z = _mul(q, yaw_pitch_roll(ang[0], ang[1], ang[2]))
+    w, x, y, z = datmath.multiply(q, yaw_pitch_roll(ang[0], ang[1], ang[2]))
     n = math.sqrt(w * w + x * x + y * y + z * z)
     return (w / n, x / n, y / n, z / n) if n > 0 and _finite(n) else _TURN0
 

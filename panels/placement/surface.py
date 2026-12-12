@@ -15,12 +15,11 @@ What is read and how it is drawn is core/dat/worldmap.py's. This module is the t
 - **Hover** outlines the landblock under the pointer thinly and names it under the map:
   0xXXYY, and which of the project, the server and Base ACE has a file for it.
 - **A single click selects** (a solid outline that stays through pans and zooms); **a
-  double click, or "Open in the editor", opens** it: the Landblock tab is shown and the
-  editor's own `open_landblock` is called, which asks about unsaved work. A single click
+  double click, or the Open button, opens** it: the host's `open_landblock` is called (the
+  Dereth Surface tab's, `surftab.py`: the project's file as a landblock tab, or one with no file). A single click
   never opens. A landblock with no terrain file is drawn empty and cannot be selected.
 - **Go to** takes A9B4, 0xA9B4 or a9b4, centres and selects; the project's drop-down
   lists the landblocks the current project has files for.
-- Shown while a landblock is open in the editor, the map centres on it, selected.
 
 **Where the work happens.** Nothing is read until the tab is first shown. The surface is
 read on a thread of the tab's own (`SurfaceWorker`), stoppable ("Stop"), and kept on disk
@@ -29,9 +28,9 @@ only for buildings in view when zoomed in. Every result carries the request it a
 and one that is not the current request is dropped. The picture is made into a pixmap
 once when it arrives; a paint only draws what it has.
 
-The host is the Landblock editor (view.py), read through a few of its attributes only:
-`places`, `projects`, `base`, `server_folders`, `landblock`, `open_landblock`, `tabs` and
-`landblock_page`; a missing one counts as none.
+The host is the Dereth Surface tab (`surftab.py`; the whole Landblock editor's own Dereth Surface
+page went in step 14), read through a few of its attributes only: `places`, `projects`, `base`,
+`server_folders` and `open_landblock`; a missing one counts as none.
 """
 import math
 import os
@@ -42,7 +41,9 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget)
 
-from core import landblockfiles, rightclick, settings
+from core import rightclick, settings
+from core.landblock import landblockfiles
+from core import gcwindow
 from core import places as places_mod
 from core.dat import worldmap as W
 from core.dat.container import Dat, DatError
@@ -52,6 +53,8 @@ from core.roomy import Elided, Flow, narrow
 from .floatview import LOW_CORNERS, FloatPanel
 
 TITLE = "Dereth Surface"
+OPEN_WORDS = "Open in the editor"     # the Landblock editor's own tab; its tab of its own says "Open in its own tab"
+OPEN_TIP = "Open the selected landblock on the Landblock page (a double click does the same)"
 MAX_SCALE = 32.0          # screen pixels a cell at the closest: a landblock 256 across
 ZOOM_STEP = 1.25          # a wheel notch
 DRAG = 4                  # pixels the mouse moves before a press is a drag
@@ -78,7 +81,7 @@ READING = "Reading the surface…"
 
 def landblocks_in(folder):
     """The landblocks a folder holds files for, by name as ACE imports them: XXXX*.sql
-    (core/landblockfiles.py)."""
+    (core/landblock/landblockfiles.py)."""
     out = set()
     try:
         names = os.listdir(folder)
@@ -579,7 +582,7 @@ class DerethSurface(QWidget):
     want_read = Signal(object)
     want_outlines = Signal(object)
 
-    def __init__(self, host=None, parent=None):
+    def __init__(self, host=None, parent=None, open_words=OPEN_WORDS):
         super().__init__(parent)
         self.host = host
         self.thread = self.worker = None
@@ -599,10 +602,10 @@ class DerethSurface(QWidget):
         self.goto.returnPressed.connect(lambda: self.go_to(self.goto.text()))
         self.go = QPushButton("Go to")
         self.go.clicked.connect(lambda *_a: self.go_to(self.goto.text()))
-        self.project_box = narrow(QComboBox(), 10)
+        self.project_box = narrow(QComboBox(), len("No landblocks in the project"))     # its own two labels whole
         self.project_box.setToolTip("The landblocks the current project has files for")
         self.project_box.activated.connect(self._project_picked)
-        self.open_button = QPushButton("Open in the editor")
+        self.open_button = QPushButton(open_words)
         self.open_button.clicked.connect(lambda *_a: self.open_picked())
         self.stop_button = QPushButton("Stop")
         self.stop_button.clicked.connect(lambda *_a: self.stop_reading())
@@ -676,20 +679,13 @@ class DerethSurface(QWidget):
             self.read_for = None
         elif (cell, portal) != self.read_for and not self.reading:
             self.read(cell, portal)
-        lb = getattr(self.host, "landblock", None)
-        plan = getattr(self.host, "plan", None)
-        if lb is not None and self.map.surface is not None and self.map.present(lb) \
-                and not (plan is not None and getattr(plan, "dungeon", False)):
-            self.map.centre_on(lb, max(self.map.scale, OUTLINE_FROM / 2))
-            self.map.select(lb)
-        elif lb is not None and self.map.surface is not None:
-            self.map.fit()               # an open landblock that is not on the surface (a dungeon): the whole map
         self.map.update()
 
     # the thread
     def _start_thread(self):
         if self.thread is not None:
             return
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self.thread = QThread(self)
         self.worker = SurfaceWorker()
         self.worker.moveToThread(self.thread)
@@ -788,7 +784,10 @@ class DerethSurface(QWidget):
             self.map.select(lb)
 
     def _update_open(self):
-        self.open_button.setEnabled(self.map.picked is not None)
+        lb = self.map.picked
+        self.open_button.setEnabled(lb is not None)
+        tip = getattr(self.host, "open_tip", None)
+        self.open_button.setToolTip(tip(lb) if tip is not None else OPEN_TIP)
 
     # finding a landblock
     def go_to(self, text):
@@ -834,11 +833,8 @@ class DerethSurface(QWidget):
             self.open_landblock(self.map.picked)
 
     def open_landblock(self, lb):
-        """Show the Landblock tab with `lb` loaded, by the editor's own open path."""
+        """Open `lb` by the host's own open path (the Dereth Surface tab's: a landblock tab)."""
         host = self.host
-        tabs, page = getattr(host, "tabs", None), getattr(host, "landblock_page", None)
-        if tabs is not None and page is not None:
-            tabs.setCurrentWidget(page)
         opener = getattr(host, "open_landblock", None)
         if opener is not None:
             opener(lb)

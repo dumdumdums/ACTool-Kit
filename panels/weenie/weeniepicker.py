@@ -35,7 +35,7 @@ class WeeniePicker(QDialog):
         self.filter.setPlaceholderText(
             "Search by name or WCID - \"siraluun\", \"pyreal\", 12820155")
         self.filter.textChanged.connect(self.set_filter)
-        self.filter.returnPressed.connect(lambda: self.use_current())
+        self.filter.returnPressed.connect(lambda: self.enter())
 
         # A view over a model rather than a widget full of items: forty thousand
         # QListWidgetItems take a fifth of a second to build and a list this size
@@ -60,6 +60,12 @@ class WeeniePicker(QDialog):
         use.clicked.connect(lambda _c=False: self.use_current())
         close = QPushButton("Close")
         close.clicked.connect(self.reject)
+        # No button is the dialog's default: a QPushButton in a QDialog is one by
+        # itself, the first ("Add folder…") taking Return, so Enter in the search box
+        # with nothing to use opened the folder chooser. Enter is `enter`'s.
+        for b in (add, use, close):
+            b.setAutoDefault(False)
+            b.setDefault(False)
 
         bar = QHBoxLayout()
         bar.addWidget(add)
@@ -130,6 +136,16 @@ class WeeniePicker(QDialog):
         i = self.list.currentIndex().row()
         shown = getattr(self, "shown", [])
         return shown[i] if 0 <= i < len(shown) else None
+
+    def enter(self):
+        """Return in the search box: use the weenie picked, or, with nothing matching,
+        say so here and do nothing else."""
+        if self.current() is None:
+            t = self.filter.text().strip()
+            self.status.setText(f"No weenie matches \"{t}\" - nothing to use" if t
+                                else "Nothing picked")
+            return None
+        return self.use_current()
 
     def use_current(self):
         wcid = self.current()

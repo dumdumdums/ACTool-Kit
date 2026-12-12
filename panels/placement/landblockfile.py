@@ -11,11 +11,13 @@ import os
 
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
-from core import baseace, landblockfiles, newgen, placealone, placeedit, placement, projectfolders, settings
+from core.prompts import warning_box
+from core import baseace, newgen, placealone, placeedit, placement, projectfolders, settings
+from core.landblock import landblockfiles
 from core.fileact import may_reload
 
 from .common import (BACK_TO, BACK_TO_INSTANCES, CHANGED_MARK, GEN_SAVE_ELSEWHERE, GENERATOR, INCLUDE_BASE,
-                     INSTANCES, K, LOOK_BASE, LOOKING, native, OPEN_FILE_LABEL, SAVE_ANYWAY, SAVE_AS_TIP,
+                     INSTANCES, K, LOOK_BASE, LOOKING, MAKE_COPY_NO_PROJECT, native, OPEN_FILE_LABEL, SAVE_ANYWAY, SAVE_AS_TIP,
                      SAVE_TIP, SELECT)
 
 
@@ -77,7 +79,6 @@ class LandblockFile:
             self._fill_generators()
             self.building = None
             self.relayout()
-            self._filter()
             self._edited()
             self.say(f"Opened {name}: landblock {self.dungeon_names.label(lb)} with nothing placed "
                      f"on it; saving it empties the landblock on the server")
@@ -95,7 +96,6 @@ class LandblockFile:
         self._drop_own(lbs)
         self.own.merge(got)
         self.open_landblock(lb)
-        self._filter()
         self._edited()
         self.landblock_files[lb] = path
         n = sum(1 for r in got.instances if landblockfiles.landblock_of_row(r) == lb)
@@ -123,15 +123,6 @@ class LandblockFile:
 
     def _back_text(self):
         return BACK_TO.format(self.version.project if self.version is not None else "the project")
-
-    def _refresh_own(self):
-        """The list of landblocks: those the current project has a file for are in it, read
-        from the folder's file names alone (nothing to load), each saying whose file it is."""
-        project = self.projects.current_project() if self.projects is not None else None
-        self.lb_model.set_own(
-            landblockfiles.landblocks_with_files(landblockfiles.folder_of(project)),
-            project.name if project is not None else "")
-        self._filter()
 
     def _find_version(self):
         """The current project's file for the landblock shown (`landblockfiles`), read
@@ -298,7 +289,6 @@ class LandblockFile:
         if what not in ("current", "registry"):
             return
         self._project_listed = None                  # "Project weenies" is the new project's
-        self._refresh_own()                          # and the landblocks it has files for are listed
         self.to_place_page.project_changed()         # its list is the project's own
         if self.pages.currentWidget() is self.project_page:
             self.fill_project_weenies()
@@ -337,7 +327,19 @@ class LandblockFile:
         question; with no current project, the project is asked first. A file there
         that this page did not open is replaced only after a yes. Afterwards it is the
         project's version, shown by default. `quiet`: Save all's - it asks nothing, and where
-        a question would be needed it writes nothing and says why."""
+        a question would be needed it writes nothing and says why.
+
+        Two halves, so that Write the traps… can ask every question before anything is
+        written: `save_asked` asks all Save's questions and writes nothing,
+        `save_write` writes what they settled. True when the file was written."""
+        asked = self.save_asked(quiet)
+        return asked is not None and self.save_write(asked)
+
+    def save_asked(self, quiet=False):
+        """Save's questions, every one, and nothing written: (project, landblock, path, the
+        text, what to add to the status line), or None when it is not to be written (said
+        why). Its one change before writing is Include them's, base ACE's rows put back into
+        the landblock being built, as before."""
         b = self.building
         if b is None:
             self.say("Nothing to save: " + (self.why_locked() or "nothing is built"))
@@ -391,26 +393,90 @@ class LandblockFile:
             # a landblock's file replaces the whole landblock when imported, so it holds base ACE's too
             put_back = (f"; the file now holds Base ACE's {base_n:,} instance(s) on 0x{lb:04X} as well as "
                         f"yours, as a landblock's file must")
+        return project, lb, path, text, put_back
+
+    def make_project_copy(self):
+        """Make project copy: the landblock written into the current project's
+        landblocks folder under its own number (`landblockfiles.target`: the project's file for it keeps its
+        name, else `XXXX.sql`), by the writer File \u25b8 Save landblock uses (`save_write`). What is built
+        here, edited or opened from a file, goes through Save's own questions (`save`); a landblock only
+        looked at is Base ACE's, its rows and GUIDs as its file has them (`_copy_base_asked`). The file the
+        project already has is asked about first; No leaves it as it is. True when written."""
+        lb = self.landblock
+        if lb is None:
+            self.tell_saved("Nothing to copy: no landblock is open")
+            return False
+        if self.projects is None or self.projects.current_project() is None:
+            self.tell_saved(MAKE_COPY_NO_PROJECT)
+            return False
+        if self.has_unsaved() or self._own_count(lb):
+            return self.save()
+        if self.base is None and self.base_sources():
+            self._copy_waiting = True           # Base ACE's landblock files are still being listed (its worker)
+            self.tell_saved(f"Make project copy: 0x{lb:04X} is made as soon as Base ACE's landblock files are listed")
+            return False
+        asked = self._copy_base_asked()
+        return asked is not None and self.save_write(asked)
+
+    _copy_waiting = False
+
+    def copy_when_listed(self):
+        """Base ACE's landblock files were just listed (`_base_ready`): a Make project copy asked before is made."""
+        if self._copy_waiting:
+            self._copy_waiting = False
+            if self.landblock is not None:
+                self.make_project_copy()
+
+    def _copy_base_asked(self):
+        """The questions of a copy of Base ACE's landblock, nothing written: the same tuple `save_asked` gives
+        `save_write`, or None (said why). Base ACE's file is read here when its worker has not brought it."""
+        lb = self.landblock
+        project = self.projects.current_project()
+        found = self.base.of(lb) if self.base is not None else None
+        if found is None:
+            self.tell_saved(f"Not copied: Base ACE has no file for 0x{lb:04X}"
+                     + ("" if self.base is not None else " (its landblock files are still being listed)"))
+            return None
+        path = landblockfiles.target(project, lb, self.version_cache)
+        if not path:
+            self.tell_saved(f"Not copied: {project.name} has no folder to copy into - give it one in the Project panel")
+            return None
+        if os.path.exists(path) and not self.ask_yes(
+                f"{os.path.basename(path)} is already in {project.name}'s landblocks folder. Replace it with "
+                f"Base ACE's landblock 0x{lb:04X}?"):
+            self.tell_saved("Not copied")
+            return None
+        got = self.base_read.get(lb)
+        reading = got[1] if got is not None else placement.read_files([found.path])
+        building = placeedit.Building.for_instances(reading, lb)
+        names = getattr(self.lookups, "weenie_names", {}) or {}
+        n = len(building.items)
+        return project, lb, path, building.instances_sql(names), f"; Base ACE's {n:,} instance(s) as they are"
+
+    def save_write(self, asked):
+        """Write what `save_asked` settled, asking nothing: True when the file was written
+        (said in the status line), False when the disk refused (said why)."""
+        project, lb, path, text, put_back = asked
         try:
             projectfolders.make_folder(os.path.dirname(path))
         except OSError as err:
             self.say(f"Not written: {os.path.dirname(path)} could not be made "
                      f"({err.strerror or err})")
-            return
+            return False
         if not self.write_text(path, text):
-            return
+            return False
         self._saved_into(project.name, lb, path)
         self.landblock_files[lb] = path
         if self.projects.current() != project.name:
             self.projects.set_current(project.name)     # re-decides: the file just written
         self._read_server()                 # it may be one of the server's own files
         self.say(f"Saved {native(path)} into {project.name}'s landblocks folder" + put_back)
+        return True
 
     def ask_base_removed(self, question):
         """Save anyway, put base ACE's rows back in, or stop: INCLUDE_BASE (the
         default), SAVE_ANYWAY or None."""
-        box = QMessageBox(QMessageBox.Warning, "Base ACE's rows are not in this file",
-                          question, QMessageBox.NoButton, self)
+        box = warning_box(self, "Base ACE's rows are not in this file", question)
         include = box.addButton("Include them", QMessageBox.AcceptRole)
         anyway = box.addButton("Save anyway", QMessageBox.DestructiveRole)
         box.addButton(QMessageBox.Cancel)
@@ -494,7 +560,6 @@ class LandblockFile:
         """A landblock just saved: its file is the project's version now, shown by
         default; what was loaded for it goes (the same rows), and the undo starts again."""
         self.version = landblockfiles.read_version(project, lb, path, self.version_cache)
-        self._refresh_own()                 # its file is in the list now
         self.opened_empty.pop(lb, None)     # the project's version now, said as such
         self.pending.pop(lb, None)          # the generators' own rows are in the file now
         self.moved.pop(lb, None)
@@ -507,33 +572,11 @@ class LandblockFile:
         self._show_version_line()
 
     # ---- the window closing: asked by the shell with every panel's work ---------
-    def file_rows(self):
-        """File's rows for the tab shown (core/filemenu.py). The Landblock page: Save
-        landblock (Ctrl+S), Save landblock as… (Ctrl+Shift+S), and while a generator is
-        built there Save generator and Save generator as…; the Relative placement generator
-        page: its own Save generator (Ctrl+S) and Save generator as… (Ctrl+Shift+S). Each
-        greyed says why, as its button did."""
-        page = self.tabs.currentWidget()
-        if page is self.alone:
-            return self.alone.file_rows()
-        if page is not self.landblock_page:
-            return []
-        self._reload_said()
-        return [(self.open_file_item, "open"), self.load_button, (self.reload_row, "reload"),
-                (self.project_save_button, "save"), (self.save_button, "save_as"), None,
-                self.gen_save, self.gen_save_as, None, self.sql_button]
-
     def edit_rows(self):
-        """Edit's rows for the tab shown. The Landblock page: Undo (Ctrl+Z),
-        Redo (Ctrl+Y), Duplicate (Ctrl+D) and Delete (Del) of the thing picked, Paste SQL…,
-        Discard changes… (once "Clear placements") and Rename… (the landblock picked; once
-        "Name it…"); the Relative placement generator page: its own Undo, Redo, Duplicate
-        and Delete."""
-        page = self.tabs.currentWidget()
-        if page is self.alone:
-            return self.alone.edit_rows()
-        if page is not self.landblock_page:
-            return []
+        """Edit's rows: Undo (Ctrl+Z), Redo (Ctrl+Y), Duplicate
+        (Ctrl+D) and Delete (Del) of the thing picked, Paste SQL…, Discard changes… (once "Clear
+        placements") and Rename… (the landblock open; once "Name it…"). File's rows are the
+        landblock tab's (`lbtab.py`, `file_rows`)."""
         self.name_button.setEnabled(self.landblock is not None)
         return [(self.undo_row, "undo"), (self.redo_row, "redo"), None,
                 (self.dup_row, "duplicate"), (self.delete_row, "delete"), None,
@@ -583,10 +626,6 @@ class LandblockFile:
             else:
                 what = f"generator {b.generator}'s rows"
             out.append(what)
-        if self.alone.dirty:
-            out.append(f"the Relative placement generator page's rows for "
-                       f"{self.alone.name_box.text().strip() or 'its generator'} "
-                       "(its File \u25b8 Save generator asks first, so Save all skips it)")
         return out
 
     def save_unsaved(self):
@@ -607,15 +646,10 @@ class LandblockFile:
                             "or an \"as\u2026\" row, on the Landblock editor)")
             if not left and self.has_unsaved():
                 left.append(f"{name} not saved: {self.said}")
-        if self.alone.dirty:
-            left.append(f"the Relative placement generator page's rows for "
-                        f"{self.alone.name_box.text().strip() or 'its generator'} not saved: its File \u25b8 "
-                        "Save generator asks first")
         return left
 
     def discard_unsaved(self):
         """Discard all: nothing here is kept between runs, so letting go is closing."""
-        self.alone.dirty = False
 
     # ---- writing ------------------------------------------------------------------
     def _lookups_for_writer(self):
@@ -781,8 +815,6 @@ class LandblockFile:
         """The new generator is saved: it is one of the list, and stays picked."""
         b = self.building
         b.generator, b.source_file = wcid, path
-        for it in b.items:
-            it.text["object_Id"] = str(wcid)
         try:
             got = placement.read_files([path])
             self._take_rows(got.generators)
@@ -792,7 +824,7 @@ class LandblockFile:
             pass
         self.new_gen = None
         self._fill_generators()
-        self.gen_box.setEditText(f"{wcid} {name}")
+        self.gen_wcid = wcid
         self._edited()
 
     def sql_text(self):
@@ -975,7 +1007,8 @@ class LandblockFile:
         self.asked_for = set()
         self._ask_names()
         self.relayout()
-        self.alone.folders_changed()
+        if self.alone is not None:
+            self.alone.folders_changed()
 
     # ---- the server's landblock folders: GUIDs already taken ----------------------
     def _server_now(self):

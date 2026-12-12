@@ -20,7 +20,7 @@ one. It reports what is there and leaves the choosing to the caller.
 import os
 import struct
 
-from .container import HEADER_OFFSET, MAGIC
+from .container import CELL, HEADER_OFFSET, MAGIC, PORTAL
 
 # `data_set` in the header, which is what actually says which dat this is. The
 # field named `file_type` is the same 0x5442 in all of them, so filtering on it
@@ -250,3 +250,12 @@ def find_portal(extra=()):
         if got.is_portal:
             return got
     return None
+
+
+def cell_and_portal(folder):
+    """(cell dat path, portal dat path) of a folder the user named, or of the first
+    install found when `folder` is empty; None for one that is not there."""
+    found = in_folder(folder) if folder else find()
+    cell = next((f.path for f in found if f.data_set == CELL), None)
+    portal = next((f.path for f in found if f.data_set == PORTAL), None)
+    return cell, portal

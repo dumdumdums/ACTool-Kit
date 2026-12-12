@@ -22,7 +22,7 @@ from core.recipe import meaning
 from core.recipe.model import KINDS, OWNERS, ModRow, Requirement
 from core.roomy import Flow, narrow
 
-from .widgets import NumEdit, PickCombo
+from core.recipe.recipewidgets import NumEdit, PickCombo
 
 KIND_LABELS = {"int": "Whole number (int)", "d_i_d": "Data id (d_i_d)",
                "i_i_d": "Object id (i_i_d)", "float": "Decimal (float)",

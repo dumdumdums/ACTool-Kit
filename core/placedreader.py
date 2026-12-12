@@ -16,6 +16,7 @@ import threading
 from PySide6.QtCore import QObject, Signal
 
 from . import toplace
+from . import gcwindow
 
 
 class Runner(QObject):
@@ -38,6 +39,7 @@ class Runner(QObject):
             if self._busy:
                 return token
             self._busy = True
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
         return token

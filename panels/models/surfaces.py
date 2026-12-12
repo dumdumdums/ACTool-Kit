@@ -49,7 +49,7 @@ class Surfaces:
                else None)
         self.wear.show_texture(None if got is None else
                                (f"{slots.slot_name(self.part, scene.body)}'s texture 0x{shown:08X}",
-                                got[0], got[1]))
+                                got[0], got[1], scene.drawn_for.get((self.part, shown), 0)))
 
     def _show_part(self):
         """The picked part's picture and name, at the top of the textures."""
@@ -147,7 +147,12 @@ class Surfaces:
         return self.textures_over.get((self.part, self.surface[1]), self.surface[1])
 
     def _fill_textures(self, *_a):
-        self.tex_ids.set_ids(self.texture_ids())
+        # the same textures as before (the other pincer, say): the grid stays where it was
+        # scrolled, so the texture just used is still in view
+        ids = self.texture_ids()
+        same = list(ids) == self.tex_ids.all
+        if not same:
+            self.tex_ids.set_ids(ids)
         if self.part is None:
             self.texpane.what.setText("Pick a part first: a search lists textures for the part picked"
                                       if self.texpane.find.text().strip() else "Pick a part on the base")
@@ -158,7 +163,7 @@ class Surfaces:
             self.texpane.what.setText(f"Textures for the base's {part}, surface "
                                      f"0x{self.surface[0]:08X} (now 0x{self.shown_texture():08X}): "
                                      f"{self.tex_ids.rowCount():,} shown")
-        self.texpane.show_current(self.shown_texture())
+        self.texpane.show_current(self.shown_texture(), scroll=not same)
 
     def _texture_chosen(self, tid):
         if self.surface is None or tid == self.shown_texture():
@@ -170,6 +175,7 @@ class Surfaces:
             self.textures_over.pop((part, old), None)
         else:
             self.textures_over[(part, old)] = new
+        self._made_here()
         self._ask()
 
     def reset_texture(self):

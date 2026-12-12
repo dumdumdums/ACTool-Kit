@@ -11,7 +11,7 @@ Two sources, and they are not interchangeable:
 """
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta
 
 from ..enums._sqlmaps import FALLBACK, PRIMARY
 from .csfmt import enum_get_name, enum_to_string
@@ -33,8 +33,6 @@ DID_SPELL_NAME = {
 }
 # PropertyInt members whose comment is a weenie name
 INT_WEENIE_NAME = {"ActivationCreateClass", "AttackersClass", "PetClass"}
-# PropertyInt members rendered as a date rather than an enum
-INT_UNIX_TIME = {"GeneratorStartTime", "GeneratorEndTime"}
 # treasure members -> which table ACE consults first
 DID_TREASURE_DEATH_FIRST = {"DeathTreasureType"}
 DID_TREASURE_WIELDED_FIRST = {"WieldedTreasureType", "InventoryTreasureType",
@@ -117,6 +115,17 @@ def wielded_breakdown(value, lk):
         raise Unrenderable(f"wielded treasure {value}: {exc}") from None
 
 
+_EPOCH = datetime(1970, 1, 1)
+
+
+def unix_date(value):
+    """GeneratorStartTime/EndTime as ACE writes them (PropertyInt.cs:772-774):
+    DateTimeOffset.FromUnixTimeSeconds(v).DateTime.ToString(InvariantCulture), i.e.
+    MM/dd/yyyy HH:mm:ss on the UTC wall clock. Added to the epoch, not through
+    fromtimestamp, which refuses a negative value on Windows."""
+    return (_EPOCH + timedelta(seconds=value)).strftime("%m/%d/%Y %H:%M:%S")
+
+
 def value_comment(owner, type_id, value, lk):
     """The text after ' - ' in a property row comment, or None for no suffix."""
     member = enum_get_name(owner, type_id)
@@ -145,17 +154,14 @@ def value_comment(owner, type_id, value, lk):
     elif owner == "PropertyInt":
         if member in INT_WEENIE_NAME:
             return lk.weenie_names.get(value, MISSING)
-        if member in INT_UNIX_TIME:
-            # DateTimeOffset.FromUnixTimeSeconds(v).DateTime.ToString(InvariantCulture)
-            # InvariantCulture's default DateTime format is MM/dd/yyyy HH:mm:ss, and
-            # .DateTime on a zero-offset DateTimeOffset is the UTC wall clock.
-            return datetime.fromtimestamp(value, timezone.utc).strftime("%m/%d/%Y %H:%M:%S")
 
     key = (owner, member)
     hit = PRIMARY.get(key) or FALLBACK.get(key)
     if not hit:
         return None
     target, kind = hit
+    if kind == "unixtime":
+        return unix_date(value)
     if kind == "tostring":
         return enum_to_string(target, value)
     if kind == "getname":

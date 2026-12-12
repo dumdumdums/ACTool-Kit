@@ -6,71 +6,38 @@ A part of `PlacementPanel` (its methods, unchanged), split out of `view.py` with
 change in behaviour.
 """
 from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QPointF, Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QIcon, QPainter, QPixmap, QPen
-from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QListWidgetItem, QMenu, QStyle,
-                               QToolButton, QWidget, QWidgetAction)
+from PySide6.QtGui import QBrush, QColor, QGuiApplication, QIcon, QPainter, QPixmap, QPen
+from PySide6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QListWidgetItem, QMenu, QStyle, QWidget
 
-from core import baseace, placeedit, placement, placephysics, placeworld, rightclick, settings, places as places_mod
+from core import baseace, placeedit, placement, placephysics, placeworld, rightclick, settings, traps as TR, places as places_mod
 from core.fileact import FileRow
 from core.windowfit import place
-from core.roomy import Flow, narrow
+from core.roomy import Flow
 
 from .floatview import FloatPanel
-from .common import (action_button, colour_for, CutButton, DELETE_KEYS, DOWN_KEYS, DUP_KEYS, EDIT_CORNERS,
-                     EDIT_MENU, edit_row, EDIT_TOOLS, edit_words, ElideLabel, em, FIT_KEYS, GENERATOR,
+from .common import (action_button, COPY_LOC, colour_for, CutButton, DELETE_KEYS, DOWN_KEYS, DUP_KEYS, EDIT_CORNERS,
+                     edit_row, EDIT_TOOLS, ElideLabel, em, FIT_KEYS,
                      HEIGHT_LIMIT, INDOORS_NOTE, INSTANCES, Item, K, keyed, LAND_NOTE, LAND_ROW,
                      LAND_ROW_TEXT, LAND_TIP, LEGEND_COUNT_ROLE, LEGEND_EM, LEGEND_ICON, LEGEND_LEAST,
-                     LEGEND_NAME_EM, LEGEND_ROWS, LEGEND_SHARE, LEGEND_SLACK, LINK_IT, LOOKING, MODE_EM,
-                     MODE_LEAST, MODES, NO_NAME, NO_WEENIE, NOT_BUILT, NOT_WRITTEN, page_button, PLACE,
+                     LEGEND_NAME_EM, LEGEND_ROWS, LEGEND_SHARE, LEGEND_SLACK, LINK_IT, LOOKING,
+                     MODES, NO_NAME, NO_WEENIE, NOT_BUILT, NOT_WRITTEN, page_button, PAST_EDGE,
+                     PAST_ROW, PAST_ROW_TEXT, PAST_TIP, PLACE,
                      PLACE_LABEL_LEAST, PLACE_LABEL_WIDTH, placement_row, PUT, PUT_LABEL, PUT_TIP, RAISE,
-                     RAISE_LABEL, RAISE_TIP, REACH_EDGE, REACH_ROW, REACH_TIP, REDO_KEYS,
+                     FIRE_COLOUR, FIRE_ROW, FIRE_TEXT, FIRE_TIP, OFTEN_ROW, OFTEN_TEXT, OFTEN_TIP, RAISE_LABEL, RAISE_TIP, REACH_EDGE, REACH_ROW, REACH_TIP, HEAR_EDGE, HEAR_ROW, HEAR_TIP, PLATE_ROW, REDO_KEYS,
                      ROTATE, ROTATE_KEYS, ROW, SAVE_AS_TIP, SAVE_LANDBLOCK, SAVE_LANDBLOCK_AS, SAVE_TIP,
                      SELECT, SELECT_KEYS, SELECTED_NONE, tool_toggle, UNDO_KEYS, UNLINK, UP_KEYS)
 from .pickers import WeeniePicker
+
+FACING_NORTH = (1.0, 0.0, 0.0, 0.0)      # the rotation of a spot on the floor: w x y z, north
 
 
 class MapTools:
     # ---- the two menus ------------------------------------------------------------
     def _build_menus(self, flow):
-        """The row over the map, left to right: "Mode" (looking, the landblock's
-        instances or one generator's rows; the generator, typed or picked, and "New
-        generator…"), "Edit" (what a press does, the heading, the edits of the thing
-        picked, the generator's own spot and rows), "SQL" (a landblock file opened, what
-        is loaded, shown and written; where it is read from in its tooltip), then the
-        weenie to place and its search. The view choices float over the map
-        (`_build_view_float`): the row is one line at 1,100 wide with controls as wide
-        as Windows draws them. A checkbox, a spin box or a drop-down stays what it
-        was, held by its menu; every item keeps its tooltip and its key. The Mode button
-        says the mode chosen, and the generator's WCID."""
-        def held(menu, w):
-            act = QWidgetAction(menu)
-            act.setDefaultWidget(w)
-            menu.addAction(act)
-            return act
-
-        self.mode_menu = QMenu()
-        self.mode_items = []
-        for i, (_m, label) in enumerate(MODES):
-            it = Item(label)
-            it.setCheckable(True)
-            it.setToolTip(self.mode_box.toolTip())
-            it.triggered.connect(lambda _on=False, i=i: self._mode_item(i))
-            self.mode_menu.addAction(it)
-            self.mode_items.append(it)
-        self.mode_menu.addSeparator()
-        gen_row = QWidget()
-        gh = QHBoxLayout(gen_row)
-        gh.setContentsMargins(4, 0, 4, 0)
-        gh.addWidget(QLabel("Generator"))
-        gh.addWidget(self.gen_box, 1)
-        self.gen_act = held(self.mode_menu, gen_row)
-        # a CutButton: the words are long ("Editing: things placed on the landblock") and
-        # Windows draws them half as wide again, so past MODE_EM digit widths, or where the row has less room, they are cut short
-        # (the whole of them its tooltip) rather than putting the row on a second line
-        self.mode_menu_button = CutButton(EDIT_MENU, 0, MODE_LEAST, " \u25be", MODE_EM)
-        self.mode_menu_button.setPopupMode(QToolButton.InstantPopup)
-        self.mode_menu_button.setMenu(self.mode_menu)
-        self.mode_menu.setToolTipsVisible(True)
+        """The row over the map: the weenie to place, a button that opens its search. What is
+        edited is said by the landblock tab's lock row (`lbtab.py`; the old Mode drop-down and its
+        generator box went with the whole panel, step 14). The view choices float over the map
+        (`_build_view_float`), and the edit tools (`_build_edit_float`)."""
         self.mode_box.currentIndexChanged.connect(lambda *_a: self._show_mode())
         self.level_up = Item(keyed("Level up", UP_KEYS))
         self.level_up.setToolTip("Draw the next level up")
@@ -84,8 +51,7 @@ class MapTools:
 
         self._tip_options()
         self._show_mode()
-        flow.add_shrinking(self.mode_menu_button)      # both give way before the row wraps
-        flow.add_shrinking(self.to_place_label)
+        flow.addWidget(self.to_place_label)            # alone on its row: cut short where the row is narrower
 
     def _build_view_float(self):
         """The view choices, floating in a corner of the map (floatview.FloatPanel):
@@ -104,7 +70,7 @@ class MapTools:
         lh.addWidget(self.level_down_button)
         self.fit_tool = action_button("Fit", self.fit_button, FIT_KEYS)
         for w in (level_row, self.fit_tool, self.show_base, self.wire_box, self.links_box, self.open_land_box,
-                  self.close_row, self.turned):
+                  self.reach_box, self.plate_box, self.hear_box, self.close_row, self.turned):
             self.view_float.add(w)
 
     def _build_edit_float(self):
@@ -218,24 +184,8 @@ class MapTools:
         lg.blockSignals(held)
         self.legend_float.place()
 
-    def _mode_item(self, i):
-        """A mode chosen in the Edit menu: the box takes it (and may be refused, when
-        edits not saved would be lost); the menu then shows what is chosen."""
-        self.mode_box.setCurrentIndex(i)
-        self._show_mode()
-
     def _show_mode(self):
-        """The Mode menu's tick and the button's words: the mode, and the generator."""
-        i = self.mode_box.currentIndex()
-        for k, it in enumerate(self.mode_items):
-            it.setChecked(k == i)
-        b = self.building
-        gen = b.generator if b is not None and b.mode == GENERATOR else None
-        words = edit_words(MODES[max(i, 0)][0], gen)
-        self.mode_menu_button.set_whole(words)
-        self.mode_menu_button.setToolTip(
-            words + (f" ({self.name_of(gen)})" if gen is not None and self.name_of(gen) else "")
-            + ". " + self.mode_box.toolTip())
+        """The mode or the generator changed: the landblock tab says it on its lock row (`lbtab.py`)."""
 
     def step_level(self, by):
         """PgUp and PgDown, and View's Level up and down: the next level drawn."""
@@ -274,16 +224,10 @@ class MapTools:
 
     # ---- the controls for building ------------------------------------------------
     def _build_edit_tools(self, holder):
-        """The generator box, the Edit menu's generator items, the heading and the
-        snap, and the one line saying nothing is written yet (`holder`, a line of its
-        own over the row)."""
+        """The Edit menu's generator items, the heading and the snap, and the one line saying
+        nothing is written yet (`holder`, a line of its own over the row)."""
         line = QHBoxLayout(holder)
         line.setContentsMargins(0, 0, 0, 0)
-        self.gen_box = narrow(QComboBox(), 10)
-        self.gen_box.setEditable(True)
-        self.gen_box.setInsertPolicy(QComboBox.NoInsert)
-        self.gen_box.setToolTip("The generator whose rows are built: one of the generators "
-                                "loaded, or type its WCID and press Enter")
         self.spot_button = Item("Set the generator's spot")
         self.spot_button.setCheckable(True)
         self.spot_button.setToolTip(
@@ -354,8 +298,6 @@ class MapTools:
         self.note_line = ElideLabel(NOT_WRITTEN)
         self.unsaved_note = self.guid_note = self.note_line
         line.addWidget(self.note_line)
-        self.gen_box.activated.connect(lambda *_a: self._generator_picked())
-        self.gen_box.lineEdit().returnPressed.connect(self._generator_picked)
         self.spot_button.toggled.connect(self._spot_toggled)
         self.relative_new.toggled.connect(lambda on: settings.save_value(K + "relative", on))
         # ticked or unticked in Edit tools: the exact or the relative way, not the scatter way
@@ -435,6 +377,8 @@ class MapTools:
             b.blockSignals(False)
         if which != PLACE:
             self.place_after_pick = None
+        if getattr(self, "traps_page", None) is not None:
+            self.traps_page.let_go()                # a click is a pick or a place now, not a trap's
         self.map.rotating = which == ROTATE
         self._placing_changed(False)
         for b in (self.move_tool, self.place_tool, self.rotate_tool):
@@ -583,11 +527,10 @@ class MapTools:
 
     # ---- right clicks (core/rightclick.py; the map's own menu is `_menu_at`) -------------------
     def _attach_right_clicks(self):
-        """A right-click menu on the landblock list, the three weenie lists, the Legend and
-        the Checks list: only rows this page already has - Edit's Rename…, File's Reload
-        from disk, the SQL tab's Put it where the server will, and the two the map's menu
-        has ("Open in the Weenie panel", and Place for a weenie of a list, which a click
-        on the row does)."""
+        """A right-click menu on the three weenie lists, the Legend and the Checks list: only
+        rows this page already has - Put it where the server will, and the two the map's menu
+        has ("Open in the Weenie panel", and Place for a weenie of a list, which a click on the
+        row does)."""
         self._right_wcid = None
         self.open_weenie_row = Item("Open in the Weenie panel", self)
         self.open_weenie_row.triggered.connect(lambda *_a: self.open_in_weenie_panel(self._right_wcid))
@@ -598,19 +541,10 @@ class MapTools:
             self._right_place[lst] = [row, QPersistentModelIndex()]
             row.triggered.connect(lambda *_a, l=lst, c=chose: c(QModelIndex(self._right_place[l][1])))
             rightclick.attach(lst, lambda hit, l=lst: self._weenie_rows(l, hit))
-        rightclick.attach(self.lb_list, self._landblock_rows)
         rightclick.attach(self.legend, self._legend_rows)
         # a click on a check picks its thing first, as a left click does (before the menu is built)
         self.checks.customContextMenuRequested.connect(self._pick_check_at)
         rightclick.attach(self.checks, self._check_rows)
-
-    def _landblock_rows(self, hit):
-        """The landblock list's menu: Edit's Rename… and File's Reload from disk (greyed for a
-        landblock with no file), for the landblock the click picked."""
-        if hit is None:
-            return []
-        return (rightclick.from_rows(self.edit_rows, self.name_button)
-                + rightclick.from_rows(self.file_rows, self.reload_row))
 
     def _weenie_rows(self, lst, hit):
         """A weenie list's menu: Place this weenie (what a click on the row does; greyed, with
@@ -685,6 +619,9 @@ class MapTools:
             act = menu.addAction("Open in the Weenie panel",
                                  lambda w=wcid: self.open_in_weenie_panel(w))
             act.setEnabled(wcid is not None and not self.things[i].treasure)
+            if i < len(self.things) and not self.things[i].treasure:
+                t = self.things[i]
+                menu.addAction(COPY_LOC, lambda: self.copy_loc(t.cell, t.origin, t.rotation))
         else:
             what = (f"{self.name_of(self.to_place) or 'WCID'} ({self.to_place})"
                     if self.to_place is not None else "a weenie")
@@ -692,6 +629,9 @@ class MapTools:
             act.setEnabled(self.to_place is not None)
             menu.addAction("Pick a weenie to place here…",
                            lambda: self.open_picker((x, y)))
+            z, cell = self.spot(x, y, self.current_level())
+            if z is not None and cell is not None:      # the cell under the spot, facing north
+                menu.addAction(COPY_LOC, lambda: self.copy_loc(cell, (x, y, z), FACING_NORTH))
         # and the swap itself: the one on, ticked
         for text, which, do in (("Move", SELECT, lambda: self.set_tool(SELECT)),
                                 ("Place", PLACE, lambda: self.place_button.setChecked(True))):
@@ -703,6 +643,13 @@ class MapTools:
                        self)
         self.menu = menu                      # what the tests look at
         self.show_menu(menu, self.map.mapToGlobal(self.map.to_screen(x, y).toPoint()))
+
+    def copy_loc(self, cell, origin, rotation):
+        """Copy the line /teleloc reads to the clipboard and say what was copied."""
+        line = placeedit.teleloc_command(cell, origin, rotation)
+        QGuiApplication.clipboard().setText(line)
+        self.tell_saved(f"Copied: {line}")      # the tab's line, and the window's where there is one
+        return line
 
     def open_in_weenie_panel(self, wcid):
         if self.handoff is None:
@@ -755,16 +702,25 @@ class MapTools:
             item.setSizeHint(ROW)
             item.setToolTip(LAND_TIP)
             self.legend.addItem(item)
-        if self.reaches:           # every hot spot's circle, on or off at once
-            item = QListWidgetItem(placeedit.reach_row_text(self.reaches))
-            item.setData(Qt.UserRole, REACH_ROW)
-            item.setForeground(QBrush(REACH_EDGE))
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Checked if self.reach_box_on else Qt.Unchecked)
-            item.setSizeHint(ROW)
-            item.setToolTip(self.reach_tip())
-            self.legend.addItem(item)
+        past = getattr(self.plan, "past", ()) if getattr(self, "plan", None) is not None else ()
+        if past:                   # the cells past the landblock's count: off unless ticked
+            self._add_circle_row(f"{PAST_ROW_TEXT} ({len(past):,})", PAST_ROW, self.past_box_on, PAST_EDGE,
+                                 f"{self.plan.past_said()}.\n{PAST_TIP}")
+        # one row and tick for each kind laid out
+        for what, row, on, edge in (("Hot spot", REACH_ROW, self.reach_box_on, REACH_EDGE),
+                                    ("Pressure plate", PLATE_ROW, self.plate_box_on, REACH_EDGE)):
+            if any(r.what == what for r in self.reaches.values()):
+                self._add_circle_row(placeedit.reach_row_text(what), row, on, edge, self.reach_tip(what))
+        if self.hearers:
+            self._add_circle_row(placeedit.SIGNAL_HEARING, HEAR_ROW, self.hear_box_on, HEAR_EDGE,
+                                 self.hear_tip())
+        pins = self.traps_page.pins if getattr(self, "traps_page", None) is not None else []
+        if any(TR.is_projectile(p.spec) for p in pins):      # the Traps tab's own rows
+            self._add_circle_row(FIRE_TEXT, FIRE_ROW, self.fire_box_on, FIRE_COLOUR, FIRE_TIP)
+        if pins:
+            self._add_circle_row(OFTEN_TEXT, OFTEN_ROW, self.often_box_on, FIRE_COLOUR, OFTEN_TIP)
         self.legend.blockSignals(False)
+        self._circle_boxes()
         self._size_legend()
         bar.setValue(min(kept, bar.maximum()))
 
@@ -834,7 +790,7 @@ class MapTools:
             self._legend_ticked = False
             return                          # the click was on the tick: that hides or shows
         wcid = item.data(Qt.UserRole)
-        if wcid == LAND_ROW or wcid in self.hidden:
+        if wcid in (LAND_ROW, REACH_ROW, PLATE_ROW, HEAR_ROW) or wcid in self.hidden:
             return
         self.show_first(wcid)
 
@@ -866,6 +822,63 @@ class MapTools:
             item.setSizeHint(ROW)
             self.not_drawn.addItem(item)
 
+    def _set_circle(self, row, on):
+        """One kind of circle drawn or not, from its Legend row or its tick in the View window (one
+        state, as "Open land" is): remembered, the map redrawn, and the other control made to
+        agree without a second round."""
+        if row == REACH_ROW:
+            self.reach_box_on = self.map.show_reach = on
+            key, box = "hotreach", self.reach_box
+        elif row == PLATE_ROW:
+            self.plate_box_on = self.map.show_plates = on
+            key, box = "platereach", self.plate_box
+        elif row == FIRE_ROW:
+            self.fire_box_on = self.map.show_fire = on
+            key, box = "firelines", None
+        elif row == OFTEN_ROW:
+            self.often_box_on = self.map.show_often = on
+            key, box = "fireoften", None
+        else:
+            self.hear_box_on = self.map.show_hearing = on
+            key, box = "hearreach", self.hear_box
+        settings.save_value(K + key, on)
+        if box is not None and box.isChecked() != on:
+            box.blockSignals(True)
+            box.setChecked(on)
+            box.blockSignals(False)
+        for r in range(self.legend.count()):
+            item = self.legend.item(r)
+            if item.data(Qt.UserRole) == row and (item.checkState() == Qt.Checked) != on:
+                self.legend.blockSignals(True)
+                item.setCheckState(Qt.Checked if on else Qt.Unchecked)
+                self.legend.blockSignals(False)
+        self.map.update()
+
+    def _circle_boxes(self):
+        """The View window's three ticks for the circles: always there, greyed with the reason
+        while no weenie of their kind is laid out."""
+        for box, what, laid in (
+                (self.reach_box, "hot spot", any(r.what == "Hot spot" for r in self.reaches.values())),
+                (self.plate_box, "pressure plate", any(r.what == "Pressure plate" for r in self.reaches.values())),
+                (self.hear_box, "weenie that hears local signals", bool(self.hearers))):
+            box.setEnabled(laid)
+            box.setToolTip(
+                f"Draw a circle round each {what} on this landblock: the same as the Legend's row of the "
+                f"same name. Nothing is saved or checked by it." if laid
+                else f"No {what} on this landblock")
+
+    def _add_circle_row(self, text, row, on, edge, tip):
+        """One Legend row with a tick for one kind of circle: its data `row` in place of a WCID.
+        The tooltip's first line is the row's own words, which `_size_legend` measures."""
+        item = QListWidgetItem(text)
+        item.setData(Qt.UserRole, row)
+        item.setForeground(QBrush(edge))
+        item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+        item.setCheckState(Qt.Checked if on else Qt.Unchecked)
+        item.setSizeHint(ROW)
+        item.setToolTip(text + "\n" + tip)
+        self.legend.addItem(item)
+
     def _legend_changed(self, item):
         self._legend_ticked = True          # a click on the tick: not a pick (`_legend_clicked`)
         QTimer.singleShot(0, self._legend_tick_done)
@@ -876,11 +889,14 @@ class MapTools:
             QTimer.singleShot(0, lambda on=item.checkState() == Qt.Checked:
                               self.open_land_box.setChecked(on))
             return
-        if wcid == REACH_ROW:                   # every hot spot's circle: remembered, drawn or not
-            self.reach_box_on = item.checkState() == Qt.Checked
-            settings.save_value(K + "hotreach", self.reach_box_on)
-            self.map.show_reach = self.reach_box_on
-            self.map.update()
+        if wcid == PAST_ROW:                    # the cells past the count: drawn faded, or not
+            self.past_box_on = item.checkState() == Qt.Checked
+            settings.save_value(K + "pastcells", self.past_box_on)
+            self._draw_floors()
+            self._say_landblock()
+            return
+        if wcid in (REACH_ROW, PLATE_ROW, HEAR_ROW, FIRE_ROW, OFTEN_ROW):    # a kind of circle or line: remembered, drawn or not
+            self._set_circle(wcid, item.checkState() == Qt.Checked)
             return
         if item.checkState() == Qt.Checked:
             self.hidden.discard(wcid)
@@ -888,12 +904,22 @@ class MapTools:
             self.hidden.add(wcid)
         self._show_things()
 
-    def reach_tip(self):
-        """The Legend's "Hot spot reach" tooltip: what the circles are, then each hot spot
-        here that has none and why."""
+    def reach_tip(self, what="Hot spot"):
+        """The Legend's reach tooltip for one kind: what the circles are, then each one of
+        that kind here that has none and why."""
         lines = [REACH_TIP]
         for wcid in sorted(self.reaches):
             r = self.reaches[wcid]
+            if r.radius is None and r.what == what:
+                lines.append(f"{wcid} {self.name_of(wcid) or NO_NAME}: {r.words}")
+        return "\n".join(lines)
+
+    def hear_tip(self):
+        """The Legend's "Signal hearing" tooltip: what the circles are, then each listener
+        here that has none and why."""
+        lines = [HEAR_TIP]
+        for wcid in sorted(self.hearers):
+            r = self.hearers[wcid]
             if r.radius is None:
                 lines.append(f"{wcid} {self.name_of(wcid) or NO_NAME}: {r.words}")
         return "\n".join(lines)
@@ -947,7 +973,7 @@ class MapTools:
     def _wire_changed(self, on):
         """View \u25b8 Wireframes: both pages' maps, remembered."""
         settings.save_value(K + "wire", on)
-        for m in (self.map, self.alone.map):
+        for m in (self.map,) + ((self.alone.map,) if self.alone is not None else ()):
             m.wireframes = on
             m.update()
 
@@ -960,7 +986,8 @@ class MapTools:
     def _turned_changed(self, on):
         settings.save_value(K + "turned", on)
         self.relayout()
-        self.alone.turned_changed(on)
+        if self.alone is not None:
+            self.alone.turned_changed(on)
 
     # ---- what a thing is -----------------------------------------------------
     def describe(self, i):
@@ -1002,6 +1029,8 @@ class MapTools:
             got = self.footprints.get(f.setup)
             size = f", {got[1]:.2f} tall" if got else ", Setup not in the portal dat"
             lines.append(f"Setup 0x{f.setup:08X}, scale {f.scale if f.scale else 1:g}{size}")
+        if not t.treasure and t.wcid in self.hearers:
+            lines.append(f"{self.hearers[t.wcid].what}: {self.hearers[t.wcid].words}")
         if not t.treasure and t.wcid in self.reaches:
             lines.append(f"{self.reaches[t.wcid].what}: {self.reaches[t.wcid].words}")
         elif not t.treasure:

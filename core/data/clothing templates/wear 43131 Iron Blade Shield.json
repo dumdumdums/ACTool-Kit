@@ -1,9 +1,0 @@
-{
-  "ACToolkit": {
-    "Name": "Wear / Shield: Iron Blade Shield (43131)",
-    "Kind": "item",
-    "Setup": "0x02001A07",
-    "Icon": "0x06006E04",
-    "Weenie": 43131
-  }
-}

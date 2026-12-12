@@ -25,6 +25,7 @@ import os
 import re
 from collections import namedtuple
 
+from .. import readfile
 from ..enums._generated import ENUMS
 from ..weenie.sqlread import parse
 
@@ -98,8 +99,7 @@ def read_facts(wcids, files=None, lib=None, have=None):
         text = None
         if files and w in files:
             try:
-                with open(files[w], encoding="utf-8-sig", errors="replace") as fh:
-                    text = fh.read()
+                text = readfile.read_text(files[w], "replace")
             except OSError:
                 text = None
         if text is None and lib is not None:

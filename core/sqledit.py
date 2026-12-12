@@ -52,8 +52,8 @@ What it does, and why:
 """
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtGui import QFontDatabase, QTextCursor
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QSizePolicy, QStackedWidget,
+                               QVBoxLayout, QWidget)
 
 from core import sqlcolour
 from core.roomy import Flow
@@ -142,7 +142,57 @@ class SqlEditor(QWidget):
             bar.addWidget(self.status, 1)
             lay.addLayout(bar)
         self.compact = compact
-        lay.addWidget(self.editor, 1)
+        self._bar = bar
+        self.code = None            # the docked VS Code beside the box (`add_code`), where a panel asks
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.editor)
+        lay.addWidget(self.stack, 1)
+
+    # ---- the same text in the docked VS Code (core/vscodeview.py) -----------------
+    def add_code(self, view, switch):
+        """Give the box a second side: `view` (a `core.vscodeview.CodeView`) in the box's
+        place when `show_code(True)`, `switch` (a `core.vscodeview.Switch`) put first in
+        the bar. What VS Code saves is taken as typing is (`_code_saved`); what the box is
+        given, VS Code's file is given too (`_set_text`)."""
+        self.code, self._switch = view, switch
+        self.stack.addWidget(view)
+        if isinstance(self._bar, QHBoxLayout):
+            self._bar.insertWidget(0, switch.head)
+        view.saved.connect(self._code_saved)
+        view.said.connect(lambda text: self.say(text) if self.code_shown() else None)
+        view.closed.connect(self._code_closed)
+
+    def _code_closed(self, why):
+        """VS Code's window went: the box again, with the text as VS Code last saved it."""
+        if self.code_shown():
+            self._switch.picked = True          # not started again by "Always" on this box
+            self.show_code(False)
+            self.editor.viewport().update()
+            self.say(f"{why} Back in the toolkit's box.")
+
+    def code_shown(self):
+        return self.code is not None and self.stack.currentWidget() is self.code
+
+    def show_code(self, on):
+        """Show the docked VS Code in the box's place, or the box again. What is typed and
+        unread is read first, so both sides start from one text."""
+        if self.code is None:
+            return False
+        if on:
+            self.flush()
+            self.stack.setCurrentWidget(self.code)
+            self.code.put(self.text(), self.editor.isReadOnly())
+        else:
+            self.stack.setCurrentWidget(self.editor)
+        self._switch.sync(self.code_shown())
+        return self.code_shown()
+
+    def _code_saved(self, text):
+        """VS Code saved its copy: the box holds that text, and it is read as typing is."""
+        if text == self.text():
+            return
+        self._set_text(text)
+        self._typed()                           # counted, announced and read after the pause, as a key is
 
     def say(self, text):
         self.status.setText(text)
@@ -154,6 +204,8 @@ class SqlEditor(QWidget):
         """Off for ACE's own weenie: read, searched and copied from, not typed into."""
         self.editor.setReadOnly(not on)
         self.rebuild.setEnabled(bool(on))
+        if self.code_shown():
+            self.code.put(self.text(), not on)
 
     def reset(self):
         """Another weenie is open (or none): whatever was typed is not about it."""
@@ -176,6 +228,8 @@ class SqlEditor(QWidget):
         super().showEvent(event)
         if self.stale:
             self.refresh()
+        if self.code is not None:
+            self._switch.shown()                # "Always": VS Code without the switch pressed
 
     def blocked(self, force):
         """True, and said, while text typed here is on no weenie and `force`
@@ -227,6 +281,8 @@ class SqlEditor(QWidget):
             self.editor.setPlainText(text)
         finally:
             self._setting = False
+        if self.code_shown():
+            self.code.put(text, self.editor.isReadOnly())
 
     def text(self):
         return self.editor.toPlainText()
@@ -313,6 +369,9 @@ class SqlEditor(QWidget):
         exc = self.broken
         if exc is None or not exc.line:
             return False
+        if self.code_shown():
+            self.code.goto(exc.line, exc.col or 1)
+            return True
         block = self.editor.document().findBlockByNumber(exc.line - 1)
         if not block.isValid():
             return False

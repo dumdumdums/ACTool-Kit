@@ -76,7 +76,7 @@ Goto, UpdateQuest, another gate, or the steps otherwise).
 
 The calls: `read(w)` -> Reading(parts, plain, reason); `write(part)` -> [EmoteSet];
 `renumber(actions)`; `rename(part, slot, name)`; `ROW_KINDS`, `row_kind(action)`,
-`new_row(kind, ...)`, `row_words(action)`, `ROLE_WORDS`, `roles(part)` for a screen.
+`new_row(kind, ...)`, `ROLE_WORDS`, `roles(part)` for a screen.
 """
 import copy
 from dataclasses import dataclass, field
@@ -209,12 +209,6 @@ ROW_KINDS = {"tell": _ET["Tell"], "broadcast": _ET["DirectBroadcast"], "local": 
 KIND_OF_TYPE = {v: k for k, v in ROW_KINDS.items()}
 LINE_KINDS = ("tell", "broadcast", "local", "say")
 OTHER, CONTROL_ROW = "other", "control"
-ROW_WORDS = {"tell": "Tells the player", "broadcast": "A system line to the player",
-             "local": "Said to everyone near", "say": "Says aloud", "give": "Gives", "xp": "XP (shared)",
-             "xp_alone": "XP to that player alone", "level_xp": "XP by level", "luminance": "Luminance",
-             "title": "A title", "motion": "A motion", "force_motion": "A motion (forced)", "cast": "Casts",
-             "cast_instant": "Casts at once", "turn": "Turns to the player"}
-
 ACTION_COLUMNS = ("order", "type", "delay", "extent", "motion", "message", "test_String", "min", "max",
                   "min_64", "max_64", "min_Dbl", "max_Dbl", "stat", "display", "amount", "amount_64",
                   "hero_X_P_64", "percent", "spell_Id", "wealth_Rating", "treasure_Class", "treasure_Type",
@@ -531,25 +525,6 @@ def new_row(kind, text="", delay=0.0, amount=0, wcid=0, count=1, motion=0, spell
     if kind in ("cast", "cast_instant"):
         a["spell_Id"] = int(spell)
     return a
-
-
-def row_words(a):
-    """A row in one short line."""
-    k = row_kind(a)
-    d = a.get("delay") or 0
-    after = f" (after {d:g}s)" if d else ""
-    if k in LINE_KINDS:
-        return f"{ROW_WORDS[k]}: \"{a.get('message') or ''}\"{after}"
-    if k == "give":
-        n = a.get("stack_Size") or 1
-        return f"Gives {n} x WCID {a.get('weenie_Class_Id')}{after}" if n != 1 else \
-            f"Gives WCID {a.get('weenie_Class_Id')}{after}"
-    if k in ("xp", "xp_alone", "luminance"):
-        return f"{ROW_WORDS[k]}: {int(a.get('amount_64') or a.get('amount') or 0):,}{after}"
-    if k in ROW_WORDS:
-        return ROW_WORDS[k] + after
-    name = TYPE_NAME.get(a.get("type"), str(a.get("type")))
-    return f"{name} {a.get('message') or ''}".rstrip() + after
 
 
 def roles(part):

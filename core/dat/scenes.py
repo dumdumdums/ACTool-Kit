@@ -73,8 +73,8 @@ class Builder:
         self.dat_cloths = {}          # the same, as the dat has them
         self.mod_folder = ""          # the CustomClothingBase mod's folder, if it is read
         self.mod = None               # core.dat.modjson.Mod, when it is
-        self.staging = ""             # the folder templates are saved into
-        self.staged = {}              # 0x10 id -> a template's ClothingBase, shipped or staged
+        self.templates_folder = ""    # the folder templates are read from: the mod's json folder
+        self.staged = {}              # 0x10 id -> a template's ClothingBase, shipped or in the mod's folder
         self.used = {}                # 0x06 id -> the palette indices it uses
         self.sets = {}                # 0x0F id -> its palettes
         self.fx_cache = {}            # particle files read (core.dat.particles.gather)
@@ -114,16 +114,18 @@ class Builder:
 
     def read_mod(self):
         """Every ClothingBase as the server would have it: the clothing mod's
-        JSON over the dat's; then templates, shipped then staged, over that -
-        the workshop shows a staged ClothingBase as the server would have it
-        once put there."""
+        JSON over the dat's; then the templates in the mod's json folder over that -
+        the workshop shows a template's ClothingBase as the server has it."""
         dat_ids = set(self.dat_cloths)
         self.mod = modjson.read_folder(self.mod_folder, dat_ids) if self.mod_folder else None
         self.cloths = self.mod.apply(self.dat_cloths) if self.mod is not None else dict(self.dat_cloths)
         self.staged = {}
-        for t in tailor.shipped() + (tailor.listing(self.staging) if self.staging else []):
+        for t in (tailor.listing(self.templates_folder) if self.templates_folder else []):
             if t.cloth is not None:
                 cid = t.cloth.clothing_id
+                if self.mod is not None and cid in self.mod.tables:
+                    self.staged[cid] = self.cloths[cid]      # a file of the mod's own: applied above, not over itself
+                    continue
                 self.staged[cid] = self.cloths[cid] = modjson.merge(self.cloths.get(cid), t.cloth)
 
     def close_dat(self):
@@ -162,7 +164,9 @@ class Builder:
         A look carrying "built" - a build request already made, {"setup", "models",
         "textures", "layers", "base"}, as the NPC Builder makes one from CharGen
         (core.npc.look) - is drawn as it is, dressed in its "worn" [(ClothingBase,
-        PaletteTemplate, Shade)] in that order when it has them (core.npcclothes)."""
+        PaletteTemplate, Shade)] in that order when it has them (core.npcclothes); the request then
+        carries "unshown", the ClothingBases of those that change nothing on this Setup (not in the
+        dat or the mod, or no look for it or its base heritage's: Creature_Networking.cs:152-221)."""
         built = look.get("built")
         if built:
             sid = built.get("setup") or 0
@@ -177,13 +181,16 @@ class Builder:
                 d = dress.Dressed(sid, base)
                 d.parts, d.textures, d.layers = models, textures, layers
                 d.tags = [("face",)] * len(layers)
+                unshown = []      # what changes nothing: not in the dat or the mod, or no look for this Setup
                 for cid, template, shade in worn:
                     c = self.cloths.get(cid)
-                    if c is not None:
-                        dress.wear(d, c, template, shade, self.palette_set)
+                    if c is None or not dress.wear(d, c, template, shade, self.palette_set):
+                        unshown.append(cid)
                 models, textures, layers = d.parts, d.textures, d.layers
-            return ({"setup": sid, "models": models, "textures": textures, "layers": layers, "base": base},
-                    f"Setup 0x{sid:08X} with the face chosen" + (f", wearing {len(worn)}" if worn else ""))
+            out = {"setup": sid, "models": models, "textures": textures, "layers": layers, "base": base}
+            if worn:
+                out["unshown"] = unshown      # read back from the Scene's request (core/treasureroll.py)
+            return (out, f"Setup 0x{sid:08X} with the face chosen" + (f", wearing {len(worn)}" if worn else ""))
         cloth, setup = look.get("cloth") or 0, look.get("setup") or 0
         if cloth and (look.get("worn", True) or not setup):
             fits = self.fitting_bodies(cloth)
@@ -225,7 +232,17 @@ class Builder:
         models_over, over = req.get("models") or {}, req.get("textures") or {}
         layers, worn, dressed = req.get("layers"), set(), None
         if req.get("wear") and self.bodies:
-            dressed, n_body, scene.wear = self.dress(req["wear"])
+            carried = self.carried(req, models_over, over)
+            dressed, n_body, scene.wear = self.dress(req["wear"], carried[0] if carried else None)
+            if carried:
+                # another body than the one the swaps were made on: drawn as Save writes it for this body
+                models_over, over = {}, {}
+                scene.wear["swaps_from"], scene.wear["left_here"] = carried[2], carried[1]
+                scene.wear["one_body"] = bool(req.get("one_body"))
+            else:
+                shared, alone = tailor.split(over)
+                key = next((s for s in (dressed.setup, dress.FALLBACK.get(dressed.setup)) if s in alone), None)
+                over = {**shared, **alone.get(key, {})}
             req = dict(req, setup=dressed.setup)
             worn = set(scene.wear["covers"])
             # the swaps made by hand go over what is worn
@@ -241,6 +258,8 @@ class Builder:
                 return f"0x{req['setup']:08X} is not a Setup this can read"
             scene.part_ids = list(setup.parts)
             scene.default_script = setup.default_script
+            scene.default_tables = (setup.default_motion_table, setup.default_sound_table,
+                                    setup.default_script_table)
             scene.placements = sorted(setup.placements)
             scene.player_shaped = slots.is_player_shaped(setup, self.skeleton)
             if req.get("colours") and not req.get("wear"):
@@ -274,6 +293,8 @@ class Builder:
                 if (scene.wear is not None or scene.colours is not None) and old:
                     lk = scene.looks[key]
                     scene.texture_uses[(p.index, new or old)] = (lk.palette, self.uses(lk.picture))
+                    if lk.drawn_for:
+                        scene.drawn_for[(p.index, new or old)] = lk.drawn_for
                 if p.index in worn and scene.looks[key].rgba:
                     lk = scene.looks[key]
                     scene.worn_rgba[(p.index, new or old)] = (lk.width, lk.height, lk.rgba)
@@ -312,7 +333,8 @@ class Builder:
     def recolourer(self, layers, base):
         """A palette's colours with an object's SubPalettes laid over them,
         each palette done once per scene - only the object's base palette's:
-        a picture naming any other keeps its own colours (core.dat.dress)."""
+        a picture naming any other keeps its own colours, unless it was swapped
+        onto a surface whose own picture names the base (core.dat.dress)."""
         done = {}
 
         def recolour(pid):
@@ -355,7 +377,48 @@ class Builder:
                 out[pid] = [((c >> 16) & 255, (c >> 8) & 255, c & 255) for c in cols[o:o + max(1, n)]]
         return out
 
-    def dress(self, wear):
+    def carried(self, req, models, textures):
+        """The swaps by hand made on another body (req "swaps_on", a body's index) as Save writes
+        them for the body shown (`tailor.every_body`, the same rule, with "one_body"): (the item
+        with every body's look so, the facts on the swaps this body does not get (`tailor.fill_ins`),
+        the name of the body they were made on) - or None when the body shown is that body, or
+        shares its Setup, or there is nothing to carry."""
+        w = req["wear"]
+        on, c = req.get("swaps_on"), self.cloths.get(w.get("cloth") or 0)
+        if c is None or on is None or not (models or textures):
+            return None
+        body = self.bodies[min(w.get("body", 0), len(self.bodies) - 1)]
+        origin = self.bodies[min(on, len(self.bodies) - 1)]
+        if origin.setup == body.setup:
+            return None
+        made_on = self.resolver.setup(origin.setup) if self.resolver is not None else None
+        parts = list(made_on.parts) if made_on is not None else []
+        try:
+            effects, left = tailor.every_body(c, origin.setup, models, textures, parts, self.model_textures,
+                                              bool(req.get("one_body")))
+        except tailor.TailorError:
+            return None
+        key = next((s for s in (body.setup, dress.FALLBACK.get(body.setup)) if s in effects), None)
+        facts = tailor.fill_ins(c, origin.setup, textures, [x for x in left if x[0] == key],
+                                self.model_surfaces, parts)
+        return (clothing.Clothing(c.clothing_id, c.icons, c.textures, c.models, effects, c.subpalettes),
+                facts, origin.name)
+
+    def model_textures(self, gfx):
+        """The textures a model's surfaces show, or None when it cannot be read: which bodies a texture
+        swapped on a body's own model reaches (`tailor.every_body`)."""
+        got = self.model_surfaces(gfx)
+        return None if got is None else {t for t in got if t}
+
+    def model_surfaces(self, gfx):
+        """The texture each of a model's surfaces shows, in order (0 for one with none), or None when
+        it cannot be read: where a swapped texture sits on another body's model (`tailor.fill_ins`)."""
+        sids = self.resolver.surfaces_of(gfx) if self.resolver is not None else None
+        if sids is None:
+            return None
+        return [s.texture if s is not None else 0 for s in map(self.resolver.surface, sids)]
+
+    def dress(self, wear, cloth=None):
         """A body from character creation wearing a ClothingBase, as
         core.dat.dress builds it, and what the panel shows of it: the body,
         whether the item has a look for it, its palette options, its range
@@ -383,7 +446,7 @@ class Builder:
                                   "options": sorted(cu.subpalettes) if cu is not None else [],
                                   "option": dress.option_for(cu, template) if cu is not None else None})
         n_body = len(d.layers)
-        c = self.cloths.get(wear.get("cloth") or 0)
+        c = cloth if cloth is not None else self.cloths.get(wear.get("cloth") or 0)
         if c is not None:
             shade = wear.get("shade", 0.0)
             pieces, extra = wear.get("pieces") or {}, wear.get("extra") or []
@@ -408,7 +471,16 @@ class Builder:
         info["layers"] = len(d.layers)
         info["sources"] = [(tag, o, n) for tag, (_p, o, n) in zip(d.tags, d.layers)]
         info["base"] = d.base
+        info["shade_moves"] = self.shade_moves(info)
         return d, n_body, info
+
+    def shade_moves(self, info):
+        """Whether the item's Shade changes anything on the look an info describes: some range of
+        its groups or added ranges takes a set of more than one palette (its own piece's set where
+        it was given one). A set of one palette gives that palette at any Shade (PaletteSet.cs:28-48);
+        what is worn under it has Shades of its own."""
+        sets = [p[2] or grp["set"] for grp in info["groups"] + info["extra"] for p in grp["pieces"]]
+        return dress.sets_move(self.palette_set, sets)
 
     def palettes_of(self, setup, models_over):
         """[(palette, surfaces)]: the palettes a Setup's paletted pictures are
@@ -461,6 +533,7 @@ class Builder:
                 "layers": len(layers), "sources": sources, "base": base, "bases": bases,
                 "base_uses": sorted(used.get(base, ())),
                 "base_rgb": [((c >> 16) & 255, (c >> 8) & 255, c & 255) for c in (self.lib.palette(base) or [])]}
+        info["shade_moves"] = self.shade_moves(info)
         return layers, base, info
 
     def piece_info(self, piece_list, group_set, shade):
@@ -494,6 +567,8 @@ class Scene:
         self.part_scenes = {}         # part index -> that worn part alone, in its colours
         self.worn_rgba = {}           # (part, shown 0x05) -> (w, h, RGBA) as worn
         self.texture_uses = {}        # (part, shown 0x05) -> (its palette, the colours it uses)
+        # (part, shown 0x05) -> the palette a swapped-in picture names, when drawn through another
+        self.drawn_for = {}
         self.colours = None           # a Setup's colours through a new ClothingBase: Worker.creature_colours
         self.body = None              # {part index: slot} (core.dat.slots.body_slots)
         self.where = []               # (x, z) of each part in the Default pose
@@ -505,5 +580,6 @@ class Scene:
         self.missing = []         # (part index, model id not in the dat)
         self.centre, self.radius = (0.0, 0.0, 0.0), 1.0
         self.default_script = 0   # a Setup's default PhysicsScript (0x33...), 0 for none
+        self.default_tables = (0, 0, 0)   # its default MotionTable, SoundTable and PhysicsScriptTable, 0 for none
         self.effects = None       # core.dat.particles.Gathered, when read for this request
         self.effects_key = None   # (Setup, placement) whose effects go with what is shown, None for none

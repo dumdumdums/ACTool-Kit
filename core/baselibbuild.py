@@ -29,7 +29,7 @@ over every weenie's server-only property types; the patches' own
 patches' (`compile-world.bat`, `compile-patches.bat`): each keyed file deletes its key
 and inserts it again, so a later file for the same key replaces the earlier one, and
 a file that only deletes removes it. So roots are given most authoritative first (the
-patches, then ACE-World, as `tools/build_index.py`'s are) and applied last first;
+patches, then ACE-World, as `tools/build index.py`'s are) and applied last first;
 within one root files go in path order, and two files there with the same key are
 reported (the later wins). Every file walked ends with one fate - kept, replaced,
 deleted by a patch, a delete applied, or skipped with a reason - and `Build.check`
@@ -81,6 +81,8 @@ import re
 import sqlite3
 import zipfile
 
+from . import safewrite
+
 FORMAT = 1
 CHUNK = 256 * 1024
 PRESET = 6
@@ -120,7 +122,6 @@ KINDS = (
     (SCRIPTS, "EmoteScript files", False),
     (PCAP, "Weenies from PCAP data alone (not in a stock server's database)", True),
 )
-NUMERIC = {k for k, _, n in KINDS if n}
 SKIP_DIRS = {
     "1-Base": "the schema, which ACE's release ships with the server",
     "2-BaseUpdates": "schema changes",
@@ -440,17 +441,23 @@ class Build:
     def write(self, path, chunk=CHUNK, preset=PRESET):
         """Write the library to `path` (replaced whole; written beside it first)."""
         self.check()
-        tmp = path + ".actk-tmp"
-        if os.path.exists(tmp):
-            os.remove(tmp)
-        db = sqlite3.connect(tmp)
+        tmp, fd = safewrite.make_temp(path)       # a name of this write's own: two builds never share one
+        os.close(fd)                              # SQLite opens the empty file itself
         try:
-            self._fill(db, chunk, preset)
-            db.commit()
-            db.execute("VACUUM")
-        finally:
-            db.close()
-        os.replace(tmp, path)
+            db = sqlite3.connect(tmp)
+            try:
+                self._fill(db, chunk, preset)
+                db.commit()
+                db.execute("VACUUM")
+            finally:
+                db.close()
+            safewrite.replace(tmp, path)
+        except BaseException:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise
 
     def _fill(self, db, chunk, preset):
         db.executescript("""

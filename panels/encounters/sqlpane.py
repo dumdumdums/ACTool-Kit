@@ -41,6 +41,7 @@ from PySide6.QtCore import QObject, QSize, Qt, Signal
 from PySide6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from core import baseace
+from core import gcwindow
 from core.roomy import Pages
 from core.encounter import canvas as cv
 from core.encounter import copies as cp
@@ -90,6 +91,7 @@ class _Writer(QObject):
             if self._busy:
                 return
             self._busy = True
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
@@ -184,7 +186,8 @@ class SqlPane(QWidget):
 
     def _enable(self):
         # read-only while its first text is on the way; typing already there stays editable
-        on = self.wcid is not None and not self.readonly and (self.dirty or not self.waiting)
+        on = (self.wcid is not None and not self.readonly and (self.dirty or not self.waiting)
+              and not self.builder.read_only())
         self.edit.set_editable(on)
 
     def note(self, text):

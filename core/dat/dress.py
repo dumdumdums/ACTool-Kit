@@ -43,10 +43,13 @@ colours are right in game, draws the body's own pictures the same way. The
 palette sets agree that a range takes its palette's colours at its own indices:
 of 1,045 clothing ranges whose set has more than one palette, the palettes differ
 inside the range alone in 465 and at its start (0 to its length) alone in 1.
+
+A picture swapped onto a surface (a ClothingBase's texture swap) is coloured as
+the picture it replaces is, not by the palette it names: `core.dat.meshes.Resolver.look` decides by the surface's own
+picture.
 """
 import struct
 
-HEAD = 16
 SKIN, HAIR, EYES = (0, 192), (192, 64), (256, 64)     # colours, from units 0x00/0x18 ...
 MAX_SUBPALETTES = 255                                  # one byte on the wire
 
@@ -172,10 +175,14 @@ def effect_for(cloth, setup):
 
 def option_for(cloth, template):
     """The sub-palette effect ACE uses for a PaletteTemplate: that one, else
-    the first; None when the ClothingBase has none."""
+    the first; with no PaletteTemplate (None), option 0 if the ClothingBase
+    has one, else the first (`palOption = 0` unless set:
+    WorldObject_Networking.cs:945-953, Creature_Networking.cs:194-203). None
+    when the ClothingBase has none."""
     if not cloth.subpalettes:
         return None
-    return template if template in cloth.subpalettes else next(iter(cloth.subpalettes))
+    key = 0 if template is None else template
+    return key if key in cloth.subpalettes else next(iter(cloth.subpalettes))
 
 
 def pieces_of(cloth, option, g, pieces=None):
@@ -205,6 +212,33 @@ def join(piece_list, i):
     if o + n != o2:
         return list(piece_list)
     return piece_list[:i] + [(o, n + n2, ps)] + piece_list[i + 2:]
+
+
+SHADE_TIP = "The item's Shade: picks each range group's palette from its set"
+SHADE_ONE = "Shade changes nothing here: this look's palette sets hold one palette each"
+SHADE_NONE = "Shade changes nothing here: this look has no colour ranges"
+
+
+def sets_move(palette_set, sets):
+    """Whether a Shade changes anything on ranges taking these palette sets: some set holds
+    more than one palette. A set of one palette gives that palette at any Shade
+    (PaletteSet.cs:28-48). The one rule the Appearance editor's and the NPC Builder's Shade
+    controls share."""
+    return any(len(members(palette_set, ps)) > 1 for ps in sets)
+
+
+def option_moves(palette_set, cloth, template):
+    """(whether a Shade changes anything, whether the look has any colour range at all) for a
+    ClothingBase worn at a PaletteTemplate (None: its own): the groups of the option ACE
+    uses (`option_for`)."""
+    option = option_for(cloth, template)
+    groups = cloth.subpalettes.get(option, []) if option is not None else []
+    return sets_move(palette_set, [ps for ps, _r in groups]), bool(groups)
+
+
+def shade_tip(moves, ranged):
+    """The tip of a Shade control: the live one, or why it is greyed."""
+    return SHADE_TIP if moves else SHADE_ONE if ranged else SHADE_NONE
 
 
 def at_shade(palette_set, pset, shade):

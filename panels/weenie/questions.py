@@ -4,11 +4,12 @@ each on the panel, so a test can replace them).
 Split out of `view.py` with no change in behaviour.
 """
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
-                               QLineEdit, QMessageBox, QPushButton, QVBoxLayout)
+                               QLineEdit, QMessageBox, QVBoxLayout)
 
 from core import projectfolders
 from core.projects import KINDS as PROJECT_KINDS, shown as kind_shown
 from core.weenie.identity import filename_for
+from core.weenie.newweenie import ask_anyway
 
 from .common import _as_number
 
@@ -47,8 +48,7 @@ def ask_new_weenie(parent, about, name, wcid=None, hint=""):
     return (n if isinstance(n, int) else None, named.text())
 
 
-def ask_kind(parent, guess, label_now, wcid_for=None, keep=None, stock=None, project=None, listed=None,
-             why=""):
+def ask_kind(parent, guess, label_now, wcid_for=None, keep=None, stock=None, project=None, why=""):
     """The Kind choice for a weenie saved into a project: (kind, write the Template
     label) or None when he backs out. Its kinds are `core.projects.KINDS`, `guess`
     preselected; the tick is offered for the kinds a label tells
@@ -65,8 +65,7 @@ def ask_kind(parent, guess, label_now, wcid_for=None, keep=None, stock=None, pro
     follows at once.
 
     With `project` the question names the project the file goes into (always the
-    current one); with `listed` too - the list is showing another project's files -
-    it says that one is only what the list shows.
+    current one).
 
     With `why` (`projectfolders.kind_of_sql_why`) one short line under the drop-down
     says why `guess` was guessed, shown only while the guessed kind is the one picked."""
@@ -165,11 +164,6 @@ def ask_kind(parent, guess, label_now, wcid_for=None, keep=None, stock=None, pro
             name_file()
         v.addWidget(hint)
     v.addWidget(buttons)
-    if listed and project:
-        # the list shows another project: say which one the file goes into, and that looking
-        # at a project does not make it the current one
-        said.setText(said.text() + f" The list is showing project {listed}'s weenies; the copy goes into "
-                     f"{project}, the current project, not into {listed}.")
     box.kinds, box.tick, box.wcid, box.hint, box.said = kinds, tick, wcid, hint, said      # for a picture of it
     box.keep, box.file_line, box.why_line = keep_box, file_line, why_line
     if getattr(parent, "look_at_question", None) is not None:
@@ -208,33 +202,6 @@ def ask_keep(parent, wcid, name):
 
 NO_RANGE = ("No current project, so there is no WCID range to take another number from: pick a "
             "project in the Project menu to give the copy its next free WCID.")
-
-
-def ask_renumber(parent, old, new, old_file, new_file):
-    """Save with a changed WCID: "new" (a new weenie in `new_file`, `old_file` left
-    as it is - the default), "renumber" (the file written as `new_file`, `old_file`
-    removed) or None to go back. A button a line, each saying all it does, so no
-    label is cut short however wide the words are drawn (Windows draws them wider)."""
-    box = QDialog(parent)
-    box.setWindowTitle("The WCID was changed")
-    said = QLabel(f"This weenie was {old} when it was opened and is {new} now. "
-                  "Nothing has been written yet.")
-    said.setWordWrap(True)
-    made = QPushButton(f"Save as a new weenie {new} ({old_file} stays as it is)")
-    moved = QPushButton(f"Renumber this weenie (saved as {new_file}; {old} no longer exists)")
-    back = QPushButton("Cancel")
-    got = []
-    made.clicked.connect(lambda _c=False: (got.append("new"), box.accept()))
-    moved.clicked.connect(lambda _c=False: (got.append("renumber"), box.accept()))
-    back.clicked.connect(lambda _c=False: box.reject())
-    made.setDefault(True)
-    v = QVBoxLayout(box)
-    v.addWidget(said)
-    for b in (made, moved, back):
-        v.addWidget(b)
-    box.made, box.moved, box.back = made, moved, back        # for a test, and a picture of it
-    box.exec()
-    return got[0] if got else None
 
 
 def ask_copy(parent, text, yes_label):
@@ -284,10 +251,7 @@ def ask_es_over(parent, name, diff):
 
 
 def ask(parent, title, text):
-    """Save anyway, or go back: True only for "Save anyway". The default is to go back."""
-    box = QMessageBox(QMessageBox.Question, title, text, QMessageBox.NoButton, parent)
-    yes = box.addButton("Save anyway", QMessageBox.AcceptRole)
-    back = box.addButton("Go back", QMessageBox.RejectRole)
-    box.setDefaultButton(back)
-    box.exec()
-    return box.clickedButton() is yes
+    """Save anyway, or go back: True only for "Save anyway". The default is to go back.
+    One question for every WCID check, shared with the New weenie and Rename… windows
+    (`core.weenie.newweenie.ask_anyway`)."""
+    return ask_anyway(parent, title, text)

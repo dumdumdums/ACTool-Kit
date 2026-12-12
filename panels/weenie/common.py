@@ -4,14 +4,13 @@
 Split out of `view.py` with no change in behaviour (`view.py`'s docstring says which
 module holds what).
 """
-import os
 import re
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QStyledItemDelegate
 
 from core.propmeta import ENUMS, PROPERTY_OWNERS, is_flags, value_choices, value_enum_for
-from core.flagpicker import FlagEdit
+from core.flagpicker import FlagEdit, put as put_flags
 from core.search import attach_search, resolve_combo
 from core.weenie.csfmt import enum_get_name
 from core.weenie.sqlwrite import did_is_hex
@@ -116,8 +115,9 @@ class ValueDelegate(QStyledItemDelegate):
 
     def setModelData(self, editor, model, index):
         if isinstance(editor, FlagEdit):
-            v = editor.value()
-            model.setData(index, "" if v is None else str(v), Qt.EditRole)
+            note = put_flags(editor, model, index)
+            if note:
+                self.panel.status.setText(f"Not changed: {note}")
             return None
         if not isinstance(editor, QComboBox):
             return super().setModelData(editor, model, index)
@@ -161,46 +161,20 @@ def _as_number(text):
         return None
 
 
-STOCK = "stock:"                 # a list row of ACE's own weenie: "stock:<WCID>", as Property search's
+STOCK = "stock:"                 # ACE's own weenie read: "stock:<WCID>", as Property search's rows
 SQL_TAB = "SQL"
-TEMPLATES_VIEW = "Templates"
 PCAP_KIND = "pcap weenies"          # core/baselibbuild.py PCAP: the library's supplement
-PCAP_MARK = "  [PCAP]"               # after such a weenie's name in the Base ACE (library) list
 WHOSE_PCAP = "The PCAP weenie"
 EDIT_TEMPLATE = "Edit this template"
-LIBRARY_LABEL, NEW_WEENIE = "Current library:", "New weenie…"
 EDIT_ICON, EDIT_LOOK = "Edit Icon", "Edit appearance"
-ROW_BUTTON_GAP = 14              # between a row's description and its button
 LOCK_TEMPLATE = "Lock (read-only)"
 WHOSE_STOCK = "ACE's own"
-PROJECT_VIEWS = ("project", "templates")     # the list choices that show one project's folders
-PICK = "project:"                # a drop-down entry's data for a project: PICK + its name
-CURRENT_MARK = " (current)"
-PICK_ORDINARY = 12                # letters of a project's name the drop-down's least width has room for, whole, with "Project: " and "(current)"
-THIS_LIST = "This list: "          # the bold line beside the drop-down says what the list is, not the weenie open
-NO_FOLDERS = "project {} has no folders yet: assign one in the Project panel"
-NO_WEENIES = "Project {} has no weenies yet"
-# his: with a current project the empty list's hint names it, not the optional Weenie folder
 OPEN_FILE = "Open a file\u2026"      # File ▸ Open, once the button "Open file…"
-NOTHING_NO_PROJECT = "Nothing open: pick a project in the Project menu, or use File \u25b8 Open a file\u2026"
-FOLDER_ALTERNATIVE = "(Folders ▸ Weenie folder lists a folder of weenies without a project.)"
-NOTHING_NO_FOLDERS = ("Nothing open: project {} has no folders yet: assign one in the Project panel, "
-                      "or use File \u25b8 Open a file\u2026")
-NOTHING_PROJECT = ("Nothing listed yet: choose \"{entry}\" in {label} to list {name}'s weenies, "
-                   "or File \u25b8 {new} to start one")
 AS_TEMPLATE = "Save as template"
 NO_WEENIE = "Open a weenie first"
 SAVE, SAVE_AS = "Save weenie", "Save weenie as\u2026"     # File's rows
 TEMPLATE_PROMPT = "weenie.template"          # core/prompts.py: the save confirmation that can be turned off
 
-
-def _shown_name(path):
-    return path if path.startswith(STOCK) else os.path.basename(path)
-
-
-def _file_label(row):
-    """What the file list's search reads for a (path, wcid, name) row."""
-    return f"{row[1]} {row[2] or ''}"
 
 
 
@@ -217,8 +191,8 @@ def first_row_line(text, wcid):
 # How long after the last edit its draft is written. Long enough that typing a
 # value does not write once per key; short enough that a crash loses a moment.
 DRAFT_DELAY_MS = 800
-# How many weenies with unsaved edits the startup notice names
-DRAFTS_LISTED = 5
+# a weenie tab's work in the window's closing question (`weenietab.py`)
+TAB_UNSAVED = "Weenie tab"
 
 
 def _html(text):
@@ -228,24 +202,3 @@ def _html(text):
 
 def _name(table, ty):
     return enum_get_name(PROPERTY_OWNERS[table], ty) or str(ty)
-
-
-def _coerce(text, previous, table):
-    """Keep a cell's value in the type its table holds."""
-    t = (text or "").strip()
-    if table == "weenie_properties_string":
-        return text
-    if t == "" or t.lower() == "null":
-        return None if previous is None else default_for(table)
-    if table == "weenie_properties_bool":
-        return t.lower() in ("true", "1", "yes")
-    if table == "weenie_properties_float":
-        try:
-            return float(t)
-        except ValueError:
-            return previous
-    try:
-        return int(t, 16) if t.lower().startswith("0x") else int(t)
-    except ValueError:
-        return previous
-

@@ -145,12 +145,6 @@ _TITLES = {v: k for k, v in ENUMS["CharacterTitle"].items()}
 _MOTIONS = dict(D.GESTURES[1:])            # the four the builder offers, by words
 
 
-def row_label(a):
-    """A row's kind in words (its ACE name for one that is not edited here)."""
-    k = P.row_kind(a)
-    return LABELS.get(k) or P.TYPE_NAME.get(a.get("type"), str(a.get("type")))
-
-
 def _item(names, wcid):
     wcid = int(wcid or 0)
     return f"{names.get(wcid) or 'WCID'} ({wcid})"

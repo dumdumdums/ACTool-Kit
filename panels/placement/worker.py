@@ -18,7 +18,8 @@ import time
 from PySide6.QtCore import QObject, Signal, Slot
 
 from core import baseace, dungeonnames, placeedit, placeguids, placeland, placelist, placement, placeworld
-from core.dat import cells, models
+from core.landblock import landblocklist
+from core.dat import cells, models, spelltable
 from core.dat.container import CELL, PORTAL, Dat, DatError, SearchedDat
 from core.dat.footprint import Footprints
 from core.weenie.index import Cache, cache_path_for, index_folder
@@ -37,8 +38,8 @@ class Worker(QObject):
     server_ready = Signal(object)              # a placeguids.ServerGuids
     base_ready = Signal(object)                # a placeguids.BaseIndex
     base_file_ready = Signal(object)           # (landblock, a BaseFile, a Reading of its file)
-    generator_ready = Signal(object)           # (wcid, Facts or None, its generator rows)
     dungeon_names_ready = Signal(object)       # {landblock: [names]} from the folders' portals
+    spells_ready = Signal(object)              # ({spell id: Spell} of the portal dat's spell table, "" or why not)
 
     def __init__(self, cache_root=None, guid_cache_root=None, base_cache_root=None,
                  list_cache_root=None):
@@ -102,15 +103,8 @@ class Worker(QObject):
             out["landblocks"], out["land"] = kept.rows, kept.land
             self.opened.emit(out)
             return
-        found = cells.landblocks_with_cells(cell)
-        out["land"] = cells.landblocks_with_land(cell)
-        rows = []
-        for i, (lb, ids) in enumerate(sorted(found.items())):
-            if self.cancel:
-                break
-            rows.append((lb, cells.kind_of(cell, lb), len(ids)))
-            if (i + 1) % 200 == 0:
-                self.progress.emit("Sorting landblocks", i + 1, len(found))
+        rows, out["land"] = landblocklist.make_rows(
+            cell, lambda: self.cancel, lambda done, total: self.progress.emit("Sorting landblocks", done, total))
         out["landblocks"] = rows
         if not self.cancel:
             placelist.save(self.list_cache_root, self.cell_path, key, rows, out["land"], cell.ordered)
@@ -142,6 +136,21 @@ class Worker(QObject):
         except models.ModelError:
             return None
         return [(x, y, 0.0) for x, y in got[0]] if got else None
+
+    @Slot()
+    def read_spells(self):
+        """The portal dat's spell table, for the Traps tab's spell lists (`core.traps.offered`):
+        read once for the dat open, never on the window's thread."""
+        if self.portal_dat is None:
+            self.spells_ready.emit(({}, "No portal dat is open."))
+            return
+        try:
+            blob = self.portal_dat.read(spelltable.FILE_ID)
+            got = spelltable.read(blob) if blob else {}
+        except (DatError, spelltable.SpellTableError) as err:
+            self.spells_ready.emit(({}, f"The spell table could not be read: {err}"))
+            return
+        self.spells_ready.emit((got, "" if got else "Your portal dat holds no spell table."))
 
     @Slot(object)
     def read_footprints(self, setups):
@@ -258,17 +267,6 @@ class Worker(QObject):
     def read_base_file(self, lb, found):
         """One landblock's base file, read as "Load SQL…" reads one."""
         self.base_file_ready.emit((lb, found, placement.read_files([found.path])))
-
-    @Slot(object, int)
-    def read_generator(self, folders, wcid):
-        """One weenie's facts and generator rows, from the first folder that has
-        it: the generator the "Relative placement generator" page opens."""
-        paths = {}
-        for path, w, _name in self._index(folders):
-            if w == wcid:
-                paths.setdefault(w, []).append(path)
-        facts, gens = placement.facts_from_files(paths, {wcid})
-        self.generator_ready.emit((wcid, facts.get(wcid), gens.generators))
 
     def close(self):
         for dat in (self.cell_dat, self.portal_dat):

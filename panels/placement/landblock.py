@@ -1,4 +1,4 @@
-"""The landblock shown: the dats and the landblock list, a landblock opened and its
+"""The landblock shown: the dats, a landblock opened and its
 floor plan, placements read, Base ACE's placements, and what is laid out on the map
 (`view.py`'s docstring says how the editor works).
 
@@ -8,14 +8,13 @@ change in behaviour.
 import copy
 import os
 
-from PySide6.QtCore import QEvent, Qt
-
-from core import (baseace, landblockfiles, placeedit, placeland, placement, placephysics, placescenery,
+from core.landblock import landblockfiles
+from core import (baseace, placeedit, placeland, placement, placephysics, placescenery,
                   settings, places as places_mod)
 from core.dat import graphicsizes, cells
 
-from .common import (BASE_ONLY, CENTRE_LEAST, colour_for, em, EVERY_LEVEL, GENERATOR, INSTANCES, K, LIST_EM,
-                     LIST_SHARE, LOOKING, native, NO_CELL_DAT, NO_PORTAL_DAT, open_land_said, thing_frame)
+from .common import (colour_for, EVERY_LEVEL, GENERATOR, INSTANCES, K, LOOKING, native, NO_CELL_DAT,
+                     NO_PORTAL_DAT, open_land_said, PAST_ROW_TEXT, thing_frame)
 
 
 class LandblockShown:
@@ -45,30 +44,31 @@ class LandblockShown:
 
     def open_dats(self, cell, portal):
         self.cell_path, self.portal_path = cell, portal
-        self.lb_model.land = None
         if not (cell and portal):
             self.dat_open = self.dat_opening = False
             self.plan = None
-            self._fill_from_base()
             self.say(NO_CELL_DAT if not cell else NO_PORTAL_DAT)
             return
         self.plan, self.landblock = None, None
-        self.dat_opening = True        # the list is the dat's alone: base ACE's waits for it
-        self.lb_model.set_rows([])
-        self._filter()
+        self.dat_opening = True
         self.say(f"Opening {os.path.basename(cell)} and {os.path.basename(portal)}…")
+        if self.asked_early == (cell, portal):
+            self.asked_early = None        # asked as the page was being made (`ask_early`)
+            return
+        self.asked_early = None
         self.want_open.emit(cell, portal)
 
-    def _fill_from_base(self):
-        """With no cell dat open the landblocks are the ones base ACE's files place
-        something on, named; the floor plan needs the cell dat."""
-        if self.dat_open or self.dat_opening:
-            return
-        got = self.base
-        rows = [] if got is None else [(lb, BASE_ONLY, f.count)
-                                       for lb, f in sorted(got.where.items())]
-        self.lb_model.set_rows(rows)
-        self._filter()
+    def ask_early(self):
+        """Ask the worker for Base ACE's landblocks and the dats before the page's widgets
+        are made, so it reads while they are built: it began only after them, 0.47 s into
+        his warm opening. The list and the status line are set at the end of the
+        build (`open_dats`, which then does not ask again); no answer is taken before it,
+        the window's thread being in the build."""
+        self._read_base()
+        cell, portal = self._find_dats()
+        if cell and portal:
+            self.asked_early = (cell, portal)
+            self.want_open.emit(cell, portal)
 
     def _opened(self, got):
         if (got["cell"], got["portal"]) != (self.cell_path, self.portal_path):
@@ -77,20 +77,14 @@ class LandblockShown:
         self.dat_opening = False
         if got["error"]:
             self.dat_open = False
-            self.lb_model.land = None
-            self.lb_model.set_rows([])
             self.say(f"Could not open the dats: {got['error']}")
             return
         self.dat_open = True
+        self.want_spells.emit()             # the Traps tab's spell lists, from the portal dat
         rows = got["landblocks"]
-        land = got.get("land")
-        self.lb_model.land = set(land) if land is not None else {r[0] for r in rows}
-        self.lb_model.set_rows(rows)
         dungeons = sum(1 for r in rows if r[1] == cells.DUNGEON)
-        self.id_said = None
         self.say(f"{dungeons:,} dungeon landblock(s); {len(rows) - dungeons:,} more with "
                  f"cells (the insides of buildings, or no LandblockInfo). Pick one.")
-        self._filter()          # after the line above: a full id typed meanwhile is spoken of
         if self.landblock is not None:
             # one was opened while the dats were still being read (base ACE's list, or a
             # handoff): its floor plan was never asked for, and it is not replaced by
@@ -98,82 +92,6 @@ class LandblockShown:
             self.plan_said = self.plan_land_said = ""
             self.say(f"Reading landblock {self.dungeon_names.label(self.landblock)}…")
             self.want_plan.emit(self.landblock)
-            return
-        last = settings.load_value(K + "landblock", None, int)
-        if last is not None and self.lb_model.row_of(last) >= 0:
-            self.lb_list.setCurrentIndex(self.lb_model.index(self.lb_model.row_of(last), 0))
-
-    def _id_why(self, lb):
-        """One line for a landblock id typed in full that the dat does not offer."""
-        if self.dat_opening:
-            return f"0x{lb:04X}: your dats are still being read; it can be opened in a moment."
-        if not self.dat_open:
-            if not self.cell_path:
-                how = "set Folders \u25b8 Client cell dat"
-            elif not self.portal_path:
-                how = "set Folders \u25b8 Client portal dat"
-            else:
-                how = "the client dats could not be opened"
-            return (f"0x{lb:04X} is not on the list, and the list is only looked up in the "
-                    f"client's dats: {how}.")
-        return (f"0x{lb:04X} is not a landblock in your client's cell dat: it has no ground "
-                f"and no cells there.")
-
-    def _enter_in_find(self):
-        """Enter in the find box opens the landblock a full id names, when it is offered."""
-        lb = self.lb_model.exact
-        if lb is not None and self.lb_model.has_exact():
-            self.open_landblock(lb)
-
-    def _list_moved(self, _pos, index):
-        """The handle between the list and the map was dragged: the width is his now."""
-        if index == 1:
-            self._list_dragged = True
-            settings.save_value(K + "listdragged", True)
-
-    def _list_room(self):
-        """The width the landblock list's pane needs for its typical names: the 9th
-        tenth's of the rows' words by the font's measure, the scroll bar, the frame and
-        some slack - at most LIST_EM digit widths and LIST_SHARE of the window."""
-        lv = self.lb_list
-        fm = lv.fontMetrics()
-        widths = sorted(fm.horizontalAdvance(self.lb_model.data(self.lb_model.index(r, 0)))
-                        for r in range(min(self.lb_model.rowCount(), 3000)))
-        if not widths:
-            return 0
-        typical = widths[min(len(widths) - 1, int(len(widths) * 0.9))]
-        extra = lv.verticalScrollBar().sizeHint().width() + 2 * lv.frameWidth() + 16
-        total = sum(self.split.sizes()) or 1000
-        return min(typical + extra, em(fm, LIST_EM), int(total * LIST_SHARE))
-
-    def _widen_list(self):
-        """Open the list's pane wider when its names are cut: the room comes from the
-        map's pane, never taking it under its least. Only ever wider, and not once he
-        has dragged the list's handle."""
-        if self._list_dragged or not hasattr(self, "split"):
-            return
-        want = self._list_room()
-        sizes = self.split.sizes()
-        if want <= sizes[0]:
-            return
-        give = min(want - sizes[0], max(sizes[1] - CENTRE_LEAST, 0))
-        if give > 0:
-            self.split.setSizes([sizes[0] + give, sizes[1] - give, sizes[2]])
-
-    def _filter(self, *_a):
-        settings.save_value(K + "buildings", self.with_buildings.isChecked())
-        self.lb_model.set_filter(self.search.text(), self.with_buildings.isChecked())
-        if not self.lb_model.has_exact():
-            if self.id_said is None:
-                self.id_said = self.said
-            self.say(self._id_why(self.lb_model.exact))
-        elif self.id_said is not None:
-            was, self.id_said = self.id_said, None
-            self.say(was)
-        if self.landblock is not None and self.lb_model.row_of(self.landblock) >= 0:
-            self.lb_list.selectionModel().blockSignals(True)
-            self.lb_list.setCurrentIndex(self.lb_model.index(self.lb_model.row_of(self.landblock), 0))
-            self.lb_list.selectionModel().blockSignals(False)
 
     def _progress(self, what, done, total):
         self.progress_bar.setRange(0, max(total, 1))
@@ -185,43 +103,8 @@ class LandblockShown:
         self.progress_bar.show()
 
     # ---- a landblock ----------------------------------------------------------
-    def _pick_landblock(self, current, _previous=None):
-        lb = current.data(Qt.UserRole) if current.isValid() else None
-        if lb is None:
-            return
-        self.open_landblock(lb)
-
-    def eventFilter(self, obj, event):
-        """A double click on the landblock list's row for the landblock already open
-        reads it again (`read_again`); taken from the double-click event itself, as a
-        list refilled between the two clicks voids the view's own signal (Traps)."""
-        if event.type() == QEvent.MouseButtonDblClick and obj is self.lb_list.viewport() \
-                and event.button() == Qt.LeftButton:
-            idx = self.lb_list.indexAt(event.position().toPoint())
-            lb = idx.data(Qt.UserRole) if idx.isValid() else None
-            if lb is not None and lb == self.landblock:
-                self.read_again()
-                return True
-        return super().eventFilter(obj, event)
-
-    def read_again(self):
-        """The landblock open, read again: what is built here is let go, after the usual question when it is
-        changed; the project's file for it and Base ACE's are read again from disk, and
-        it is laid out anew. SQL loaded or a file opened for it stays loaded."""
-        lb = self.landblock
-        if lb is None or not self._may_drop(f"read 0x{lb:04X} again"):
-            return
-        self.building = self.stashed = None
-        self.pending.pop(lb, None)
-        self.moved.pop(lb, None)
-        self.version_cache.clear()
-        self._refresh_own()
-        self.base_read.pop(lb, None)
-        self.open_landblock(lb)
-
     def open_landblock(self, lb):
         if lb != self.landblock and not self._may_drop("open another landblock"):
-            self._filter()
             return
         self.building, self.sel_item = None, None
         self.looking_base, self.stashed = False, None
@@ -229,9 +112,6 @@ class LandblockShown:
         self.opened_empty.pop(lb, None)    # and an empty file opened for it is let go
         self.left_out.pop(lb, None)        # and a file without them is asked about again
         self.landblock = lb
-        if self.search.text() and self.lb_model.row_of(lb) < 0:
-            self.search.setText("")        # opened from elsewhere (Dereth Surface): the filter was for another one
-        self._filter()                     # and the list shows the one open as picked
         self._find_version()
         self.plan_said = self.plan_land_said = ""
         if self.plan is not None and self.plan.landblock != lb:
@@ -242,7 +122,6 @@ class LandblockShown:
         self._recompose()
         self._fill_generators()
         self._want_base_file()
-        settings.save_value(K + "landblock", lb)
         self._update_edit_state()         # the tools over the map: shown before the fit
         if not self.dat_open:
             self.plan_said = "no floor plan (set Folders \u25b8 Client cell dat)"
@@ -277,8 +156,8 @@ class LandblockShown:
                      f"under the roof): drawn dimmed, not offered to build on")
         # the landblock's name goes in front when it is said (_say_landblock): a name
         # typed or found later is then said too
-        self.plan_said = (f"{len(plan.cells):,} cells{refused}, {len(plan.levels)} level(s)"
-                          + shell)
+        counted = len(plan.cells) - len(getattr(plan, "past", ()))
+        self.plan_said = f"{counted:,} cells{refused}, {len(plan.levels)} level(s)" + shell
         land = getattr(plan, "land", None)
         self.plan_land_said = ""
         if land is not None:                 # open land (core/placeland.py)
@@ -311,23 +190,32 @@ class LandblockShown:
     def _draw_floors(self):
         if self.plan is None:
             self.map.set_floors([], [], [])
+            self._traps_refresh()
             return
         lv = self.current_level()
         shells = getattr(self.plan, "shells", set())
+        past = getattr(self.plan, "past", set())
+        # the cells past the landblock's count: left out, or drawn apart, faded
+        floors = [f for f in self.plan.floors() if f[0] not in past]
         if lv is None:                     # every level: a shell's floors dimmed
-            floors = self.plan.floors()
             shown = [f for f in floors if self.plan.cells[f[0]].level not in shells]
             dimmed = [f for f in floors if self.plan.cells[f[0]].level in shells]
         else:
-            shown = self.plan.floors(lv)
-            dimmed = [f for f in self.plan.floors() if self.plan.cells[f[0]].level != lv]
+            shown = [f for f in floors if self.plan.cells[f[0]].level == lv]
+            dimmed = [f for f in floors if self.plan.cells[f[0]].level != lv]
         outline = [o[:4] for o in self.plan.outline if lv is None or o[4] == lv]
-        self.map.set_floors(shown, dimmed, outline)
+        extra, extra_outline = [], []
+        if past and self.past_box_on:
+            extra = [f for f in self.plan.floors(lv) if f[0] in past]
+            extra_outline = [o[:4] for o in getattr(self.plan, "past_outline", ()) if lv is None or o[4] == lv]
+        self.map.set_floors(shown, dimmed, outline, extra, extra_outline)
+        self._traps_refresh()
 
     def fit(self):
         bounds = None
         if self.plan is not None:
-            bounds = self.plan.bounds(self.current_level()) or self.plan.bounds()
+            on = self.past_box_on          # fitted to the cells drawn
+            bounds = self.plan.bounds(self.current_level(), past=on) or self.plan.bounds(past=on)
             if getattr(self.plan, "land", None) is not None and self.map.show_ground:
                 b = (0.0, 0.0, placeland.BLOCK, placeland.BLOCK)           # open land: the whole landblock
                 bounds = b if bounds is None else (min(bounds[0], b[0]), min(bounds[1], b[1]),
@@ -492,6 +380,10 @@ class LandblockShown:
             return
         said = self.dungeon_names.label(self.landblock)
         plan_said = self.plan_said
+        past = self.plan.past_said() if self.plan is not None and hasattr(self.plan, "past_said") else ""
+        if past and plan_said:               # hidden unless the Legend's tick shows them
+            plan_said += (f"; {past}, {'drawn faded' if self.past_box_on else 'hidden'} "
+                          f"(the Legend's \"{PAST_ROW_TEXT}\")")
         if self.plan_land_said and self.open_land_box.isChecked():
             plan_said = f"{plan_said}; {self.plan_land_said}" if plan_said else self.plan_land_said
         parts = [x for x in (plan_said, self.count_said, self.base_said) if x]
@@ -526,13 +418,13 @@ class LandblockShown:
         self.progress_bar.hide()
         self.base = got
         self._gate()
-        self._fill_from_base()
         bad = (f"; {len(got.unread):,} did not read whole ({os.path.basename(got.unread[0][0])}: "
                f"{got.unread[0][1]})") if got.unread else ""
         where = self.baseace.said(baseace.LANDBLOCKS).split(": ", 1)[-1]
         self.say(f"Base ACE: {len(got.where):,} landblocks in {got.files:,} file(s), from "
                  f"{where}{bad}")
         self._want_base_file()
+        self.copy_when_listed()             # a Make project copy asked before the listing came is made now
 
     def _want_base_file(self):
         """Ask the worker for the base file of the landblock shown, when it is
@@ -587,7 +479,6 @@ class LandblockShown:
     def _base_folders_changed(self):
         self.base, self.base_read, self.base_asked = None, {}, None
         self.base_off = set()
-        self._fill_from_base()
         self._gate()
         self._read_base()
         self._base_changed()
@@ -707,6 +598,7 @@ class LandblockShown:
                 self.flagged |= {i, j}
         items = []
         named = {}                          # each weenie's hover text, worked out once
+        self.hearers = {}                   # each listener's signal-hearing circle, once a weenie
         self.reaches = {}                   # each hot spot's reach, worked out once a weenie
         for i, t in enumerate(self.things):
             f = facts.get(t.wcid)
@@ -714,6 +606,10 @@ class LandblockShown:
                 got_reach = self._reach_of(f)
                 if got_reach is not None:
                     self.reaches[t.wcid] = got_reach
+            if t.wcid not in self.hearers and not t.treasure and f is not None:
+                got_hear = placeedit.hear_reach(f, self.bodies.get(f.setup) if f.setup else None)
+                if got_hear is not None:
+                    self.hearers[t.wcid] = got_hear
             outline = wire = frame = None
             got = self.footprints.get(f.setup) if f is not None and f.setup else None
             if got and len(got[0]) >= 3:
@@ -735,6 +631,9 @@ class LandblockShown:
                           "reach": None if t.treasure or t.wcid not in self.reaches
                           else self.reaches[t.wcid].radius,
                           "reach_clip": t.wcid in self.reaches and self.reaches[t.wcid].what == "Hot spot",
+                          "reach_what": self.reaches[t.wcid].what if t.wcid in self.reaches else None,
+                          "hear": None if t.treasure or t.wcid not in self.hearers
+                          else self.hearers[t.wcid].radius,
                           "shown": t.wcid not in self.hidden
                           and (lv is None or self.level_of(t) == lv)})
             # footprints can arrive after what is built was dropped and before the
@@ -756,6 +655,8 @@ class LandblockShown:
                                          "somewhere in here" if r else
                                          "somewhere near here (no GeneratorRadius)"))
         self.map.show_reach = self.reach_box_on
+        self.map.show_plates = self.plate_box_on
+        self.map.show_hearing = self.hear_box_on
         self.map.set_things(items)
         self._ask_checks()
         self.map.link_lines = self._link_lines()
@@ -764,8 +665,18 @@ class LandblockShown:
         elif self.anchor_picked and self.anchor_at is not None:
             self.map.selected = self.anchor_at
         self._update_template()
+        self._traps_refresh()              # the Traps tab's lines of fire follow the plan and the level
         self._fill_legend()
         self._fill_not_drawn()
+
+    def _spells_ready(self, got):
+        table, why = got
+        self.traps_page.set_spells(table, why)
+
+    def _traps_refresh(self):
+        tp = getattr(self, "traps_page", None)
+        if tp is not None:
+            tp.refresh(legend=False)
 
     def _scatter_rows_now(self, facts):
         """(rows, facts) to draw the Scatter squares from: the rows read, but for a

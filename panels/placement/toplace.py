@@ -20,7 +20,8 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QInputDialog, QLabel, QMenu, QPushButton, QVBoxLayout,
                                QWidget)
 
-from core import landblockfiles, projectfolders, toplace
+from core import projectfolders, toplace
+from core.landblock import landblockfiles
 from core.encounter import saved as sv
 from core.placedreader import PlacedReader, Runner
 from core.roomy import Flow, loose
@@ -195,9 +196,6 @@ class ToPlacePage(QWidget):
             self.refresh()
 
     # ---- the list ----------------------------------------------------------------------
-    def to_go(self):
-        done, total = toplace.counts(self.groups, self.states)
-        return total - done
 
     def refresh(self):
         self.states = toplace.status(self.groups, self.placed, self.live())
@@ -288,17 +286,6 @@ class ToPlacePage(QWidget):
         self.lines[(gi, ri)] = line
         return w
 
-    def _suggested(self, wcid):
-        """The landblock to open for `wcid` when none is: where another weenie of its group already
-        stands in the project's files, else where anything the page lists stands; None when nothing does."""
-        mine = [r.wcid for g in self.groups if any(r.wcid == wcid for r in g.rows) for r in g.rows]
-        for pool in (mine, [r.wcid for g in self.groups for r in g.rows]):
-            for w in pool:
-                if w != wcid and self.placed.get(w):
-                    return self.placed[w][0].landblock
-        return None
-
-    # ---- Place and Show ----------------------------------------------------------------
     def place(self, wcid):
         """Arm the map to place this weenie as a plain landblock instance with the next click."""
         v = self.view
@@ -306,15 +293,8 @@ class ToPlacePage(QWidget):
             for r in g.rows:
                 if r.wcid == wcid and r.name:
                     v.known_names[wcid] = r.name
-        if v.landblock is None:
-            lb = self._suggested(wcid)
-            if lb is None:
-                v.say(f"Open a landblock first (the list on the left; a test landblock of your own is a good "
-                      f"place to try it), then press Place again for {wcid}")
-            else:
-                v.search.setText(f"{lb:04X}")            # the list shows just that one, to open
-                v.say(f"Open landblock 0x{lb:04X} (the one in the list on the left): the rest of this "
-                      f"group already stands there. Then press Place again for {wcid}")
+        if v.landblock is None:          # a landblock tab always has one; a generator's heading places its own way
+            v.say(f"Open a landblock first, then press Place again for {wcid}")
             return False
         if v.mode() != "instances" or (v.building is not None and v.building.link_parent is not None):
             v.back_to_instances()
@@ -443,8 +423,6 @@ class ToPlacePage(QWidget):
                     f"{req['project']} in the Project menu first.")
         said = self.add(group)
         v = self.view
-        if hasattr(v, "tabs"):
-            v.tabs.setCurrentWidget(v.landblock_page)
         v.pages.setCurrentWidget(self)
         v.say(said)
         return said

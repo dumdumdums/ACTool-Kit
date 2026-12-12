@@ -50,6 +50,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QFileDialog, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from core.fileact import FileRow
+from core import gcwindow
 from core.encounter import canvas as cv
 from core.roomy import Flow
 from core import projectfolders, settings
@@ -111,6 +112,7 @@ class _Writer(QObject):
             if self._busy:
                 return
             self._busy = True
+        gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
@@ -214,7 +216,7 @@ class ScriptPane(QWidget):
 
     def _enable(self):
         # read-only while its first text is on the way; typing already there stays editable
-        on = self.wcid is not None and (self.dirty or not self.waiting)
+        on = self.wcid is not None and (self.dirty or not self.waiting) and not self.builder.read_only()
         self.edit.editor.setReadOnly(not on)
         self.reload_button.setEnabled(on)
         self.load_button.setEnabled(on)
@@ -365,6 +367,9 @@ class ScriptPane(QWidget):
         loaded."""
         if self.wcid is None:
             return False
+        if self.builder.read_only():
+            self.builder.refuse()
+            return False
         if self.dirty and not self.builder.panel.ask_yes(
                 f"The script of {self.label} has typing that is not applied. Replace it with a file?"):
             return False
@@ -397,6 +402,9 @@ class ScriptPane(QWidget):
     def save_file(self, path=None):
         """"Save .es…": the editor's text to a file. True when written."""
         if self.wcid is None:
+            return False
+        if self.builder.read_only():
+            self.builder.refuse()
             return False
         made = []
         if path is None:

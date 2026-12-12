@@ -4,19 +4,38 @@ followed.
 A mixin of `NpcBuilder` (view.py), moved from it as it was.
 """
 from PySide6.QtCore import QThread
-from core import settings
+from core import gcwindow
 from core import places as P
 from .worker import Worker
-from .common import K
+
+# a worker still busy when its tab closed (a dat or the stock NPCs being read): its thread kept here,
+# out of the closed tab, until it ends - a QThread destroyed while it runs ends the program
+_LEFT = []
+
+
+def _keep_until_done(th, worker):
+    th.setParent(None)
+    held = (th, worker)
+    _LEFT.append(held)
+    done = lambda h=held: (h[1].close(), _LEFT.remove(h)) if h in _LEFT else None     # noqa: E731
+    th.finished.connect(done)
+    if th.isFinished():                   # it ended between the wait and the connection
+        done()
 
 
 class Reading:
     """The worker, and what it reads."""
 
     # ---- the worker ----------------------------------------------------------------
+    _ended = False                # stopped for good (its tab closed, or the program quitting)
+
     def _ensure_worker(self):
-        if self._thread is not None:
+        if self._thread is not None or self._ended:
+            # once stopped, never started again: a picture asked by a timer after its tab closed
+            # started new threads in a tab being deleted, and a QThread destroyed while it runs
+            # ends the program
             return
+        gcwindow.install()        # its workers never collect the window's Qt objects (core/gcwindow.py)
         self._worker = Worker()
         self._thread = QThread(self)
         self._worker.moveToThread(self._thread)
@@ -43,17 +62,19 @@ class Reading:
         self._stock_thread.start()
 
     def stop(self):
-        """End the worker. Safe to call again."""
+        """End the worker for good: none is started after it. Safe to call again."""
+        self._ended = True
         for w in (self._worker, self._stock_worker):
             if w is not None:
                 w.stop = True
         if self._thread is not None:
-            for th in (self._thread, self._stock_thread):
+            for th, w in ((self._thread, self._worker), (self._stock_thread, self._stock_worker)):
                 th.quit()
-                th.wait(5000)
+                if th.wait(5000):
+                    w.close()             # its thread has ended: closed from here
+                else:
+                    _keep_until_done(th, w)
             self._thread = self._stock_thread = None
-            self._worker.close()          # its thread has ended: closed from here
-            self._stock_worker.close()
         if self.thumbnailer is not None:
             self.thumbnailer.close()
             self.thumbnailer = None
@@ -87,7 +108,6 @@ class Reading:
             self.saved_path = None
             self.saved.setText("")
             self.saved.setToolTip("")
-            self.open_btn.setEnabled(False)
         self.action_shelf()
         self._refresh_who()
         self.many_refresh()
@@ -105,7 +125,7 @@ class Reading:
         self.kept, self.kept_key, self.kept_dat = dict(got.get("kept") or {}), got.get("kept_key"), got["dat"]
         self.cat = got.get("catalogue")
         self.names = got.get("names") or {}
-        self.clothes.set_cloths(got.get("cloths") or {})
+        self.clothes.set_cloths(got.get("cloths") or {}, got.get("cloth_shades"))
         self.palette_ids = got.get("palettes") or []
         self.texture_ids = got.get("textures") or []
         self.tex_kind, self.kind_asked, self.tex_key = {}, set(), None     # another dat's textures
@@ -114,8 +134,8 @@ class Reading:
         if not self.cat:
             self._ask_stock()          # no races, so no pictures to wait for
         if self.cat:
-            rid = int(settings.load_value(K + "race", 0) or 0)
-            self._set_race(rid if rid in self.cat else next(iter(self.cat)))
+            rid, sid = self._start_race()     # the tab's own (npctab.py, savedtab.py)
+            self._set_race(rid if rid in self.cat else next(iter(self.cat)), sid)
         self._fill_races()
         self._refresh_all()
 

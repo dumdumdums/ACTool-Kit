@@ -20,20 +20,20 @@ at most. Nothing is read from disk but the NPCs and quests folders' file names.
 import os
 import random
 
-from PySide6.QtCore import QFile, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QGroupBox, QHeaderView, QLabel, QLineEdit,
                                QPlainTextEdit, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
 from core.fileact import FileRow
 from core.pathsay import said as native
-from core import emotefiles, npc, npcanekshay, npcaction, npcmany, npcplating, projectfolders, prompts
+from core import safewrite
+from core import emotefiles, npc, npcanekshay, npcaction, npcmany, npcplating, projectfolders, saveasks
 from core import projects as PJ
 from core.roomy import Flow, loose
 
 MANY_TAB = "Many"
 HOLD_KEY = "npcbuilder.many"        # `Projects.hold`: the numbers of a batch not saved
-MANY_PROMPT = "npcs.many"          # core/prompts.py: the save confirmation that can be turned off
 INTRO = ("Many NPCs like the one built here, each with its own name, WCID and quest name. "
          "Nothing is written until \"Save all\".")
 PATTERN_HELP = "{n} is the NPC's number in the batch, {name} its name without spaces."
@@ -53,8 +53,8 @@ class ManyTab:
         self.many_pattern_of = None   # the NPC's quest name the pattern was started from
         self.many_last = None         # the last core.npcmany.Plan shown
         self.many_row = None          # the copy whose face the 3D view shows, or None
-        self.many_yes = None          # a test answers the save's question here: (question) -> bool
         self.many_page = None
+        self.many_look_failed = False  # the last batch's look file was not written to the server
         self.many_saved = None        # the names of the batch last saved or let go
 
     # ---- the tab ---------------------------------------------------------------------
@@ -162,9 +162,9 @@ class ManyTab:
 
     def _many_quest_own(self):
         """The NPC's own quest name when its Does writes a quest, else ""."""
-        r = npcaction.build(self.npc_action(), self.action_names)
-        if r.quests and self.npc_action().get("wide"):     # its first quest's name, not its first row's
-            return self.npc_action()["quest"]["name"]
+        r = npcaction.build(self.does, self.action_names)
+        if r.quests and self.does.get("wide"):     # its first quest's name, not its first row's
+            return self.does["quest"]["name"]
         return r.quests[0].name if r.quests else ""
 
     def many_plan(self):
@@ -179,7 +179,7 @@ class ManyTab:
 
             def next_free(taken):
                 try:
-                    return self.projects.next_free(project.name, taken, PJ.NPCS, by=HOLD_KEY)
+                    return self.projects.next_free(project.name, taken, PJ.NPCS, by=self.hold_key)
                 except Exception:          # noqa: BLE001 - no number
                     return None
             wcids, run = npcmany.free_numbers(next_free, want, npcmany.files_there(folder))
@@ -187,7 +187,7 @@ class ManyTab:
         faces = None
         if self.many_faces_tick.isChecked() and self.face is not None:
             faces = npcmany.faces(self.face, min(len(names), npcmany.LIMIT), self.many_seed, self._many_shuffle())
-        return npcmany.plan(names, wcids, run, does=self.npc_action(), pattern=self.many_pattern.text(), face=self.face,
+        return npcmany.plan(names, wcids, run, does=self.does, pattern=self.many_pattern.text(), face=self.face,
                             faces_=faces, quests_dir=quests_dir, base_quests=self.action_quests_base, where_why=why,
                             lookup_names=self.action_names)
 
@@ -277,6 +277,8 @@ class ManyTab:
     # ---- saving --------------------------------------------------------------------------
     # ---- unsaved work (core/unsaved.py): names typed on this tab and not saved -------------
     def many_unsaved(self):
+        if self.many_look_failed:
+            return ["the NPCs of the Many tab were saved but their look file is not on the server"]
         names = tuple(npcmany.names_from(self.many_names.toPlainText())) if self.many_page is not None else ()
         if not names or names == self.many_saved:
             return []
@@ -292,12 +294,15 @@ class ManyTab:
     def many_save_unsaved(self):
         if not self.many_unsaved():
             return []
+        if self.many_look_failed:                # the NPCs are on disk: Save all would write them a second time
+            return ["the NPCs of the Many tab: " + (self.many_said.text() or "their look file is not saved")]
         n = len(npcmany.names_from(self.many_names.toPlainText()))
         if self.save_many():
             return []
         return [f"{n} NPCs on the Many tab: " + (self.many_said.text() or "not saved")]
 
     def many_discard(self):
+        self.many_look_failed = False
         if self.many_page is not None:
             self.many_saved = tuple(npcmany.names_from(self.many_names.toPlainText()))
 
@@ -305,18 +310,12 @@ class ManyTab:
         self.many_said.setText(text)
         self.many_said.setToolTip(text)
 
-    def _many_ask(self, question):
-        """The one question before a batch is written; a test answers through `many_yes`.
-        Asked only once every check has passed, nothing written over: it can be turned off
-        (core/prompts.py)."""
-        return prompts.ask(MANY_PROMPT, self, "NPC Builder", question,
-                           instead=None if self.many_yes is None else (lambda: self.many_yes(question)))
-
     def save_many(self):
-        """Write every NPC of the batch and each one's quest files, all or none. Returns the
-        paths written ([] when nothing is)."""
-        from core.dat import tailor
-        from core import places as PL
+        """Write every NPC of the batch and each one's quest files, all or none, with no question:
+        every file is new.
+        Its look file asks first only when it would go over a different look (`_asks_first`).
+        Returns the paths written ([] when nothing is)."""
+        from core.dat import modjson, tailor
         from core.weenie.sqlread import parse
         from core.weenie.sqlwrite import WeenieWriter
         if self.many_page is None:
@@ -337,26 +336,18 @@ class ManyTab:
         qdir = projectfolders.folder_for(project, projectfolders.QUESTS)
         cid = self.look_file_id() if self.has_look_file() else 0
         nq = sum(len(c.quests) for c in p.copies)
-        question = ((f"Some of the WCIDs shown are already used by files written since, so the next free "
-                     f"ones are taken.\n\n" if moved else "")
-                    + f"Write {len(p.copies)} new NPCs into project {project.name}?\n\n"
-                    f"{npcmany.wcid_words(p)}\nInto {native(folder)}"
-                    + (f"\nand {nq} quest file{'s' if nq != 1 else ''} into {qdir}" if nq else "")
-                    + ("\nand one look file for all of them into the Template staging folder" if cid else "")
-                    + ".\n\nNothing is written over.")
-        if not self._many_ask(question):
-            self._many_say("Not saved: nothing was written.")
-            return []
-        look_path, written = None, []
+        look, look_path, written = None, None, []
         try:
             if cid:
-                cloth, note = self.look_file(cid)
-                where = self.staging()
-                if not where:
-                    raise npcmany.ManyError("Not saved: set Folders ▸ Template staging folder for the look file.")
-                if tailor.same_folder(where, self.places.get(PL.MOD)):
-                    raise npcmany.ManyError("Not saved: the Template staging folder is the clothing mod's own, and "
-                                            "the look file is never written where the server reads it.")
+                look = self.look_file(cid)
+                if not self.mod_folder():
+                    raise npcmany.ManyError("Not saved: set Folders ▸ Clothing mod folder: the look file is "
+                                            "saved into it, live on the server.")
+                if not os.path.isdir(self.mod_folder()):
+                    raise npcmany.ManyError(f"Not saved: the clothing mod's folder is not there: {self.mod_folder()}")
+                stop = self._asks_first(False, cid, look)
+                if stop:
+                    raise npcmany.ManyError(stop)
             writer = WeenieWriter(self.lookups, strict=False)
 
             def text_of(w):
@@ -367,8 +358,6 @@ class ManyTab:
                 return text
             files = npcmany.jobs(p, lambda c: self.make(c.wcid, cid or None, name=c.name, face=c.face, does=c.does),
                                  folder, qdir, text_of)
-            if cid:
-                look_path = tailor.save(where, cloth, note)
             written = npcmany.write_all(files)
         except npcmany.ManyError as err:
             self._many_say(str(err))
@@ -376,32 +365,40 @@ class ManyTab:
         except Exception as err:          # noqa: BLE001 - "not written", said
             self._many_say(f"Not saved: {err}")
             return []
-        finally:
-            if look_path and not written:
-                try:
-                    os.remove(look_path)
-                except OSError:
-                    pass
         self.projects.wrote(*written)              # the one door every save goes through
-        es_said = emotefiles.said(emotefiles.sync_files(written, bin=lambda q: QFile.moveToTrash(q)))
+        look_problem = ""
+        if self.has_look_file() and not cid:
+            look_problem = ("no ClothingBase id is free (the dat and the mod's folder use every one), so no "
+                            "look file was made and the NPCs have none")
+        elif cid:
+            # the look file goes into the live folder only once the NPCs are written
+            try:
+                look_path = tailor.save_live(self.mod_folder(), *look)
+            except (tailor.TailorError, OSError) as err:
+                look_problem = f"{modjson.file_name(cid)} could not be written: {getattr(err, 'strerror', None) or err}"
+        es_said = emotefiles.said(emotefiles.sync_files(written, bin=safewrite.trash))
         self.saved_path = written[0]
         self.saved_look = ((cid, self.name.text().strip(), self.race["id"] if self.race else None,
                             self.sex["id"] if self.sex else None) if look_path else None)
         said = f"Saved {len(p.copies)} NPCs in project {project.name}: {npcmany.wcid_words(p)} Into {native(folder)}"
+        if moved:
+            said += "; some WCIDs shown were used by files written since, so the next free ones were taken"
         if nq:
             said += f"; {nq} quest file{'s' if nq != 1 else ''} into {qdir}"
         if look_path:
-            said += (f"; one look file for all, {os.path.basename(look_path)}, staged: File \u25b8 Put NPC on server "
-                     "puts it on the server")
+            said += f"; one look file for all, {os.path.basename(look_path)}, on the server"
+        if look_problem:
+            said = (f"Look file NOT saved to the server: {look_problem}. The NPCs themselves were saved, but they "
+                    "point at a look that is not on the server. Save all again would write the batch again as new "
+                    "NPCs, so fix the cause first. " + said.replace("Saved ", "Written: ", 1))
+        self.many_look_failed = bool(look_problem)
         if es_said:
             said += "; " + es_said
         self._many_say(said + ".")
         self.saved.setText(said + ".")
         self.saved.setToolTip(said + ".")
-        self.open_btn.setEnabled(True)
         self.many_seed = random.randrange(1 << 30)
         self.many_saved = tuple(npcmany.names_from(self.many_names.toPlainText()))
         self._refresh_who()
-        self._refresh_put()
         self.many_refresh()
         return written

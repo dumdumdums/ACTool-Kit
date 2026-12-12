@@ -6,22 +6,32 @@ where the button's were, `setVisible(False)` says the row does not apply here, a
 the shell's File shows it from those (`MainWindow.fill_file`). `click()` runs it as
 clicking its row does, so code and suites that pressed the button press the row.
 """
-from PySide6.QtGui import QAction
+import os
+
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QAction, QDesktopServices
 
 from . import prompts
+from .pathsay import said
 
 RELOAD = "Reload from disk"          # File ▸ Open's one name for every re-read
 DISCARD = "Discard changes\u2026"      # Edit's one name for every discard
 RELOAD_PROMPT = "file.reload"         # core/prompts.py: the question before it drops changes
+MARK_REFERENCE, UNMARK_REFERENCE = "Mark as reference", "Unmark"      # a file's right click (the Projects tab's drawing)
+SHOW_IN_FOLDER = "Show in folder"
+HISTORY = "History on GitHub\u2026"      # the GitHub pane's own words (core/githubpane.py, GITHUB_FILE_HISTORY)
 
 
 class FileRow(QAction):
     """`section` is File's section the row goes in ("new", "open", "save"; None
     follows its role, `core.filemenu.section_of`); an Edit row leaves it None."""
 
-    def __init__(self, words, parent, slot=None, tip="", enabled=True, section=None):
+    def __init__(self, words, parent, slot=None, tip="", enabled=True, section=None,
+                 layout=False, heading=False, submenu=None):
         super().__init__(words, parent)
         self.section = section
+        self.submenu = submenu       # a menu the shell fills ("new": + New's rows), the row's slot its key
+        self.layout, self.heading = layout, heading      # a panel's own File layout (`core/filemenu.py`)
         if tip:
             self.setToolTip(tip)
         self.setEnabled(enabled)
@@ -68,3 +78,79 @@ def may_reload(panel, what):
     return prompts.ask(RELOAD_PROMPT, panel, RELOAD,
                        f"{what} has changes that are not saved.\n\nRead it again from its file and lose them?",
                        instead=instead, buttons=("Reload", "Keep my changes"))
+
+
+def _action(words, tip, slot):
+    act = QAction(words)
+    act.setToolTip(tip)
+    act.triggered.connect(lambda _c=False: slot())
+    return act
+
+
+def project_rows(services, path, say, have=(), show_folder=None):
+    """The rows a right click on a file of a project's folder (the Explorer's) gets after its
+    part's own, each shown only where it applies:
+    Mark as reference or Unmark, for a weenie or a file holding an event, quest, recipe or
+    treasure table that a project's folder holds (`Projects.reference_of`); Show in folder, for
+    a file that is there; History on GitHub\u2026, where the GitHub pane can show it and the
+    part has not given it already (`have`, the part's own rows). They act through the
+    "projects" and "handoff" services, so no panel is imported; `say` is given a sentence
+    for the status line; `show_folder` (replaced by a test) opens a folder in the system's
+    file browser."""
+    services = services or {}
+    projects, handoff = services.get("projects"), services.get("handoff")
+    rows = []
+    if projects is not None and path:
+        state = projects.reference_of(path)
+        if state is not None:
+            on = not state[1]
+
+            def mark(on=on):
+                changed = projects.mark_reference_files([path], on)
+                say(f"{changed} file(s) marked as reference: they raise no problem and take no number."
+                    if on else f"{changed} file(s) are no longer reference.")
+            rows.append(_action(
+                MARK_REFERENCE if on else UNMARK_REFERENCE,
+                "The file is kept to look at: it raises no problem and takes no WCID" if on
+                else "The file counts as the project's content again", mark))
+
+        def show():
+            folder = os.path.dirname(path)
+            (show_folder or (lambda f: QDesktopServices.openUrl(QUrl.fromLocalFile(f))))(folder)
+            say(f"Showing {said(folder)}.")
+        if os.path.isfile(path):
+            rows.append(_action(SHOW_IN_FOLDER, "Open the folder this file is in", show))
+    if (handoff is not None and path and handoff.file_history_offered()
+            and not any(getattr(r, "text", lambda: None)() == HISTORY for r in have)):
+        rows.append(_action(HISTORY, "Every version of this file on GitHub, from the GitHub pane",
+                            lambda: say(handoff.send_file_history(path) or "")))
+    return rows
+
+
+def table_meant_row(services, path, say, after=None):
+    """The Treasure table tab's one row at a time: "Edited on purpose" for a stock table its
+    project lists as a problem, "A problem again" once marked; None for any other file.
+    `after` runs when a mark changed (the tab's own refresh)."""
+    projects = (services or {}).get("projects")
+    if projects is None or not path:
+        return None
+    state = projects.table_meant(path)
+    if state is None:
+        return None
+    on = not state
+
+    def mark():
+        changed = projects.mark_tables_meant([path], on)
+        say(f"{changed} stock treasure table(s) "
+            + ("marked as edited on purpose: no longer a problem." if on else "listed as a problem again."))
+        if after is not None:
+            after()
+    return _action(
+        MEANT_WORDS[on], MEANT_TIPS[on], mark)
+
+
+MEANT_WORDS = {True: "Edited on purpose", False: "A problem again"}
+MEANT_TIPS = {
+    True: "Edited on purpose - not a problem: this stock treasure table was changed on purpose and "
+          "leaves the Problems list (kept per project)",
+    False: "This stock treasure table is listed as a problem again"}

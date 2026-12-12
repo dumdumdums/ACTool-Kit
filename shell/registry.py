@@ -57,5 +57,7 @@ def panel_dirs(package="panels"):
     root = os.path.join(here, package)
     if not os.path.isdir(root):
         return {}
+    # a folder with no __init__.py holds no panel: only a panel's notes, left until its folder goes
+    # (panels/propsearch/ since step 13: Property search is the Search pane's, core/searchpane.py)
     return {n: os.path.join(root, n) for n in sorted(os.listdir(root))
-            if os.path.isdir(os.path.join(root, n)) and not n.startswith("_")}
+            if os.path.isfile(os.path.join(root, n, "__init__.py")) and not n.startswith("_")}

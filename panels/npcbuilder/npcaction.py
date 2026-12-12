@@ -17,15 +17,13 @@ nearby", a box with its own tick. Every change is worked out again at once (a fe
 dataclass rows) and shows on the SQL tab, with the quest file's SQL under the NPC's.
 
 **An NPC that already exists**: "Copy what an NPC does…" fills the
-tab from an NPC of the project or of Base ACE and writes nothing; "Open an NPC…" opens one
-of the project's NPCs to edit what it does in its own file - a banner over the tabs, every
-other place that writes an NPC or changes the one being built greyed (that NPC's
-description held aside, `action_held`, and given back on "Stop editing"), and "Save what it
-does", which writes `core.npcopen.plan`'s text after one question, a check that the file
-has not changed on disk, a safe write and a take-back on failure. An NPC is read as the
-Quest builder reads one (`core.encounter.quests.described`), so the two agree. One the
-tab cannot show is said in one line with "Open in the advanced editor" under it, which
-opens it on the Advanced tab (advanced.py), where every emote is shown as it is.
+tab from an NPC of the project or of Base ACE and writes nothing. A saved NPC's own Actions
+are edited on its weenie tab (step 4 of the window's rebuild, piece 2: `savedtab.py`, which
+took the place of "Open an NPC…", its banner, "Stop editing" and "Save what it does"). An
+NPC is read as the Quest builder reads one (`core.encounter.quests.described`), so the two
+agree. One the tab cannot show is said in one line with "Open in the advanced editor" under
+it, which opens the NPC's weenie tab on Outline, where every emote is shown as it is (the hand-off's
+`send_outline`; step 7 of the window's rebuild, piece 4).
 
 **Where the work happens.** The names to pick items from - every weenie of the base ACE
 library and the current project's - come from the panel's worker with the stock NPCs
@@ -35,16 +33,15 @@ library and the current project's - come from the panel's worker with the stock 
 import copy
 import os
 
-from PySide6.QtCore import QFile, Qt, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,
-                               QDialogButtonBox, QDoubleSpinBox, QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+                               QDialogButtonBox, QDoubleSpinBox, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QSpinBox, QTableView,
                                QVBoxLayout, QWidget)
 
 from core.fileact import FileRow
 from core.pathsay import said as native
-from core import emotefiles
 from core import npcaction as D
 from core import npcrows as R
 from core import rightclick
@@ -59,8 +56,12 @@ MODES = ((D.TALK, "Talks"), (D.QUEST, "Gives a quest"), (D.SHOP, "Runs a shop"))
 MODE_HELP = {D.TALK: "It says something when clicked, and can talk aloud now and then.",
              D.QUEST: "It gives the player a task and rewards them for doing it.",
              D.SHOP: "Clicking it opens a shop window to buy and sell."}
-ONE_ONLY = ("An NPC does one of these three: a quest NPC cannot also run a shop. For a shop as well, make a "
-            "second NPC (File \u25b8 New NPC, or Save as a new NPC to keep this one's look).")
+# on a new NPC's tab and a saved NPC's, whose rows are + New ▸ NPC… and File ▸ Save as… or Save weenie as…
+# (#589; mine, the words): each tab sets its own as `one_only`
+ONE_ONLY_TAB = ("An NPC does one of these three: a quest NPC cannot also run a shop. For a shop as well, make a "
+                "second NPC (+ New \u25b8 NPC\u2026, or File \u25b8 Save as\u2026 to keep this one's look).")
+ONE_ONLY_SAVED = ("An NPC does one of these three: a quest NPC cannot also run a shop. For a shop as well, make a "
+                  "second NPC (+ New \u25b8 NPC\u2026, or File \u25b8 Save weenie as\u2026 to keep this one's look).")
 # the band over the box each one opens, in the highlight colour as the button picked
 MODE_BAND = {D.TALK: "Talks - what it says when clicked, and aloud",
              D.QUEST: "Gives a quest - the task, its lines and its reward",
@@ -88,11 +89,9 @@ SHOP_NO_CLICK = ("A shop has no click lines: clicking opens the shop, and its gr
                  "player opens the shop\" below.")
 IMPORT_LINE = ("The server reads a new quest only after {cmds} in game, or a restart.")
 COPY_BUTTON = "Copy what an NPC does…"
-OPEN_BUTTON = "Open an NPC…"
-NEW_BUTTON = "New NPC"
-SAVE_ACTION = "Save what it does"
-STOP_EDITING = "Stop editing"
 OPEN_ADVANCED = "Open in the advanced editor"   #an NPC the lists do not open
+ADV_TAB_TIP = ("Open this NPC's weenie tab on its Emotes tab's Outline, where every one of them is shown as it is "
+               "and can be edited.")
 
 
 class LinesEdit(QWidget):
@@ -301,11 +300,6 @@ class NpcActionTab:
         self.action_quests_base = set() # Base ACE's quest names, folded
         self.action_names = {}          # WCID -> name, for the words
         self.action_filling = False
-        self.editing = None           # core.npcopen.Opened of the NPC being edited ("Open an NPC…"), or None
-        self.action_held = None         # the new NPC's description, kept while another NPC is edited
-        self.edit_start = None        # the opened NPC's description as read: what "unsaved" is measured against
-        self.edit_dirty = False
-        self.edit_quests = None       # the quests folder of the project the NPC was opened from
         # the window to pick an NPC from: a test puts its own in its place (title, rows, note) -> WCID or None
         self.npc_chooser = self._choose_npc
         self.kill_creatures = []        # WCIDs picked as the creatures a kill quest counts: a list to work from
@@ -429,7 +423,6 @@ class NpcActionTab:
         v.addWidget(box)
         self.action_said = _label("", page)
         v.addWidget(self.action_said)
-        self._action_edit_parts(page, v)
         v.addStretch(1)
         self.tabs.addTab(page, ACTIONS_TAB)
         self._fill_action()
@@ -535,6 +528,19 @@ class NpcActionTab:
         b.addWidget(_label(R.REPLIES_HEAD, box))
         b.addWidget(_label(R.REPLIES_LINE, box))
 
+        self._build_bring_form(box, b)
+
+        self._build_talkto_form(box, b)
+
+        self._build_kill_form(box, b)
+
+        self._build_boss_form(box, b)
+
+        self._build_quest_foot(box, b)
+        return box
+
+    def _build_bring_form(self, box, b):
+        """Bring me an item: the item, how many, and the two lines said."""
         # bring me an item
         form = QWidget(box)
         QVBoxLayout(form).setContentsMargins(0, 0, 0, 0)
@@ -554,6 +560,8 @@ class NpcActionTab:
         self.too_few_label = self.too_few_line.label
         b.addWidget(form)
 
+    def _build_talkto_form(self, box, b):
+        """Talk to me: the line said the first time."""
         # talk to me
         form = QWidget(box)
         QVBoxLayout(form).setContentsMargins(0, 0, 0, 0)
@@ -561,6 +569,8 @@ class NpcActionTab:
         self.first_line = self._line(form, "The first time", reply="first")
         b.addWidget(form)
 
+    def _build_kill_form(self, box, b):
+        """Kill creatures: how many, the lines said, and the creatures that count."""
         # kill creatures
         form = QWidget(box)
         QVBoxLayout(form).setContentsMargins(0, 0, 0, 0)
@@ -614,6 +624,8 @@ class NpcActionTab:
         form.layout().addWidget(self.kill_pick)
         b.addWidget(form)
 
+    def _build_boss_form(self, box, b):
+        """Kill the boss: the lines said and the mark to copy."""
         # kill the boss
         form = QWidget(box)
         QVBoxLayout(form).setContentsMargins(0, 0, 0, 0)
@@ -632,6 +644,8 @@ class NpcActionTab:
         form.layout().addWidget(row)
         b.addWidget(form)
 
+    def _build_quest_foot(self, box, b):
+        """Under the quest's kinds: the line when it is done or too soon, the reward, and what is missing."""
         self.again_line = self._line(box, "When the player comes back too soon, or it is done", reply="again")
         b.addWidget(QLabel("<b>Reward</b>", box))
         self.reward_pick = ItemPick(4, box)
@@ -655,7 +669,6 @@ class NpcActionTab:
         self.quest_missing = _label("", box)
         self.quest_missing.setStyleSheet("color: #b05000;")
         b.addWidget(self.quest_missing)
-        return box
 
     def _shop_box(self, page):
         box = QGroupBox(page)
@@ -904,7 +917,6 @@ class NpcActionTab:
         if self.action_filling:
             return
         self._fill_action()
-        self._action_edited()
         self._changed()
 
     def widen_with(self, reply, group, button=None, kind=None):
@@ -972,7 +984,6 @@ class NpcActionTab:
             return
         self._read_action_widgets(self.does)
         self._fill_action()
-        self._action_edited()
         self._changed()
 
     def _read_action_widgets(self, d):
@@ -1001,23 +1012,14 @@ class NpcActionTab:
 
     # ---- showing ------------------------------------------------------------------------
     def action_result(self):
-        """What the NPC being built does: while another NPC is open for editing, the
-        description held for the new NPC, not the one on the tab."""
-        return D.build(self.npc_action(), self.action_names)
-
-    def npc_action(self):
-        """The description of the NPC being built (held aside while another is open for editing)."""
-        return self.action_held if self.editing is not None else self.does
-
-    def action_shown(self):
-        """What the tab's own description writes (the NPC open for editing's, while one is)."""
+        """What the NPC being built does."""
         return D.build(self.does, self.action_names)
 
     def _fill_action(self):
         d, mode = self.does, self.does["mode"]
         q = d["quest"]
         kind = q["kind"]
-        self.mode_help.setText(MODE_HELP[mode] + " " + ONE_ONLY)
+        self.mode_help.setText(MODE_HELP[mode] + " " + self.one_only)
         for key, band in self.mode_bands.items():
             band.setVisible(key == mode)
         wide = mode == D.QUEST and bool(d.get("wide"))
@@ -1075,7 +1077,7 @@ class NpcActionTab:
         if sale != [self.sale_list.item(i).text() for i in range(self.sale_list.count())]:
             self.sale_list.clear()
             self.sale_list.addItems(sale)
-        r = self.action_shown()
+        r = self.action_result()
         needs = mode == D.QUEST and D.NEEDS_NAME in r.missing
         self.name_needed.setText(D.NEEDS_NAME if needs else "")
         self.name_needed.setVisible(needs)
@@ -1165,23 +1167,11 @@ class NpcActionTab:
 
     # ---- an NPC that already exists: copied, or opened to edit (core/npcopen.py) ------------------
     def _action_open_row(self, page, v):
-        # New NPC, Open an NPC… and Copy what an NPC does… are rows of File: New NPC on every tab,
-        # the other two while this tab is shown
+        # Copy what an NPC does… is a row of File
         self.copy_npc_btn = FileRow(COPY_BUTTON, page, lambda: self.copy_npc(), section="open",
                                     tip="Fill the Actions tab from an NPC of the project or of Base ACE, as stats or "
                                     "clothes are copied from a stock NPC. That NPC is not changed; Save makes the "
                                     "new NPC.")
-        self.open_npc_btn = FileRow(OPEN_BUTTON, page, lambda: self.open_npc(),
-                                    tip="Edit what one of the project's NPCs does, in its own file. Its look and "
-                                    "everything else are left as they are.")
-        self.new_npc_btn = FileRow(NEW_BUTTON, page, lambda: self.new_npc(),
-                                   tip="Start a blank NPC: the name, what it does and the SQL tab's line are "
-                                   "emptied. Asks first when this NPC has changes not saved.")
-        # "Save what it does" is a row of File on this tab while an NPC is open for editing
-        self.save_action_btn = FileRow(SAVE_ACTION, page, lambda: self.save_action(),
-                                     tip="Write what this tab says into the NPC open for editing: only its lines, "
-                                     "quest or shop change. Asks first.")
-        self.save_action_btn.setVisible(False)
         self._action_template_rows(page)         # Quest from a template…, Save as template… (npcactiontemplates.py)
         self.action_open_line = _label("", page)
         v.addWidget(self.action_open_line)
@@ -1189,49 +1179,12 @@ class NpcActionTab:
         row = QWidget(page)
         f = Flow(row, gap=4)
         self.action_adv_btn = QPushButton(OPEN_ADVANCED, row)
-        self.action_adv_btn.setToolTip("Open this NPC's emotes on the Advanced tab, where every one of them is shown "
-                                     "as it is and can be edited.")
+        self.action_adv_btn.setToolTip(ADV_TAB_TIP)
         self.action_adv_btn.clicked.connect(lambda: self.action_to_advanced())
         f.addWidget(self.action_adv_btn)
         v.addWidget(row)
         self.action_adv_row = row
         row.hide()
-
-    def _action_edit_parts(self, page, v):
-        """Under the tab, while an NPC is open for editing: what "Save what it does" writes."""
-        self.edit_files = _label("", page)
-        v.addWidget(self.edit_files)
-        self.edit_sql = QPlainTextEdit(page)
-        self.edit_sql.setReadOnly(True)
-        self.edit_sql.setLineWrapMode(QPlainTextEdit.NoWrap)
-        self.edit_sql.setFixedHeight(160)
-        sqlcolour.attach(self.edit_sql)
-        v.addWidget(self.edit_sql)
-        for w in (self.edit_files, self.edit_sql):
-            w.hide()
-
-    def _edit_banner(self, parent, lay):
-        """Over the tabs, while an NPC is open for editing: whose, and "Stop editing"."""
-        box = QFrame(parent)
-        box.setFrameShape(QFrame.StyledPanel)
-        box.setStyleSheet("QFrame#editBanner { background: palette(alternate-base); }")
-        box.setObjectName("editBanner")
-        b = QVBoxLayout(box)
-        b.setContentsMargins(6, 4, 6, 4)
-        b.setSpacing(4)
-        self.edit_words = _label("", box)
-        b.addWidget(self.edit_words)
-        row = QWidget(box)
-        f = Flow(row, gap=4)
-        self.stop_edit_btn = QPushButton(STOP_EDITING, row)
-        self.stop_edit_btn.setToolTip("Go back to the NPC being built, as it was. Asks first if there are changes "
-                                      "not saved.")
-        self.stop_edit_btn.clicked.connect(lambda: self.stop_editing())
-        f.addWidget(self.stop_edit_btn)
-        b.addWidget(row)
-        self.edit_banner = box
-        box.hide()
-        lay.addWidget(box)
 
     def _npc_rows(self, base=True):
         """[(wcid, name, "", source)]: the current project's NPCs (Creatures and Vendors),
@@ -1282,16 +1235,18 @@ class NpcActionTab:
         self.action_adv_row.setVisible(offer is not None)
 
     def action_to_advanced(self):
-        """"Open in the advanced editor": the NPC the lists did not open, on the Advanced tab."""
+        """"Open in the advanced editor": the NPC the lists did not open, its weenie tab on Outline
+        through the hand-off."""
         if self.action_adv_offer is None:
             return None
         wcid, path = self.action_adv_offer
-        return self.open_emotes(path=path) if path else self.open_emotes(wcid=wcid, base=True)
+        if self.handoff is None:
+            return "A weenie's tab cannot be opened from here."
+        return self.handoff.send_outline({"wcid": wcid, "path": path} if path else {"wcid": wcid, "base": True})
 
     def _quest_rows(self, folder=False):
         """{folded name: Quest} of the current project's quest files, and its quests folder
-        (or of `folder`'s: the NPC open for editing keeps the one of the project it was
-        opened from)."""
+        (or of `folder`'s)."""
         from core import npc, projectfolders
         from core.encounter.quests import read_quest_rows
         if folder is False:
@@ -1346,85 +1301,6 @@ class NpcActionTab:
         self._say_open(" ".join(said))
         return wcid
 
-    def open_npc(self, wcid=None):
-        """"Open an NPC…": one of the project's NPCs, its Does part edited in
-        its own file. True when it is open."""
-        if self.editing is not None:
-            self._say_open(f"Already editing what {self.editing.label} does: \"{STOP_EDITING}\" first.")
-            return False
-        project = self.projects.current_project() if self.projects is not None else None
-        if project is None:
-            self._say_open("Pick a project first: only a project's own NPCs are opened to edit.")
-            return False
-        rows = self._npc_rows()
-        if wcid is None:
-            wcid = self.npc_chooser(OPEN_BUTTON, rows, f"Pick one of project {project.name}'s NPCs: what it does is "
-                                    "edited in its own file. Base ACE's are read-only: they can be copied, not opened.")
-        row = next((r for r in rows if r[0] == wcid), None)
-        if row is None:
-            if wcid is not None:
-                self._say_open(f"WCID {wcid} is not an NPC of project {project.name}: nothing was opened.")
-            return False
-        if row[3] != wl.PROJECT:
-            label = f"{row[1]} ({row[0]})" if row[1] else f"WCID {row[0]}"
-            if self.confirm(OPEN_BUTTON, f"{label} is one of Base ACE's NPCs. Base ACE's are read-only and are not "
-                            f"opened to edit.\n\nCopy what it does onto the NPC being built instead?"):
-                self.copy_npc(wcid)
-                return False
-            self._say_open(f"{label} is one of Base ACE's NPCs, which are read-only: it was not opened. "
-                           f"\"{COPY_BUTTON}\" copies what it does instead.")
-            return False
-        opened, why = self._read_npc(row)
-        if opened is None:
-            self._say_open(why + " Nothing was opened.")
-            return False
-        if not opened.ok:
-            self._say_open(opened.why_not() + " So it cannot be opened here. Encounters' Quest builder can add a "
-                           "quest beside its emotes, or replace them.", offer=row)
-            return False
-        held = copy.deepcopy(self.does)
-        self.edit_quests = self._quest_rows()[1]
-        d = opened.does()
-        self.editing = opened
-        self.action_held = held
-        lost = self.set_action(d)
-        if lost:
-            self.editing, self.action_held = None, None
-            self.set_action(held)
-            self._say_open(f"{opened.label} cannot be opened here: the tab cannot show all of what it does ("
-                           + "; ".join(lost) + "), so saving would change it. Encounters' Quest builder can edit "
-                           "its quest.", offer=row)
-            return False
-        self.edit_start = copy.deepcopy(self.does)
-        self.edit_dirty = False
-        said = [f"Opened {opened.label}: {opened.path}."]
-        if opened.kept:
-            n = len(opened.read.other)
-            said.append(f"Its other {n} emote set{'s' if n != 1 else ''} are kept as they are.")
-        if opened.note:
-            said.append("Its file is written whole in the toolkit's format when saved ("
-                        f"{opened.note}).")
-        self._say_open(" ".join(said))
-        self._edit_lock(True)
-        self._action_edited()
-        return True
-
-    def stop_editing(self, ask=True):
-        """"Stop editing": the NPC being built comes back as it was. False when he says no."""
-        if self.editing is None:
-            return True
-        if ask and self.edit_dirty and not self.confirm(
-                STOP_EDITING, f"Forget the changes to what {self.editing.label} does? Nothing of them has been "
-                              f"written."):
-            return False
-        label = self.editing.label
-        held = self.action_held
-        self.editing, self.action_held, self.edit_start, self.edit_dirty = None, None, None, False
-        self.set_action(held)
-        self._edit_lock(False)
-        self._say_open(f"Stopped editing {label}.")
-        return True
-
     def set_action(self, d):
         """Every box on the tab set from description `d` (`npcaction.blank`'s shape). [what
         the boxes cannot hold, in words]: [] when reading the boxes back gives `d`."""
@@ -1478,179 +1354,15 @@ class NpcActionTab:
         self._changed()
         return lost
 
-    def _edit_lock(self, on):
-        """While an NPC is open for editing: the banner, and every other place that writes
-        an NPC or changes the one being built greyed, each tab with one line why. The look
-        tabs are only greyed, never changed, so they come back as they were."""
-        label = self.editing.label if on else ""
-        if not hasattr(self, "lock_lines"):
-            self.lock_lines = {}
-            for page in (self.look_page, self.clothes_page, self.save_page, self.many_page):
-                lab = loose(QLabel("", page))
-                lab.setWordWrap(True)
-                lab.setStyleSheet("color: #b05000;")
-                lab.hide()
-                page.layout().insertWidget(0, lab)
-                self.lock_lines[page] = lab
-        for page, lab in self.lock_lines.items():
-            if page is self.save_page:
-                text = (f"File \u25b8 Save NPC and Save as a new NPC are greyed while editing what {label} does: "
-                        f"File \u25b8 {SAVE_ACTION}, on the Actions tab, writes that NPC. What is shown here is the NPC "
-                        f"being built.")
-            elif page is self.many_page:
-                text = (f"Greyed while editing what {label} does: the Many tab makes new NPCs from the one being "
-                        f"built, which comes back with \"{STOP_EDITING}\".")
-            else:
-                text = (f"Not used while editing what {label} does: this tab shows the NPC being built, as it was. "
-                        f"It comes back with \"{STOP_EDITING}\".")
-            lab.setText(text if on else "")
-            lab.setToolTip(text if on else "")
-            lab.setVisible(on)
-        self.many_page.setEnabled(not on)
-        self.clothes_page.setEnabled(not on)
-        self.who_page.setEnabled(not on)
-        self.edit_words.setText(f"Editing what {label} does. Its look and everything else are left as they are."
-                                if on else "")
-        self.edit_banner.setVisible(on)
-        self.save_action_btn.setVisible(on)
-        self.copy_npc_btn.setEnabled(not on)
-        self.open_npc_btn.setEnabled(not on)
-        self.template_use_btn.setEnabled(not on)
-        for w in (self.edit_files, self.edit_sql):
-            w.setVisible(on)
-        self._refresh_all()
-
-    def _action_edited(self):
-        """While an NPC is open for editing: whether there are changes, and what "Save what
-        it does" would write, shown under the tab."""
-        if self.editing is None:
-            return None
-        self.edit_dirty = not D.same(self.does, self.edit_start, self.action_names)
-        p = self.action_plan()
-        lines = []
-        if p.refused:
-            lines.append("Not saved as it is: " + " ".join(p.refused))
-        else:
-            for c in p.changes:
-                lines.append({"change": "Changed", "new": "New", "skip": "Left as it is"}[c.what] + f": {c.path}")
-            lines += p.warnings
-            if p.same:
-                lines.append("Nothing to write: the files already say this.")
-        self.edit_files.setText("What \"" + SAVE_ACTION + "\" writes:\n" + "\n".join(lines))
-        self.edit_files.setToolTip(self.edit_files.text())
-        text = p.text if not p.refused else ""
-        for c in p.changes:
-            if c.what == "new":
-                text += "\n" + c.text
-        if text != self.edit_sql.toPlainText():
-            self.edit_sql.setPlainText(text)
-        self.save_action_btn.setEnabled(not p.refused and not p.same)
-        self.edit_banner.setToolTip(self.edit_words.text() + (" Not saved yet." if self.edit_dirty else ""))
-        return p
-
-    def action_plan(self):
-        """core.npcopen.plan of the tab's description into the NPC open for editing."""
-        from core import npcopen as O
-        return O.plan(self.editing, self.does, self.edit_quests, self.lookups, self.action_names)
-
-    def save_action(self):
-        """"Save what it does": the NPC's file and its new quest files, asked once, checked
-        unchanged on disk, written safely, and taken back on a failed write. [paths
-        written], or None when nothing was."""
-        from core import npcopen as O
-        from core import projectfolders, safewrite
-        from core.encounter.quests import described
-        from core.weenie import sqlread
-        o = self.editing
-        if o is None:
-            return None
-        try:
-            p = self.action_plan()
-            if p.refused:
-                return self._say_open("Not saved: " + " ".join(p.refused))
-            if p.same:
-                return self._say_open("Nothing to write: the files already say this.")
-            todo = [c for c in p.changes if c.what != O.SKIP]
-            lines = [("changed" if c.what == O.CHANGE else "new") + f": {c.path}" for c in todo]
-            lines += [f"left as it is: {c.path}" for c in p.changes if c.what == O.SKIP]
-            question = (f"Save what {o.label} does: write these {len(todo)} file(s)?\n\n" + "\n".join(lines)
-                        + ("\n\n" + "\n".join(p.warnings) if p.warnings else "")
-                        + "\n\nOnly what it says and does changes; its look and everything else stay as they are.")
-            if not self.confirm(SAVE_ACTION, question):
-                return self._say_open("Not saved: nothing was written.")
-            with open(o.path, "rb") as fh:
-                now = fh.read().decode("utf-8-sig")
-            if now != o.before:
-                said = (f"Not saved: {o.path} has changed on disk since it was opened. Nothing was written.")
-                if self.confirm(SAVE_ACTION, said + "\n\nOpen it again, as it is now? The changes made here are "
-                                "forgotten."):
-                    wcid = o.wcid
-                    self.stop_editing(ask=False)
-                    self.open_npc(wcid)
-                    return self._say_open(said + " It is open again, as it is now.")
-                return self._say_open(said)
-            for c in todo:
-                if c.what == O.NEW and os.path.exists(c.path):
-                    return self._say_open(f"Not saved: {c.path} is there now. Nothing was written.")
-        except (OSError, UnicodeDecodeError) as err:
-            return self._say_open(f"Not saved: {o.path} cannot be read ({getattr(err, 'strerror', None) or err}). "
-                                  "Nothing was written.")
-        done, made = [], []
-        try:
-            for c in todo:
-                folder = os.path.dirname(c.path)
-                if folder and not os.path.isdir(folder):
-                    made += projectfolders.make_for_dialog(folder)
-                if c.what == O.NEW:
-                    safewrite.write_text(c.path, c.text, "utf-8", newline="", exclusive=True)
-                    done.append((c.path, None))
-                else:
-                    with open(c.path, "rb") as fh:
-                        raw = fh.read()
-                    safewrite.write_text(c.path, c.text, "utf-8-sig" if o.bom else "utf-8", newline="")
-                    done.append((c.path, raw))
-        except OSError as err:
-            failed = _take_back(done, made)
-            return self._say_open(f"Not saved: {getattr(err, 'filename', None) or c.path} could not be written "
-                                  f"({err.strerror or err}). " + ("What this save had written is taken back." if not
-                                                                  failed else "Not all of it could be taken back: "
-                                                                  + "; ".join(failed)))
-        if self.projects is not None:
-            self.projects.wrote(*(path for path, _r in done))     # the one door every save goes through
-        es_said = emotefiles.said(emotefiles.sync_files([x for x, _r in done],
-                                                        bin=lambda q: QFile.moveToTrash(q)))
-        o.before = p.text if any(c.what == O.CHANGE for c in todo) else o.before
-        o.weenie = sqlread.parse(o.before.replace("\r\n", "\n"), o.path)
-        o.weenie.newline = sqlread.detect_newline(o.before)
-        o.note = ""
-        o.read = described(o.weenie, self._quest_rows(self.edit_quests)[0], self.action_names)
-        self.edit_start = copy.deepcopy(self.does)
-        new = [c for c in todo if c.what == O.NEW]
-        said = f"Saved what {o.label} does: {len(done)} file(s) written ({', '.join(os.path.basename(x) for x, _r in done)})."
-        if new:
-            said += " " + IMPORT_LINE.format(cmds=" and ".join(
-                f"/import-sql quest {os.path.splitext(os.path.basename(c.path))[0]}" for c in new))
-        if es_said:
-            said += " " + es_said + "."
-        self._say_open(said)
-        self._action_edited()
-        return [x for x, _r in done]
-
-    # ---- unsaved work (core/unsaved.py) ------------------------------------------------------
+    # ---- unsaved work (core/unsaved.py): the Actions tab has none of its own ------------------
     def unsaved_work(self):
-        if self.editing is None or not self.edit_dirty:
-            return []
-        return [f"what {self.editing.label} does, open on the Actions tab, not saved"]
+        return []
 
     def save_unsaved(self):
-        if self.editing is None or not self.edit_dirty:
-            return []
-        got = self.save_action()
-        return [] if got else [self.action_open_line.text() or f"what {self.editing.label} does was not saved"]
+        return []
 
     def discard_unsaved(self):
-        if self.editing is not None:
-            self.stop_editing(ask=False)
+        return None
 
 
 def _differs(want, back):
@@ -1669,23 +1381,6 @@ def _differs(want, back):
             if not same and (part != "aloud" or want["aloud"].get("on")):
                 out.append(f"{words.get(k, k)} ({v})")
     return out
-
-
-def _take_back(done, made):
-    """Put back what a failed save wrote: a changed file's old bytes, a new file removed,
-    the folders it made. [what could not be put back]."""
-    from core import projectfolders, safewrite
-    failed = []
-    for path, raw in reversed(done):
-        try:
-            if raw is None:
-                os.remove(path)
-            else:
-                safewrite.write_bytes(path, raw)
-        except OSError as err:
-            failed.append(f"{os.path.basename(path)} ({err.strerror or err})")
-    projectfolders.unmake(made)
-    return failed
 
 
 def _stamped(row):

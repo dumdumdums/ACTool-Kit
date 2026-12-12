@@ -3,10 +3,11 @@ the picks, kept as typed, or dropped.
 A mixin of `NpcBuilder` (view.py), moved from it as it was.
 """
 from PySide6.QtWidgets import QApplication
-from core import npc, npcaction, npcplating, npcsplit, npcsql
+from core import npc, npcaction, npcplating, npcsaved, npcsplit, npcsql
+from core.dat import tailor
 from core.weenie.identity import clean_class_name
 from core.weenie.sqlwrite import WeenieWriter
-from .common import (SQL_READ_ONLY, KEPT, WCID_TYPED, WIELD_TYPED, FIXED_TYPED, LOOK_TYPED, RACE_TYPED, RANDOM_TYPED,
+from .common import (KEPT, LOOK_FILE_READ, WCID_TYPED, WIELD_TYPED, FIXED_TYPED, LOOK_TYPED, RACE_TYPED, RANDOM_TYPED,
                      SQL_TAB, LOOK_TAB, _no_time, _listed)
 
 
@@ -16,7 +17,7 @@ class SqlTyped:
     # ---- typing in the SQL tab (core/npcsql.py) ------------------------------------
     def _sql_ids(self):
         """(the WCID, the look file's ClothingBase or 0) the SQL tab shows the NPC under."""
-        wcid = self.saved_wcid() or npc.next_wcid(self.projects) or 0
+        wcid = self.wcid_now() or 0
         cid = self.look_file_id() if self.has_look_file() else 0
         return wcid, cid
 
@@ -57,13 +58,12 @@ class SqlTyped:
         or why it is not taken."""
         if self.face is None or self.cat is None:
             return "pick a race and a face first: there is no NPC to put it on"
-        if self.editing is not None:
-            return SQL_READ_ONLY.format(label=self.editing.label)
         self._sql_applying = True
         try:
             wcid, cid = self._sql_ids()
             before = self.make(wcid, cid or None, typed=False)
             said, refused = self._look_back(w, before)     # the look first: a race typed sets what it lacks
+            said += self._look_file_back(w, before)        # then the look file it points at (K25)
             wcid, cid = self._sql_ids()
             self._read_back(npcsql.changed_picks(w, self.make(wcid, cid or None, typed=False)), w)
             if self.split and self.wears():            # typed Wield rows are no question (GK1, Nov 28): said
@@ -122,6 +122,43 @@ class SqlTyped:
             said.append(RANDOM_TYPED.format(what=_listed([npc.PART_WORDS[p] for p in randomised])))
         refused.update(more)
         return said, refused
+
+    def _look_file_back(self, w, before):
+        """The look file typed weenie `w` points at (its ClothingBase, DID 7, one of the clothing
+        mod's ids), read back into the split and the plating (K25, his "a", Dec 2;
+        `core.npcsaved.read_look`), so the next Save writes that same file again. Only when the
+        ClothingBase was typed otherwise than the picks wrote it. One that cannot be read is said,
+        never silently kept or replaced. [sentences]."""
+        key = (npc.T_DID, npcsplit.CLOTHING_BASE)
+        if not npcsql._touched(npcsql.props_of(w), npcsql.props_of(before), key):
+            return []
+        lb = npcsaved.read_look(w, self.mod_folder(), set(self.clothes.cloths))
+        self.read_look = lb
+        if lb is None:
+            return []
+        if lb.ok and lb.textures and not (npcplating.gear(self.race) and not self._creature()):
+            lb.why = "it swaps plating textures, and only a Gear Knight has plating"
+        own = {p for p, _m, _b in (self.sex.get("plating") or ())} if self.sex else set()
+        if lb.ok and any(p not in own for p, _o in lb.textures):
+            lb.why = "it swaps a texture on a part this body has no plating for"
+        if not lb.ok:
+            return [npcsaved.NOT_READ_TAB.format(name="It", file=lb.file, why=lb.why)]
+        was = (self.split, self.split_picked, self.split_shade, self.plate)
+        self.split = {k: list(v) for k, v in lb.split.items()}
+        self.split_picked = {}
+        shade = lb.shade if lb.shade is not None else w.props(npc.T_FLOAT).get(npcsplit.SHADE)
+        self.split_shade = float(shade or 0.0)
+        if lb.textures:
+            self.plate = dict(self.plate or npcplating.empty(),
+                              parts={p: (npcplating.TEXTURE, new) for (p, _old), new in lb.textures.items()})
+        if not lb.noted:                  # no toolkit note: only if Save gives the same looks back,
+            look = self.look_file(lb.cid)  # what the picks do not make kept as it is
+            lost = npcsaved.lost_in(lb.text, lb.cid, tailor.dump(*look) if look else None)
+            if lost:
+                self.split, self.split_picked, self.split_shade, self.plate = was
+                lb.why = npcsaved.NO_NOTE_LOST.format(lost=lost)
+                return [npcsaved.NOT_READ_TAB.format(name="It", file=lb.file, why=lb.why)]
+        return [LOOK_FILE_READ.format(file=lb.file)] + ([lb.line()] if lb.line() else [])
 
     def _read_back(self, got, w):
         """Set the picks `got` names (core.npcsql.changed_picks) from typed weenie `w`."""

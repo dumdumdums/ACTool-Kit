@@ -38,6 +38,7 @@ class SpellPicker(QDialog):
         self.filter.setPlaceholderText(
             "Search by name, display name or id - \"flame bolt\", \"StrengthOther\", 171")
         self.filter.textChanged.connect(self.set_filter)
+        self.filter.returnPressed.connect(lambda: self.enter())
 
         self.list = QListWidget()
         self.list.setAlternatingRowColors(True)
@@ -57,6 +58,13 @@ class SpellPicker(QDialog):
         add.clicked.connect(lambda _c=False: self.add_selected())
         close = QPushButton("Close")
         close.clicked.connect(self.accept)
+        # No button is the dialog's default (a QPushButton in a QDialog is one by itself):
+        # Return in the search box with nothing matching added the spells picked before
+        # the search hid them. Enter
+        # is `enter`'s.
+        for b in (add, close):
+            b.setAutoDefault(False)
+            b.setDefault(False)
 
         bar = QHBoxLayout()
         bar.addWidget(QLabel("Chance to cast"))
@@ -144,6 +152,15 @@ class SpellPicker(QDialog):
         return [i.data(Qt.UserRole) for i in self.list.selectedItems()]
 
     # ---- adding --------------------------------------------------------------
+    def enter(self):
+        """Return in the search box: add what is picked, as "Add selected" does; with no
+        spell matching the search, say so here and add nothing."""
+        t = self.filter.text().strip()
+        if t and not self.visible_ids():
+            self.status.setText(f"No spell matches \"{t}\" - nothing added")
+            return (0, 0)
+        return self.add_selected()
+
     def add_selected(self):
         ids = self.chosen()
         if not ids:

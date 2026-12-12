@@ -119,6 +119,19 @@ front, back). The cell tree stays ("LEAF", index) / (tag, plane, front, back).
 cells 0x0100 to 0x0100 + NumCells - 1 that holds its spot only on a landblock that
 has cells and no buildings (core/placeedit.py, adjust_cell).
 
+**Cells past the landblock's count** (`Plan.past`, of 0x0007: "looks
+like its two landblocks merged together"). The dat can hold EnvCells numbered past
+0x0100 + NumCells - 1: 0x0007 counts 205 and the dat has 498, the 293 others (0x01CD
+to 0x02F1) laid over the same ground; 38 of the 3,410 landblocks with cells in a real dat have some, 0x8603 the most (1,595), and on every one of them no portal of a
+counted cell and no building portal leads into one. The landblock's own list of cells is the counted ones alone
+(`Landblock.get_envcells`, Physics/Common/Landblock.cs:676-694, ACEmulator/ACE @ aadedb3
+7aab12b), and the server's dungeon cell choice searches only that
+(PhysicsObj.cs:1461-1473, PositionExtensions.cs:119-124, Util/AdjustCell.cs:18), but
+a cell asked for by its number is loaded whatever it is (LScape.get_landcell,
+LScape.cs:146-160): so they are read and kept like any cell (a thing written into one
+is still checked), set apart in `past`, and outlined apart (`past_outline`). Only
+with a LandblockInfo read: with none the count is not known, and `past` is empty.
+
 **The landblock's own objects and buildings** (`Plan.objects`, `Plan.buildings`)
 are kept as its LandblockInfo lists them, for open land (core/placeland.py, which
 also gives the plan its ground, `Plan.land`).
@@ -129,6 +142,8 @@ of more than LEVEL_GAP starts a new level.
 """
 import math
 import struct
+
+from core.dat import datmath
 
 ENVIRONMENT = 0x0D
 TERRAIN, INFO = 0xFFFF, 0xFFFE
@@ -442,16 +457,7 @@ def kind_of(cell_dat, landblock):
 
 
 # ---- geometry ---------------------------------------------------------------
-def rotate(q, v):
-    """Rotate vector v by quaternion q = (w, x, y, z)."""
-    w, x, y, z = q
-    vx, vy, vz = v
-    tx = 2 * (y * vz - z * vy)
-    ty = 2 * (z * vx - x * vz)
-    tz = 2 * (x * vy - y * vx)
-    return (vx + w * tx + (y * tz - z * ty),
-            vy + w * ty + (z * tx - x * tz),
-            vz + w * tz + (x * ty - y * tx))
+rotate = datmath.rotate           # others import it from here
 
 
 def plane_normal(points):
@@ -511,6 +517,9 @@ class Plan:
         self.leftover = 0        # EnvCells with bytes left after reading them
         self.shells = set()      # levels with no floor a thing has room on (placeedit)
         self.num_cells = 0       # its LandblockInfo's NumCells
+        self.counted = False     # whether NumCells was read (a LandblockInfo)
+        self.past = set()        # cell ids at or past 0x0100 + NumCells: not the landblock's own
+        self.past_outline = []   # their outline, apart: (x1, y1, x2, y2, level)
         self.dungeon = False     # ACE's HasDungeon: cells and no buildings
         self.objects = []        # its LandblockInfo's fixed objects: (id, origin, rotation)
         self.buildings = []      # and buildings: (model, origin, rotation, portals)
@@ -522,15 +531,28 @@ class Plan:
         return [(c.cell_id, pts) for c in self.cells.values()
                 if level is None or c.level == level for pts in c.floors]
 
-    def bounds(self, level=None):
+    def bounds(self, level=None, past=True):
+        """The cells' box, of one level or all; with `past` False, of the counted
+        cells alone (when there are any)."""
         xs, ys = [], []
         for c in self.cells.values():
+            if not past and c.cell_id in self.past and len(self.past) < len(self.cells):
+                continue
             if (level is None or c.level == level) and c.low is not None:
                 xs += [c.low[0], c.high[0]]
                 ys += [c.low[1], c.high[1]]
         if not xs:
             return None
         return min(xs), min(ys), max(xs), max(ys)
+
+    def past_said(self):
+        """"293 cells past the landblock's count of 205 (0x01CD to 0x02F1)", or ""."""
+        if not self.past:
+            return ""
+        low = sorted(c & 0xFFFF for c in self.past)
+        span = f"0x{low[0]:04X}" if len(low) == 1 else f"0x{low[0]:04X} to 0x{low[-1]:04X}"
+        return (f"{len(low):,} cell{'s' if len(low) > 1 else ''} past the landblock's count of "
+                f"{self.num_cells:,} ({span})")
 
     def level_of_height(self, z):
         """The level whose heights hold z, else the nearest; None with no levels."""
@@ -624,6 +646,7 @@ def build_plan(cell_dat, portal_dat, landblock, on_progress=None, should_stop=No
         try:
             info = read_landblock_info(blob)
             plan.num_cells = info.num_cells
+            plan.counted = True
             plan.dungeon = is_dungeon(info)
             plan.objects, plan.buildings = info.objects, info.buildings
         except CellError:
@@ -665,5 +688,9 @@ def build_plan(cell_dat, portal_dat, landblock, on_progress=None, should_stop=No
     plan.levels = detect_levels(c.height for c in plan.cells.values())
     for c in plan.cells.values():
         c.level = plan.level_of_height(c.height)
-    plan.outline = _outline(plan.cells.values())
+    if plan.counted:
+        first = INDOOR_FIRST + plan.num_cells
+        plan.past = {cid for cid in plan.cells if (cid & 0xFFFF) >= first}
+    plan.outline = _outline(c for c in plan.cells.values() if c.cell_id not in plan.past)
+    plan.past_outline = _outline(plan.cells[cid] for cid in sorted(plan.past))
     return plan

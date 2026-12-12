@@ -60,18 +60,20 @@ string and comment whole, any other by the tokenizer - never by a bare search of
 the text, which a `;` or a keyword inside a string would fool.
 
 **Where the work happens.** `classify_file` reads one file and touches no widget:
-`core.projects.scan_folder` calls it on the scan's worker thread for each `.sql`
+`core.projects.scan_folder` classifies, on the scan's worker thread, each `.sql`
 the weenie index found no weenie in, and keeps the answer in `OtherCache`, a JSON
 file beside the folder's index cache, keyed by path, size and mtime with a version
-field. A folder read before costs a `stat` for each such file.
+field. A folder read before costs a `stat` for each such file. A file the index has
+just read is classified from the bytes it read (`classify_bytes`, the same answer as
+`classify_file`), not opened a second time.
 """
-import json
+import io
 import os
 import re
 import time
 from dataclasses import dataclass, field
 
-from . import safewrite
+from . import filecache
 
 from .propmeta import ENUMS
 from .weenie import sqlread
@@ -88,7 +90,8 @@ KIND_OF = {"event": EVENT, "quest": QUEST, "recipe": RECIPE, "cook_book": RECIPE
             "landblock_instance_link": "landblock instances",
             "spell": "spell", "encounter": "encounter", "house_portal": "house portal"}
 UNKNOWN = "unknown"
-CACHE_VERSION = 2      # 2: a treasure file that only deletes its table is read as one
+CACHE_VERSION = 3      # 2: a treasure file that only deletes its table is read as one,
+                       # 3: a file's time kept to the nanosecond, not the whole second
 
 
 @dataclass
@@ -317,6 +320,20 @@ def classify_file(path):
     return classify_text(text, path)
 
 
+def classify_bytes(path, raw):
+    """What the file at `path` is, from its bytes already read: `classify_file`'s
+    answer, word for word, without opening it. The bytes are decoded as
+    `sqlread.read_text` decodes a file (UTF-8 with or without a BOM, strict, line
+    endings kept and then CRLF made LF), so a file that cannot be decoded says the same."""
+    if len(raw) > sqlread.MAX_FILE_BYTES:
+        return Other(path, TOO_LARGE, why=f"over {sqlread.MAX_FILE_BYTES / 1e6:g} MB")
+    try:
+        text = io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8-sig", errors="strict", newline="").read()
+    except UnicodeDecodeError as err:
+        return Other(path, UNREADABLE, why=str(err))
+    return classify_text(text.replace("\r\n", "\n"), path)
+
+
 class OtherCache:
     """What each non-weenie file was, from last time, keyed by path, size and mtime.
     Written only when something changed; never raises."""
@@ -326,19 +343,14 @@ class OtherCache:
         self.data = {}
         self.changed = True
         self.hits = self.misses = 0
-        try:
-            with open(path, encoding="utf-8") as fh:
-                blob = json.load(fh)
-            if isinstance(blob, dict) and blob.get("version") == CACHE_VERSION \
-                    and isinstance(blob.get("files"), dict):
-                self.data = blob["files"]
-                self.changed = False
-        except (OSError, ValueError):
-            pass
+        got = filecache.read(path, CACHE_VERSION)
+        if got is not None:
+            self.data = got
+            self.changed = False
 
     def get(self, path, st):
         row = self.data.get(path)
-        if not row or len(row) != 6 or row[0] != st.st_size or row[1] != int(st.st_mtime):
+        if not row or len(row) != 6 or row[0] != st.st_size or row[1] != st.st_mtime_ns:
             return None
         self.hits += 1
         return Other(path, row[2], [list(r) for r in row[3]], row[4], row[5])
@@ -346,7 +358,7 @@ class OtherCache:
     def put(self, other, st):
         self.misses += 1
         self.changed = True
-        self.data[other.path] = [st.st_size, int(st.st_mtime), other.kind, other.rows,
+        self.data[other.path] = [st.st_size, st.st_mtime_ns, other.kind, other.rows,
                                  other.why, other.table]
 
     def save(self, keep):
@@ -356,32 +368,35 @@ class OtherCache:
         self.data = kept
         if not self.changed:
             return
-        try:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            safewrite.write_text(self.path, json.dumps({"version": CACHE_VERSION, "files": self.data}))
+        if filecache.save(self.path, CACHE_VERSION, self.data):
             self.changed = False
-        except (OSError, ValueError, TypeError):
-            pass
+
+
+def classify_one(path, cache=None, st=None, raw=None):
+    """An Other for one path, asking the cache first. `st`, its `os.stat` when the
+    caller has it (taken here when None); `raw`, its bytes when the caller has read
+    them (`classify_bytes`, the file not opened again). A file that cannot be stat-ed
+    (gone since it was listed) is unreadable."""
+    if st is None:
+        try:
+            st = os.stat(path)
+        except OSError as err:
+            return Other(path, UNREADABLE, why=str(err.strerror or err))
+    got = cache.get(path, st) if cache is not None else None
+    if got is None:
+        got = classify_file(path) if raw is None else classify_bytes(path, raw)
+        if cache is not None:
+            cache.put(got, st)
+    return got
 
 
 def classify_all(paths, cache=None, should_stop=None):
-    """[Other] for the paths, in order, asking the cache first. A file that cannot
-    be stat-ed (gone since it was listed) is unreadable."""
+    """[Other] for the paths, in order, asking the cache first (`classify_one`)."""
     out = []
     for path in paths:
         if should_stop is not None and should_stop():
             break
-        try:
-            st = os.stat(path)
-        except OSError as err:
-            out.append(Other(path, UNREADABLE, why=str(err.strerror or err)))
-            continue
-        got = cache.get(path, st) if cache is not None else None
-        if got is None:
-            got = classify_file(path)
-            if cache is not None:
-                cache.put(got, st)
-        out.append(got)
+        out.append(classify_one(path, cache))
     if cache is not None and not (should_stop is not None and should_stop()):
         cache.save(set(paths))
     return out

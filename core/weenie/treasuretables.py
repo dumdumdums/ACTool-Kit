@@ -601,7 +601,9 @@ def find(lay, row):
 
 def add_item(table, row_in_set, new):
     """A row added at the end of the set holding `row_in_set` (no row: a new set at the
-    top). Returns ACE's layout after."""
+    top): after the set's last row and that row's sub-items, at the set's level, its
+    flags as `emit` writes them (a return from sub-items when it follows some). Returns
+    ACE's layout after."""
     lay = layout(table.rows)
     hit = find(lay, row_in_set) if row_in_set is not None else None
     if hit is None:
@@ -652,6 +654,30 @@ def remove(table, row):
     if parent is not None and not parent.sub:
         parent.sub = None
     return relayout(table, lay.sets, lay.tail)
+
+
+def rows_in(s):
+    """How many rows a set holds, its rows' sub-items (and theirs) included."""
+    return sum(1 + sum(rows_in(x) for x in (it.sub or [])) for it in s.items)
+
+
+def remove_set(table, row_in_set):
+    """The set holding `row_in_set` taken out with all its rows and their sub-items; an emptied
+    sub-list goes with it. The rows left are written again from the layout (`emit`), so each
+    keeps its place: a row that came back up from the removed set's sub-items no longer says
+    so, and a set the removed one ended by reaching 100% still follows a set at 100% or is a
+    level's first. Returns the number of rows taken out."""
+    lay = layout(table.rows)
+    hit = find(lay, row_in_set)
+    if hit is None:
+        raise TreasureError("that set is not one ACE reads")
+    level, s, _it, parent = hit
+    gone = rows_in(s)
+    level.remove(s)
+    if parent is not None and not parent.sub:
+        parent.sub = None
+    relayout(table, lay.sets, lay.tail)
+    return gone
 
 
 def move(table, row, step):

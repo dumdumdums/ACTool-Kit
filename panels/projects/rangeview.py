@@ -27,7 +27,7 @@ from core import rangemap as rm
 from core.roomy import Flow, narrow
 from core.theme import DIM
 
-# Mid-tones: each reads against white and against the night theme's #15181d.
+# Mid-tones: each reads against white and against the night theme's #0f0a18.
 COLOURS = ("#3d85c6", "#e08a1e", "#5aa13f", "#b0528a", "#2f9e9e", "#8c78c8", "#9c6b4a")
 STRAY = "#e6c200"           # a weenie outside every range of its project
 CLASH = "#d03030"           # where two ranges overlap

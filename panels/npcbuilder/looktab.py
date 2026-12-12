@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel,
                                QPushButton, QSplitter, QVBoxLayout, QWidget)
 from core import npc, npcanekshay, npcplating, settings
-from core.roomy import Flow, loose, narrow
+from core.roomy import Flow, loose, narrow, widgets_in
 from .grid import PictureGrid, SideBySide
 from .common import (K, STATS_EDITED, STRIP_CELL, HEAD_CELL, HEAD_ROWS, STRIP_ROWS, MOUTH_ROWS, FACE_BAR,
                      LOOK_TAB, STEP_MARGIN, _Grip)
@@ -246,7 +246,7 @@ class LookSteps:
         if not isinstance(w, QFrame) or lay is None or width <= 0:
             return w.sizeHint().height()
         m = lay.contentsMargins()
-        parts = [lay.itemAt(i).widget() for i in range(lay.count())]
+        parts = widgets_in(lay)                 # no item wrapper left behind (core/roomy.py)
         parts = [p for p in parts if p is not None and not p.isHidden()]
         inner = width - m.left() - m.right()
         return (m.top() + m.bottom() + lay.spacing() * max(0, len(parts) - 1)

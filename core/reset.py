@@ -17,8 +17,8 @@ Three things live outside the program's folder (`core/settings.py`):
 3. the caches are deleted - they are not backed up, being rebuildable;
 4. the settings are cleared.
 
-Nothing of his content is touched: project folders, weenie files, the staging folder
-of templates in his documents, the clothing mod's folder and the client's dats are not
+Nothing of his content is touched: project folders, weenie files, the old staging folder
+of templates in his documents (the toolkit no longer uses it), the clothing mod's folder and the client's dats are not
 the toolkit's own, and stay where they are. The backup is a folder in his documents,
 `ACToolkit\\backups\\<date and time>` (`ACTK_DOCUMENTS` moves it for a test), so it is
 never inside what is being cleared, wherever a platform nests the cache and the data.
@@ -111,7 +111,7 @@ class Plan:
             f"• Caches - {self.cache_bytes / 1e6:,.1f} MB in {self.cache_folder}: rebuilt when needed. "
             "Deleted, not backed up.\n\n"
             f"The backup goes to:\n{self.backup}\n\n"
-            "Not touched: your project folders and their files, the templates staged in your documents, "
+            "Not touched: your project folders and their files, the old templates folder in your documents, "
             "the clothing mod's folder and the client's dats.\n\n"
             "The toolkit closes when this is done; start it again for a first run.")
 

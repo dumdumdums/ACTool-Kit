@@ -24,6 +24,7 @@ from what was typed, with the same rows.
 The box itself is `core.sqledit.SqlEditor`, shared with the Encounters panel's SQL
 pane; this is the Weenie panel's callbacks to it, and nothing else.
 """
+from core import vscodeview
 from core.sqledit import FROM_WEENIE, HINT, READS, WAIT, SqlEditor     # noqa: F401  the tests read these here
 
 
@@ -33,3 +34,13 @@ class SqlTab(SqlEditor):
         super().__init__(lambda: panel.weenie, lambda w: panel.writer.write(w), lambda w: panel.sql_applied(w),
                          lambda _why: panel.sql_unread(), lambda: panel.path,
                          read_elsewhere=lambda text, path, done: panel.read_sql(text, path, done))
+        # the same text in his own VS Code, docked (Windows; nothing of VS Code starts until it is shown)
+        if vscodeview.available():
+            self.add_code(vscodeview.CodeView(".sql", lambda: working_name(panel)),
+                          vscodeview.Switch(self.show_code))
+
+
+def working_name(panel):
+    """What a weenie's working copy is called in the docked VS Code: its WCID and name."""
+    w = panel.weenie
+    return "" if w is None else f"{w.class_id} {w.name or w.class_name or ''}".strip()

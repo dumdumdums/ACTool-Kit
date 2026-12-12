@@ -53,53 +53,44 @@ for each.
 Every question goes through the panel's `ask_yes` and this page's `ask_weenie`, so a
 test can replace them. Pop-ups are the panel's own weenie list, centred on the panel.
 """
-import math
 import os
 from dataclasses import replace
 import threading
 
-from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette, QPen
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QLabel, QLineEdit,
-                               QPlainTextEdit, QPushButton, QRadioButton, QSizePolicy, QSpinBox, QSplitter, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import (QFormLayout, QLabel, QPlainTextEdit, QPushButton, QSplitter, QVBoxLayout, QWidget)
 
 from core.fileact import FileRow
 from core import baseace, places, projectfolders, prompts, rightclick, settings
-from core.dat import graphicsizes as GS
 from core.dat import touchshapes as TS
 from core.elidedlines import LinesLabel
-from core.encounter import copies as cp
 from core.encounter import draft as D
 from core.encounter import model as M
 from core.encounter import patterns as PT
-from core.encounter import reach as RCH
 from core.encounter import stubs
 from core.roomy import Flow, Pages, loose, narrow, scrolling
 from core.weenie.comments import Lookups
 
-from . import popups
 
-from .aoecommon import (BACK, BEHAVIOUR_WORDS, BY_OVERLAP_WORDS, CHOICE_TIPS, CHOICES, COUNT_TIPS, COUNT_WORDS,
-                        FEWEST_WORDS, FROM_DAT, FROM_LIBRARY, FROM_LIST, GRAPHIC_NO_DAT, HURT_COLOUR, HURTS_KEY,
-                        KEY_WORDS, LASTS_WORDS, MINE_DAMAGE, MOVING_NOT_LISTED, NO_DAT, NO_GRAPHIC, NO_SHAPE_SIZE,
-                        OVERLAP_UNUSED, PATTERNS_TAB, PLAY_TICK, PLAYER_COLOUR, PLAYER_TALL, REACH_COLOUR, READING,
-                        RING_COLOURS, SAFE_COLOUR, SAFE_EDGE, SEEN_ALPHA, SEEN_COLOUR, SHOWS_WORDS, SPOT_FIT, SPOT_MINE,
-                        STEP_HEADS, STEP_WORDS, STOCK_SETUP, TIP_LASTS, TIP_OVERLAP, TIP_PLAY, TIP_RUNS, TIP_SPACING,
-                        TIP_START, TIP_STEP, TIP_STOP, TIP_TOUCH_LIST, TIP_TURN, TIP_TURNED, TIP_USE_GRAPHIC,
-                        TIP_WIDTH, TOUCH_TAB, USE_GRAPHIC, WIDER, _UNKNOWN, Fit, _note, _said, _spin)
+from .aoecommon import (BACK, FROM_DAT, KEY_WORDS, MOVING_NOT_LISTED, NO_DAT, NO_GRAPHIC, NO_SHAPE_SIZE,
+                        OVERLAP_UNUSED, PATTERNS_TAB, PLAY_TICK, READING, SPOT_FIT, SPOT_MINE, TIP_OVERLAP, TIP_PLAY,
+                        TIP_STOP, TIP_USE_GRAPHIC, TOUCH_TAB, WIDER, Fit, _note, _said, _spin)
 from .aoedrawing import Drawing, SideView
 from .aoefit import Fitting
-from .aoeform import FormSteps, MessageBox
+from .aoeform import FormSteps
 from .aoegraphic import GraphicHalf
 from .aoetouch import TouchList, _TouchReader
 from .aoeweenies import Weenies
+from .aoewcids import WCIDS_TAB, Wcids
 
 
 HOLD_KEY = "encounters.aoe"
 
 
-class PatternPage(TouchList, GraphicHalf, FormSteps, Fitting, Weenies, QWidget):
+class PatternPage(TouchList, GraphicHalf, FormSteps, Fitting, Weenies, Wcids, QWidget):
+    hold_key = HOLD_KEY                 # the key its plan's WCIDs are held under (the AoE hot spots tab has its own)
+
     def __init__(self, panel):
         super().__init__()
         self.panel = panel
@@ -108,8 +99,10 @@ class PatternPage(TouchList, GraphicHalf, FormSteps, Fitting, Weenies, QWidget):
         self.dirty = False              # the form changed since the last write
         self.made = None                # the last preview's PT.Made
         self.changes = []               # the last preview's files
+        self.wcid_hand = {}             # {a file's role: the WCID set by hand} (`aoewcids.py`)
+        self.wcid_outside = ""          # the WCIDs heading's warning of numbers outside the project's ranges, or ""
         if getattr(panel.projects, "hold", None) is not None:
-            panel.projects.hold(HOLD_KEY, self.held_wcids)    # the numbers of a plan not written, for every panel
+            panel.projects.hold(self.hold_key, self.held_wcids)    # the numbers of a plan not written, for every panel
         self.stop, self.warn = [], []
         self.said = ""
         self.ask_weenie = self._run_picker
@@ -118,7 +111,9 @@ class PatternPage(TouchList, GraphicHalf, FormSteps, Fitting, Weenies, QWidget):
         self._tying = False
         self._lookups = None
         self._fewest_kept = {}           # `effective`'s answers by the form's shape and the reach
-        self.written_signals = set()    # the signals of patterns written this run, before the folder is read again
+        # {project: the signals of patterns written into it this run, before its folder is read again}: kept per
+        # project, so a pattern written into one can be written into another under its name
+        self.written_signals = {}
         self.touch = None               # the dat's touch shapes (core.dat.touchshapes.Reading), once read
         self.touch_from = ""            # the dat they were read from
         self.touch_said = ""            # what the list says of itself
@@ -202,6 +197,7 @@ class PatternPage(TouchList, GraphicHalf, FormSteps, Fitting, Weenies, QWidget):
         self.files.setReadOnly(True)
         self.tabs.addTab(self.files, "What will be written")
         self.tabs.addTab(self._touch_page(), TOUCH_TAB)
+        self.tabs.addTab(self._wcid_page(), WCIDS_TAB)
         self.tabs.setCurrentWidget(self.touch_page)    # the Graphics list first
         rl.addWidget(self.tabs, 1)
         self.split.addWidget(right)
@@ -232,7 +228,7 @@ class PatternPage(TouchList, GraphicHalf, FormSteps, Fitting, Weenies, QWidget):
             self._lookups = Lookups()       # read once: a writer given none reads the names' file each time
         d = D.Draft(base, projectfolders.root_of(project), p.lookups or self._lookups, p.projects, None, name,
                     by_kind=project)
-        d.hold_key = HOLD_KEY
+        d.hold_key = self.hold_key
         return d, ""
 
     def held_wcids(self):
@@ -242,7 +238,8 @@ class PatternPage(TouchList, GraphicHalf, FormSteps, Fitting, Weenies, QWidget):
 
     def taken(self):
         enc = self.panel.enc
-        return ([s.name for s in enc.signals.values()] if enc is not None else []) + sorted(self.written_signals)
+        return ([s.name for s in enc.signals.values()] if enc is not None else []) + sorted(
+            self.written_signals.get(self.project_name(), ()))
 
     def refresh(self):
         """Work the pattern out again from the form and show it. The spot width first follows the
@@ -303,15 +300,21 @@ class PatternPage(TouchList, GraphicHalf, FormSteps, Fitting, Weenies, QWidget):
             lines = [missing]
         else:
             try:
-                self.made = PT.build(d, spec)
+                self.made = self.build_made(d, spec)
                 self.changes = d.changes()
             except ValueError as err:
+                self.made = None
                 lines = [str(err)]
             else:
+                used = self.show_wcids(d)
+                # numbers outside the project's ranges first: seen before Save writes
+                self.warn = ([self.wcid_outside] if self.wcid_outside else []) + self.warn + used
                 roles = {w: role for role, w in self.made.new}
                 lines = [f"new {roles.get(c.wcid, 'weenie')}: {c.path}" for c in self.changes]
                 if not on:
                     lines += [""] + PT.boss_words(spec, d.label(self.made.run))
+        if self.made is None:
+            self.show_wcids(None, self.stop[0] if self.stop else (lines[0] if lines else ""))
         if self.warn:
             lines += ["", "To know:"] + [f"  {w}" for w in self.warn]
         self.files.setPlainText("\n".join(lines))
