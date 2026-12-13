@@ -14,6 +14,13 @@ from core.pathsay import said as native
 from core.problems import NOTE, WARNING, Problem
 
 
+def folder_text(folder, total, note, reference):
+    """An assigned folder as the Folders page's list shows it: its path, how many files are in and
+    below it, and its notes."""
+    return (f"{native(folder)}  ({total:,} file{'' if total == 1 else 's'})" + note
+            + ("  (reference)" if reference else ""))
+
+
 class Showing:
     # ---- showing --------------------------------------------------------------------
     def refresh(self, pick=None):
@@ -44,6 +51,22 @@ class Showing:
         self._show_ranges(survey)
 
     # ---- the Folders page's list ------------------------------------------------------
+    def _folders_as_shown(self, name):
+        """[(text, folder)]: a project's assigned folders as the Folders page's list shows
+        them (`folder_text`), any project, shown or not: what Unassign a folder offers."""
+        survey = self.projects.survey
+        project = self.projects.registry.get(name)
+        marks = pj.Refs(project.references)
+        scanned = set(self.projects.scans)
+        missing = {pj.norm(f) for _p, f in survey.missing}
+        rows = []
+        for folder, total, _subs in survey.tree(project.name):
+            key = pj.norm(folder)
+            note = ("  (not found on disk)" if key in missing else
+                    "  (not read yet)" if key not in scanned else "")
+            rows.append((folder_text(folder, total, note, marks.all), folder))
+        return rows
+
     def _fill_tree(self, survey, project):
         """The project's folders, each with the subfolders the scan saw under it: a folder as
         its path and how many files are in and below it (a `.sql` of any kind), a subfolder as
@@ -62,8 +85,7 @@ class Showing:
             key = pj.norm(folder)
             note = ("  (not found on disk)" if key in missing else
                     "  (not read yet)" if key not in scanned else "")
-            node = QTreeWidgetItem([f"{native(folder)}  ({total:,} file{'' if total == 1 else 's'})" + note
-                                    + ("  (reference)" if marks.all else "")])
+            node = QTreeWidgetItem([folder_text(folder, total, note, marks.all)])
             node.setToolTip(0, native(folder))
             node.setData(0, Qt.UserRole, (folder, ""))
             self.tree.addTopLevelItem(node)
@@ -106,16 +128,17 @@ class Showing:
         self.picked_folder = item.data(0, Qt.UserRole) if item is not None else None
 
     def _folder_rows(self, hit):
-        """The folder list's right click: on an assigned folder Unassign…, Move…, then New
-        subfolder…, Reference folder and Unmark folder, then Delete folder…; on a subfolder
-        only the three in the middle (the others act on a whole assigned folder). Nothing off a row."""
+        """The folder list's right click: on an assigned folder Unassign… and Move a folder or merge
+        projects…, then New subfolder…, Reference folder and Unmark folder (deleting is a tick in
+        Unassign's window); on a subfolder only the last three (the others act on a
+        whole assigned folder). Nothing off a row."""
         item = self.tree.itemFromIndex(hit) if hit is not None else None
         if item is None:
             return []
         inside = [self.buttons["subfolder"], self.buttons["markfolder"], self.buttons["unmarkfolder"]]
         if item.parent() is not None:
             return inside
-        return [self.buttons["unassign"], self.buttons["move"], None] + inside + [None, self.buttons["delfolder"]]
+        return [self.buttons["unassign"], self.buttons["move"], None] + inside
 
     def _show_problems(self, survey):
         """The problems of the folders, held for the bottom dock (`problems()`): the

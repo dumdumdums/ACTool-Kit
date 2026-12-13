@@ -386,13 +386,12 @@ class Ranges:
 
     def _project_rows(self, hit):
         """The project list's right click (core/rightclick.py), the rows of the drawing: Make this
-        the current project, Rename…; Adopt the content folder…, Move into the content folder…;
-        Delete project…; then File's Export weenie list as .csv… and Reload from disk, kept from
+        the current project, Rename…; Delete project…; then File's Export weenie list as .csv… and Reload from disk, kept from
         before. Nothing off a row."""
         if hit is None or self.plist.item(hit.row()) is None:
             return []
         b = self.buttons
-        return ([b["current"], b["rename"], None, b["adopt"], b["intocontent"], None, b["remove"], None]
+        return ([b["current"], b["rename"], None, b["remove"], None]
                 + rightclick.from_rows(self.file_rows, b["export"], b["rescan"]))
 
     def _add_range_at(self, name, numbers):

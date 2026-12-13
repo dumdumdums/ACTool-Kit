@@ -1093,10 +1093,10 @@ class Survey:
 
     def notes(self):
         """Worth a word and not a fault, as [Problem]: an event or quest whose name
-        has a space or an underscore (CamelCase server strings are the toolkit's
-        own convention (CLAUDE.md), not a rule of ACE's) - a quest's `ACCOUNT_`
-        prefix, a server's mod's mark of an account-wide quest, is not counted,
-        and the prefix written in another case is noted (`projectsql.account_note`) -
+        has a space (CamelCase server strings are the
+        toolkit's own convention (CLAUDE.md), not a rule of ACE's; an underscore in a
+        quest's or an event's name is no fault) - the prefix of a server's mod's account-wide
+        quest written in another case is noted (`projectsql.account_note`) -
         then each placeholder filled in that still says so (`filled_notes`),
         then each weenie of one kind in another kind's band (`kind_notes`)."""
         out = []
@@ -1104,7 +1104,7 @@ class Survey:
             for row, o in self.rows(kind):
                 if o.reference:
                     continue
-                why = psql.camel_note(row[0], kind == psql.QUEST)
+                why = psql.camel_note(row[0])
                 if why:
                     out.append(Problem(NAME_NOTE, o.project, f"The {word} name \"{row[0]}\" has {why}.",
                                        [o.other.path]))

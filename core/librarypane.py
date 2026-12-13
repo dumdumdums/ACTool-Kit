@@ -20,6 +20,12 @@ A double click on an item, or on Icons, hands its path to the shell through the 
 the Icon Editor's tab of its own, a model in the Appearance editor's tab as the Base. The pane opens
 nothing itself and imports no panel. What the shell said comes back and is kept (`said`).
 
+**One click previews**: a plain click on an item (`Explorer.click_asked`: no key held; in the tree or the filter's
+list) hands its path to the shell through `core.handoff.send_preview_library` (`preview`), which shows it in
+the window's one preview tab, its title in italics, the next click's item taking its place
+(`shell/framepreview.py` says which kinds and when the tab stays). A click on a folder, Icons or a line, a
+click with a key held and moving with the keys hand nothing over.
+
 **Other projects, Other folders and Templates** (pieces 3 to 5, and his "your pick"
 of Dec 5): three shelves of groups that are read only when opened (`LazyPart`): each project but the current
 one (a group a project, hidden while it is the current one, `core/librarytree.py`'s `project_rows`), the
@@ -309,6 +315,7 @@ class LibraryPane(QWidget):
         if self.places is not None and hasattr(self.places, "listen"):
             self.places.listen(self._places)
         self.explorer.open_asked.connect(lambda _owner, path: self.open(path))
+        self.explorer.click_asked.connect(lambda _owner, path: self.preview(path))
         self.explorer.menu_rows = self._menu_rows       # a right click on a landblock: Make project copy
         self.explorer.row_asked.connect(lambda _owner, title: self.open(LT.item_path(LT.ICON_KIND, "")))
         lay.addWidget(self.explorer, 1)
@@ -625,4 +632,12 @@ class LibraryPane(QWidget):
     def open(self, path):
         """Hand an item to the shell to open (`core.handoff.send_open_library`). What it said."""
         self.said = self.handoff.send_open_library(path) if self.handoff is not None else NO_HANDOFF
+        return self.said
+
+    def preview(self, path):
+        """One plain click on an item: hand it to the shell to show in its one preview tab
+        (`core.handoff.send_preview_library`). What it said: "" when the shell will show it, or why not."""
+        if self.handoff is None or not hasattr(self.handoff, "send_preview_library"):
+            return NO_HANDOFF
+        self.said = self.handoff.send_preview_library(path)
         return self.said

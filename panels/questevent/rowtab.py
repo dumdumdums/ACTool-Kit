@@ -107,7 +107,7 @@ BURST = 2.0
 WRITES = "Save writes {file}"
 WRITES_BACK = "Save writes back into {file}"
 WRITES_RENAMED = "Save writes {file}; {old} stays as it is until \"Delete the old file too\""
-NO_FOLDER = "Save cannot write it: the project {name} has no folder. Project ▸ Project folders ▸ Assign… gives it one"
+NO_FOLDER = "Save cannot write it: the project {name} has no folder. Project ▸ Project folders ▸ Assign to current project… gives it one"
 NO_PROJECT = "Save cannot write it: there is no project. Use Save {noun} as… to choose a folder"
 NOT_SAVED = "Not saved: {why}"
 NOTHING_SAVED = "Nothing to save: {file} holds this {noun} as it is."
@@ -322,8 +322,8 @@ class RowTab(QWidget):
         self.where.setWordWrap(True)
         self.where.setTextInteractionFlags(Qt.TextSelectableByMouse)
         if self.kind == qe.QUEST:
-            self.name.setToolTip("The name quest emotes use. One word: no spaces, no underscores "
-                                 "(the ACCOUNT_ prefix of an account-wide quest aside).")
+            self.name.setToolTip("The name quest emotes use. One word: no spaces. An underscore is "
+                                 "fine (ACE takes a quest name as plain text).")
             form.addRow("Quest Name (one word)  (name)", self.name)
             form.addRow(self.where)
             self.account_said = QLabel(ACCOUNT_SAID)
@@ -368,7 +368,8 @@ class RowTab(QWidget):
             self.solves.valueChanged.connect(lambda _v: self._edited("max_solves"))
             self.message.textEdited.connect(lambda _t: self._edited("message"))
         else:
-            self.name.setToolTip("The name generators and emotes use. One word: no spaces, no underscores.")
+            self.name.setToolTip("The name generators and emotes use. One word: no spaces. An underscore is "
+                                 "fine (ACE takes an event name as plain text).")
             form.addRow("Event Name  (name)", self.name)
             form.addRow(self.where)
             self.start = TimeRow(lambda: self._edited("start"))

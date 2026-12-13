@@ -32,21 +32,24 @@ adds, forgets or removes a folder says its line through `places.said`.
 Its Project menu, beside Folders, is built from the `projects` service alone
 (`core/projects.py`, "the current project"): the author's "one drop down to select a
 project ... that points every panel at that project range/folder for saving new
-stuff to". It lists every project, the current one ticked, then "No project",
-and "Projects tab…" (which opens that panel by id, as the handoff does: no panel's
-code is imported; "New project" is no longer here), "New project ranges…" (`core/projectblocks.py`: the
+stuff to". Its rows, top to bottom: "Projects tab…" (which
+opens that panel by id, as the handoff does: no panel's code is imported), "New project…"
+(`new_project`: the panel's own, run through `Handoff.send_new_project`; it is no longer
+File ▸ New ▸ Project…), "Overall project ranges…" (`core/projectblocks.py`: the
 ranges every new project gets a block from; also asked once at the first start with no
-answer saved, `first_blocks`), then the submenu "Project folders": the rows of
-`core.handoff.FOLDER_ROWS` (Assign…, New folder…, Unassign…, Move a folder to another
-project…, Delete folder… (to the bin)), each shown in the Project panel and done there
+answer saved, `first_blocks`), the submenu "Project folders": the rows of
+`core.handoff.FOLDER_ROWS` (Assign to current project…, New Folder for current project…,
+Unassign folder for current project…, Move a folder or merge
+projects…, Change project location…), each shown in the Project panel and done there
 for the current project through `Handoff.send_folder_action`, from whatever panel is
 open. Its title is plain "Project": the picker beside it names the project. It is
 made again whenever the service says the current project or the registry changed,
-wherever that was done (`Projects.listen`). Its last entry, after a line, is the tick
+wherever that was done (`Projects.listen`). After "Project folders" comes the tick
 "Use GitHub for projects" (the `github` service, `core/githubuse.py`): off until ticked,
 remembered; it is the same switch as the GitHub pane's "Use GitHub for projects" button
 (`core/githubpane.py`), which hears it and shows its rows or its one line, and the
-menu is made again when it changes anywhere.
+menu is made again when it changes anywhere. One line follows, then "No project" and
+every project, one ticked (the one pick-one group).
 
 Its File menu, first in the bar, holds the saves, writes and exports of the panel shown, built from the `filemenu` service alone (`core/filemenu.py`): each panel
 offers its rows, the shell shows the shown panel's (`fill_file`) - again when another
@@ -511,6 +514,7 @@ class MainWindow(Frame, PanelMenus, QMainWindow):
             handoff.accept_open_treasure(self.treasure_sent)  # a weenie tab's References: a Treasure table tab (step 8)
             handoff.accept_open_recipe(self.recipe_sent)    # a weenie tab's References: a Recipe tab (step 9)
             handoff.accept_open_library(self.library_sent)  # the Library pane's items (step 13)
+            handoff.accept_preview_library(self.library_preview)   # its one click: the preview tab
             handoff.accept_copy_library(self.library_copy)  # Make project copy on a Library landblock (right click)
             handoff.accept_use_on_weenies(self.use_on_weenies)  # a Treasure table tab's Use on the open weenie (step 8)
             handoff.accept_wear_tab(self.wear_sent)         # a weenie tab's Edit appearance: the Appearance editor's tab (step 10)
@@ -708,7 +712,9 @@ class MainWindow(Frame, PanelMenus, QMainWindow):
         QTimer.singleShot(0, self.fill_project)
 
     def fill_project(self):
-        """Every project, the current one ticked; "No project"; "Projects tab…"."""
+        """The Project menu: "Projects tab…", "New project…", "Overall project
+        ranges…", "Project folders", "Use GitHub for projects" (when there is a github service),
+        one line, then a greyed "PROJECTS" heading, then "No project" and every project, the current one ticked."""
         m = self.project_menu
         m.clear()
         current = self.projects.current()
@@ -717,28 +723,14 @@ class MainWindow(Frame, PanelMenus, QMainWindow):
             self._project_group.deleteLater()
         group = self._project_group = QActionGroup(m)
         group.setExclusive(True)
-        for p in self.projects.registry.projects:
-            act = m.addAction(p.name.replace("&", "&&"))
-            act.setCheckable(True)
-            act.setChecked(p.name == current)
-            act.setToolTip(f"Every panel saves new things into {p.name}: its folders and its ranges")
-            act.triggered.connect(lambda _c=False, n=p.name: self.projects.set_current(n))
-            group.addAction(act)
-            self._project_actions[p.name] = act
-        if self._project_actions:
-            m.addSeparator()
-        none = m.addAction("No project")
-        none.setCheckable(True)
-        none.setChecked(current is None)
-        none.setToolTip("No panel saves into a project: each asks where")
-        none.triggered.connect(lambda _c=False: self.projects.set_current(None))
-        group.addAction(none)
-        self._project_actions[None] = none
-        m.addSeparator()
         manage = m.addAction("Projects tab\u2026")
         manage.setToolTip("Make, change and look through projects: their folders and WCID ranges")
         manage.triggered.connect(lambda _c=False: self.show_panel("projects"))
         self._project_actions["manage"] = manage
+        newp = m.addAction("New project\u2026")     # here and no longer File \u25b8 New \u25b8 Project\u2026
+        newp.setToolTip("A new project: the Project panel opens and asks for its name")
+        newp.triggered.connect(lambda _c=False: self.new_project())
+        self._project_actions["new"] = newp
         blocks = m.addAction(projectblocks.MENU_ROW)     # what new projects are given
         blocks.setToolTip("The ranges every new project gets a block of numbers from, and each block's size")
         blocks.triggered.connect(lambda _c=False: self.set_project_blocks())
@@ -760,7 +752,6 @@ class MainWindow(Frame, PanelMenus, QMainWindow):
         if github is not None:
             # his: "github should be turned on in the projects menu at the very top bar";
             # off, the GitHub pane holds only its line and this same switch, and no request can be made
-            m.addSeparator()
             use = m.addAction(USE_GITHUB)
             use.setCheckable(True)
             use.setChecked(github.enabled())
@@ -768,6 +759,25 @@ class MainWindow(Frame, PanelMenus, QMainWindow):
                            "Off, nothing is sent to GitHub")
             use.triggered.connect(lambda on=False: self.github.set_enabled(on))
             self._project_actions["github"] = use
+        m.addSeparator()
+        heading = m.addAction("PROJECTS")       # a greyed heading, not in the group
+        heading.setEnabled(False)
+        self._project_actions["heading"] = heading
+        none = m.addAction("No project")
+        none.setCheckable(True)
+        none.setChecked(current is None)
+        none.setToolTip("No panel saves into a project: each asks where")
+        none.triggered.connect(lambda _c=False: self.projects.set_current(None))
+        group.addAction(none)
+        self._project_actions[None] = none
+        for p in self.projects.registry.projects:
+            act = m.addAction(p.name.replace("&", "&&"))
+            act.setCheckable(True)
+            act.setChecked(p.name == current)
+            act.setToolTip(f"Every panel saves new things into {p.name}: its folders and its ranges")
+            act.triggered.connect(lambda _c=False, n=p.name: self.projects.set_current(n))
+            group.addAction(act)
+            self._project_actions[p.name] = act
         m.setTitle("&Project")      # plain: the picker beside it names the project
 
     def _folder_row(self, handoff, key):
@@ -778,7 +788,7 @@ class MainWindow(Frame, PanelMenus, QMainWindow):
             self.say(said)
 
     def new_project(self):
-        """File ▸ New ▸ Project… (once the Project menu's): the Project panel is shown (built first if it
+        """Project ▸ New project…: the Project panel is shown (built first if it
         has not been) and its own "New project…" run through the handoff, so no panel's
         code is imported here; the project it makes becomes current as there. Without
         the handoff, the panel is only shown."""
@@ -926,7 +936,7 @@ class MainWindow(Frame, PanelMenus, QMainWindow):
         return True
 
     def first_blocks(self):
-        """New project ranges, asked once on the first start with no answer saved
+        """Overall project ranges, asked once on the first start with no answer saved
         (`core/projectblocks.py`), once a run at most. Returns whether it
         was asked. `start_questions` calls it after `first_run`; building the window never
         does, so no suite meets it unasked."""
@@ -943,7 +953,7 @@ class MainWindow(Frame, PanelMenus, QMainWindow):
         self.first_blocks()
 
     def set_project_blocks(self):
-        """Project \u25b8 New project ranges\u2026 (`ask_blocks`, which a test replaces): saved,
+        """Project \u25b8 Overall project ranges\u2026 (`ask_blocks`, which a test replaces): saved,
         the line says what new projects get; "Not now" changes nothing, but leaves an empty
         answer when there was none, so the start does not ask again."""
         was = projectblocks.answer()
@@ -951,7 +961,7 @@ class MainWindow(Frame, PanelMenus, QMainWindow):
         if got is None:
             if was is None:
                 projectblocks.save({})
-            self.say(projectblocks.SKIPPED if not was else "New project ranges: nothing was changed.")
+            self.say(projectblocks.SKIPPED if not was else "Overall project ranges: nothing was changed.")
             return False
         projectblocks.save(got)
         self.say(projectblocks.said(got))

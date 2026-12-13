@@ -52,7 +52,10 @@ too (a recipe by an item it uses) and `words_of(row)` for more words a row is fo
 dungeon names).
 
 A double click on a weenie asks for it to be opened (`open_asked(owner id, path)`); a
-single click only selects it. A part that says `opens` (the title of one of
+single click only selects it, and says so with `click_asked(owner id, path)` when it
+was a plain click on an item (no Ctrl, Shift, Alt or Meta held, `_plain`), in the tree or the filter's list:
+the Library previews it (`core/librarypane.py`), the Content pane listens to none. Moving with the keys
+asks nothing. A part that says `opens` (the title of one of
 its panel's middle parts) has its items asked for in that part instead (`open_part_asked(owner id,
 title, path)`; Explorer ▸ Quests opens a Quest tab, step 6, piece 3).
 
@@ -393,6 +396,7 @@ class TwoLines(QStyledItemDelegate):
 
 class Explorer(QWidget):
     open_asked = Signal(str, str)          # owner id, path: a weenie double-clicked
+    click_asked = Signal(str, str)         # owner id, path: an item clicked once, plainly (the Library's preview)
     row_asked = Signal(str, str)           # owner id, title: a row of its own double-clicked (`add_row`)
     # owner id, the middle part's title, path: an item of a folder that says which of its panel's tabs it opens
     # (`opens`: Explorer ▸ Quests' "Quest", where Encounters' first is "Scripted fight")
@@ -422,6 +426,7 @@ class Explorer(QWidget):
         self.matched_ready = threading.Event()   # set each time a search's answer is ready (a suite holds on it)
         self.matching = False              # a search is under way
         self._making = False               # the tree is being made: the selection moving then is not his
+        self._press_mods = Qt.NoModifier   # the keys held at the last press in the tree or the list (`click_asked`)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(2)
@@ -455,6 +460,8 @@ class Explorer(QWidget):
         self.tree.setModel(self.model)
         self.model.height = self.tree.fontMetrics().height() + 6
         self.tree.doubleClicked.connect(self._double)
+        self.tree.clicked.connect(self._clicked)
+        self.tree.viewport().installEventFilter(self)
         self.tree.expanded.connect(lambda i: self._folded(i, False))
         self.tree.collapsed.connect(lambda i: self._folded(i, True))
         rightclick.attach(self.tree, self._right_rows)
@@ -467,9 +474,9 @@ class Explorer(QWidget):
         self.results.setSelectionMode(QAbstractItemView.SingleSelection)
         self.results.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.results.doubleClicked.connect(self.open_found)
-        self.results.clicked.connect(lambda i: self.found.line(i) and self.found.line(i)[0] == ResultsModel.MORE
-                                     and self.open_found(i))
+        self.results.clicked.connect(self._found_clicked)
         self.results.installEventFilter(self)
+        self.results.viewport().installEventFilter(self)
         rightclick.attach(self.results, self._found_rows)
         self.results.hide()
         lay.addWidget(self.results, 1)
@@ -752,6 +759,8 @@ class Explorer(QWidget):
         self.filter.clear()
 
     def eventFilter(self, obj, event):
+        if event.type() == QEvent.MouseButtonPress:      # the keys held, for the click that follows (`_plain`)
+            self._press_mods = event.modifiers()
         if event.type() == QEvent.KeyPress:
             key = event.key()
             if key == Qt.Key_Escape and self.filter.text():
@@ -1079,6 +1088,28 @@ class Explorer(QWidget):
     def opens_of(self, node):
         """The title of the middle part its folder's items open in (`opens`), or "" for its panel's first."""
         return getattr(self.source_of(node), "opens", "") or ""
+
+    def _plain(self):
+        """Whether the last press in the tree or the list was a plain one: no Ctrl, Shift, Alt or Meta held."""
+        return not (self._press_mods & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier))
+
+    def _clicked(self, index):
+        """One plain click on an item asks `click_asked` (the Library previews it); a click on a folder, a
+        row of its own or a line under a row, or with a key held, only picks it."""
+        node = self.model.node_at(index)
+        if node is not None and node.kind == "item" and self._plain():
+            self.click_asked.emit(self.owner_of(node), node.path)
+
+    def _found_clicked(self, index):
+        """A click in the filter's list: Show more… shows the next of its group; an item clicked plainly asks
+        `click_asked`, as in the tree."""
+        line = self.found.line(index)
+        if line is None:
+            return
+        if line[0] == ResultsModel.MORE:
+            self.open_found(index)
+        elif line[0] == ResultsModel.ITEM and self._plain():
+            self.click_asked.emit(self.found.groups[line[3]][0]["owner"], line[4][3])
 
     def _double(self, index):
         node = self.model.node_at(index)

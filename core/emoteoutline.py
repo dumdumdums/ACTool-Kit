@@ -1548,6 +1548,8 @@ class EmoteOutline(QWidget, OutlineEditor):
         self.adv_tree = T.read(own, path=path or "", names=self._adv_names()) if own is not None else None
         self.adv_role = None
         self._adv_fill()
+        if self.adv_tree is None:
+            self._adv_show_boxes(None)        # holding nothing: no boxes of what was held before
         self._adv_state()
         self._adv_say("")
         return self.adv_tree

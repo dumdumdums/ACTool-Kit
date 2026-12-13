@@ -7,7 +7,7 @@ last number (0.9.0 to 0.9.1); a release with new features raises the middle one
 (0.9.1 to 0.10.0). No Qt here: the shell shows it, the build reads it.
 """
 
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 LICENCE = "AGPL-3.0"
 REPO_URL = "https://github.com/dumdumdums/ACTool-Kit"
 

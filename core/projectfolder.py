@@ -32,7 +32,7 @@ from core import projectfolders as PF
 from core.projects import norm
 
 NO_SERVICE = "No project list in this window."
-NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign… gives it one."
+NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign to current project… gives it one."
 
 
 class ProjectFolder(QObject):

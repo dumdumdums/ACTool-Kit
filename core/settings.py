@@ -107,7 +107,12 @@ def data_dir(name="", make=True):
 
 
 def save_bytes(key, data):
+    """Keep `data` under `key`, unless it is what is kept there already: on Windows every setValue is a
+    write to the registry, and a weenie tab's tables saved their unchanged columns as each tab opened."""
     try:
+        was = load_bytes(key)
+        if was is not None and bytes(was) == bytes(data):
+            return
         _store().setValue(key, QByteArray(data))
     except Exception:
         pass
@@ -198,8 +203,27 @@ def restore_header(header, key):
     return False
 
 
+_headers_due = {}          # key -> the header whose columns are to be kept at the end of this turn
+
+
 def keep_header(header, key):
+    """Keep a table header's columns, once at the end of this turn of the window's events however often
+    it is asked in it: a header's sectionResized comes for every column each time the table is laid out
+    (as a weenie tab opens, eight in a row), and only the last state is kept anyway."""
+    if key in _headers_due:
+        _headers_due[key] = header
+        return
+    _headers_due[key] = header
+    try:
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, lambda k=key: _keep_header_now(k))
+    except Exception:
+        _keep_header_now(key)
+
+
+def _keep_header_now(key):
+    header = _headers_due.pop(key, None)
     try:
         save_bytes(key, header.saveState().data())
-    except Exception:
+    except Exception:                         # the header is gone: its tab closed in the same turn
         pass

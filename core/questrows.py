@@ -31,7 +31,7 @@ from here; and Delete, the file to the bin after one question naming it, refused
 its changes, a clean tab open on it closed with it.
 
 **A new row's name** (`NameWindow`): the row's own rules (`core.questevent.blocking`: one word,
-CamelCase, no underscore but his `ACCOUNT_` prefix, nothing a file name or the SQL cannot hold) and
+CamelCase, an underscore fine in a quest's name or an event's, nothing a file name or the SQL cannot hold) and
 no file of that name in the folder already (any case).
 """
 import os
@@ -41,7 +41,7 @@ from PySide6.QtCore import QFile, QObject, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout
 
-from core import gcwindow, pathsay, questuse, rightclick, safewrite
+from core import folderwalk, gcwindow, pathsay, questuse, rightclick, safewrite
 from core import projectfolders as PF
 from core import questevent as qe
 from core.projectfolder import ProjectFolder
@@ -52,7 +52,7 @@ QUEST_TITLE, QUEST_TAB = "Quest rows", "Quest row"
 SUFFIX = ".sql"
 NO_SERVICE = "No project list in this window."
 NO_PROJECT = "No project: pick one with the Project picker on the top bar, and its {noun}s are listed here."
-NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign… gives it one."
+NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign to current project… gives it one."
 NO_FOLDER = "No {folder} folder in {name} yet: + New ▸ {new} makes it with the first one."
 NONE_FOUND = "No {noun}s in {name}'s {folder} folder yet. + New ▸ {new} starts one."
 # a row's right click
@@ -78,7 +78,7 @@ INTO_MADE = "Save writes {file} into {folder}, made with it: the project has no 
 WHY_EMPTY = "Type a name"
 WHY_TAKEN = "{file} is already in the folder: open it from Explorer ▸ {where}, or pick another name"
 NO_PROJECT_NEW = "{new} needs a project: pick one with the Project picker on the top bar"
-NO_FOLDER_NEW = "{new} needs a project with a folder: Project ▸ Project folders ▸ Assign… gives it one"
+NO_FOLDER_NEW = "{new} needs a project with a folder: Project ▸ Project folders ▸ Assign to current project… gives it one"
 # the right pane's Used by (`UseReader`)
 READING = "Reading the project…"
 WEENIE_WORDS = "{wcid} {name}"
@@ -107,19 +107,11 @@ def folder_of(project, kind):
 def listing(folder):
     """([(folders, "", name, path)] of the `.sql` files in `folder` and under it, {folder: modified
     time} of every folder read)."""
-    rows, stamps = [], {}
-    for at, dirs, files in os.walk(folder):
-        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
-        try:
-            stamps[at] = os.stat(at).st_mtime_ns
-        except OSError:
-            continue
-        rel = os.path.relpath(at, folder)
-        parts = tuple(p for p in rel.replace("\\", "/").split("/") if p and p != ".")
-        for f in files:
-            if f.lower().endswith(SUFFIX) and not f.startswith("."):
-                rows.append((parts, "", f[:-len(SUFFIX)], os.path.normpath(os.path.join(at, f))))
-    return rows, stamps
+    def keep(f, path):
+        if f.lower().endswith(SUFFIX) and not f.startswith("."):
+            return f[:-len(SUFFIX)]
+        return None
+    return folderwalk.listing(folder, keep, sort_names=False)
 
 
 class RowFolder(ProjectFolder):

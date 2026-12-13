@@ -40,7 +40,7 @@ from core import projects as pj
 
 TITLE = "Weenies"
 NO_PROJECT = "No project: pick one with the Project picker on the top bar, and its weenies are listed here."
-NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign… gives it one."
+NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign to current project… gives it one."
 READING = "Reading {name}'s folders…"
 NONE_FOUND = "No weenies in {name}'s folders."
 NO_SERVICE = "No project list in this window."

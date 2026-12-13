@@ -75,6 +75,8 @@ which the application creates once and passes to every panel as the
     a weenie tab's References    said = handoff.send_open_treasure(".../treasurewield/Wielded 9001.sql", by={"wcid": 5772, "name": "...", "path": "..."})
     the shell           handoff.accept_open_library(self.library_sent)   # the Library's items (step 13)
     the Library pane    said = handoff.send_open_library("weenies:1")    # `core/librarytree.py`'s paths
+    the shell           handoff.accept_preview_library(self.library_preview)   # one click: the preview tab
+    the Library pane    said = handoff.send_preview_library("weenies:1")  # "" while it will be shown, or why not
     the shell           handoff.accept_copy_library(self.library_copy)   # Make project copy on a Library item
     the Library pane    said = handoff.send_copy_library("landblocks:88")   # a landblock's right click
                         said = handoff.send_open_library("icons:")       # the Icon Editor's tab of its own
@@ -161,14 +163,14 @@ NO_HISTORY = "GitHub for projects is not available here, so a file's history can
 # the menu bar's Project ▸ Project folders rows: (key, words, tooltip). The shell shows them and the
 # Project panel does them (`send_folder_action`); the panel's own Folders drop-down is gone.
 FOLDER_ROWS = (
-    ("assign", "Assign…", "Add an existing folder to the current project"),
-    ("newfolder", "New folder…", "Make a folder on disk and assign it to the current project"),
-    ("unassign", "Unassign…", "Choose one of the current project's folders and take it out of the project; "
-     "the folder stays on disk"),
-    ("move", "Move a folder to another project…", "Choose a folder of any project and the project it should "
-     "belong to; the folder and its files stay where they are"),
-    ("delfolder", "Delete folder… (to the bin)", "Choose one of the current project's folders, then, after a "
-     "question, take it out of the project and send it, with everything in it, to the system's bin"),
+    ("assign", "Assign to current project…", "Add an existing folder to the current project"),
+    ("newfolder", "New Folder for current project…", "Make a folder on disk and assign it to the current project"),
+    ("unassign", "Unassign folder for current project…", "Choose a project's folder and take it out of the project; "
+     "it stays on disk unless you tick to send it to the system's bin"),
+    ("move", "Move a folder or merge projects…", "Move one folder to another project, or merge a whole project "
+     "into another; nothing on disk moves"),
+    ("location", "Change project location…", "Choose a project and move it, with its folders, to another "
+     "folder, as they are or sorted into the sub folders AC Toolkit makes; shown before anything moves"),
 )
 NO_NEW_NPC = "The window could not open a new NPC's tab"
 NO_QUEST_BUILDER = "The Quest builder could not be opened to take the NPC"
@@ -214,6 +216,7 @@ class Handoff:
         self._open_treasure = None
         self._open_library = None
         self._copy_library = None
+        self._preview_library = None
         self._use_on_weenies = None
         self._history = None
         self._history_offered = None
@@ -654,6 +657,16 @@ class Handoff:
         if fn is None:
             return NO_LIBRARY
         return fn(str(path))
+
+    def accept_preview_library(self, method):
+        """Register a bound method taking a Library item's path and showing it in the window's one preview tab,
+        in place of the item it showed (the shell's), returning "" when it will, or why not."""
+        self._preview_library = weakref.WeakMethod(method)
+
+    def send_preview_library(self, path):
+        """Preview a Library item (the Library pane's one plain click). Says so when nothing takes it."""
+        fn = self._preview_library() if self._preview_library else None
+        return NO_LIBRARY if fn is None else fn(str(path))
 
     def accept_copy_library(self, method):
         """Register a bound method taking a Library item's path and writing a project copy of it, returning

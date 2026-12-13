@@ -354,8 +354,10 @@ def index_folder(folder, recursive=True, cache=None, on_batch=None,
     files = list(iter_sql_files(folder, recursive))
     total = len(files)
     rows, pending, seen = [], [], set()
+    interrupted = False
     for i, path in enumerate(files, 1):
         if should_stop is not None and should_stop():
+            interrupted = True
             break
         seen.add(path)
         entry = st = None
@@ -394,7 +396,7 @@ def index_folder(folder, recursive=True, cache=None, on_batch=None,
             pending = []
     if on_batch is not None and pending:
         on_batch(pending, total, total)
-    if cache is not None:
+    if cache is not None and not interrupted:
         cache.save(keep=seen)
     rows.sort(key=lambda r: (r[1], r[2]))
     return rows, total

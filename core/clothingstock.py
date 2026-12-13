@@ -3,7 +3,7 @@ space: the shipped library has no stock ClothingBase ids, so ClothingBase ids we
 checked against other projects only. When a client portal dat is set, the ids of its 0x10 files (the
 ClothingBase tables, `core/dat/clothing.py`) from 0x10000000 to 0x10FFFFFF are taken as ACE's own in that
 space: the Ranges page's Stock ACE-World bar, the next free ClothingBase id, a dragged range end, the
-"ACE's own ... use N of these ids" line of the range window, and New project ranges' blocks. No Qt here.
+"ACE's own ... use N of these ids" line of the range window, and Overall project ranges' blocks. No Qt here.
 
 **Where the read happens.** Not on the window's thread (CLAUDE.md, "Decide where bulk work happens"): on the
 Project panel's own worker, the one that reads Base ACE's lists (`panels/projects/scanning.py`,

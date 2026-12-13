@@ -54,7 +54,8 @@ by `add_wcids_to_ranges`. A project with a Controllers band and no Levers band (
 
 Every question the user is asked - a name, a folder, a range, a band, a yes or no, a
 file to write - goes through one method of the panel (`ask_text`, `ask_folder`,
-`ask_range`, `ask_bands`, `ask_band`, `ask_treasure_bands`, `ask_choice`, `confirm`,
+`ask_range`, `ask_bands`, `ask_band`, `ask_treasure_bands`, `ask_choice`, `ask_unassign`,
+`ask_move_folder`, `ask_new_project`, `ask_location`, `confirm`,
 `save_path`, `tell`, `show_menu`), and so does the one thing that reaches outside it (`bin`,
 which moves a project's folder to the system's bin, and `show_folder`), so a test can replace them.
 
@@ -62,7 +63,7 @@ which moves a project's folder to the system's bin, and `show_folder`), so a tes
 #458, the pattern). This file holds `ProjectsPanel` - `__init__` and the `_build_*`
 methods it calls in turn (every widget built, every `ask_*` hook and `bin` and `show_folder`
 a test replaces), the questions put to
-the user, `say`, `current` and `_need_project`, and `_confirm_new_project` - and
+the user, `say`, `current` and `_need_project` - and
 `build`. The panel's other methods are in mixins beside it, each one job, moved whole
 and unchanged: `scanning.py` (`Scanning`, with the worker `_Scanner`: folders and base
 ACE read on the worker thread, the progress and sum-up said, the worker stopped at
@@ -103,16 +104,19 @@ from .rangeview import BandDialog, BandsDialog, Elided, RangeMap, legend
 
 # The panel's other modules (this docstring says which holds what). Every name they
 # define, and every name imported above, is still answered for by `panels.projects.view`.
-from .common import (K, EXCLUDE, KEEP, DELETE_PROJECT, NEW_PROJECT, SHOW_FOLDERS, HIDE_FOLDERS, NEW_PROJECT_PROMPT,
+from .common import (K, EXCLUDE, KEEP, DELETE_PROJECT, NEW_PROJECT,
                      MORE_RANGE_PROMPT, RANGE_NOTE, NO_CURRENT, ROW, CLAIM_APART, EXPORT, Item, RowsModel, _table)
 from .questions import (range_lines, range_note, RangeDialog, stock_use_text, hardcoded_use_text, AdoptDialog,
-                        TreasureBandsDialog)
+                        TreasureBandsDialog, UnassignDialog, MoveFolderDialog, NewProjectDialog)
 from .scanning import Scanning
 from .managing import Managing
 from .ranges import Ranges
 from .otherranges import OtherRanges
 from .showing import Showing
 from .files import Files
+
+# the panel keeps its own words for the three rows the menu bar's Project folders renamed
+PANEL_WORDS = {"assign": "Assign…", "newfolder": "New folder…", "unassign": "Unassign…"}
 
 
 class ProjectsPanel(Scanning, Managing, Ranges, OtherRanges, Showing, Files, QWidget):
@@ -207,9 +211,9 @@ class ProjectsPanel(Scanning, Managing, Ranges, OtherRanges, Showing, Files, QWi
         rightclick.attach(self.plist, self._project_rows)
         self.new_project_btn = QPushButton(NEW_PROJECT)
         self.new_project_btn.setToolTip(
-            "Make a project: with a server content folder set, its folder is made inside it, with the sub "
-            "folders AC Toolkit makes in it (shown before anything is made); without one, it asks for the server "
-            "content folder first")
+            "Make a project in one window: a new, empty one, its folder with the sub folders AC Toolkit makes in "
+            "it (inside the server content folder unless you browse elsewhere), or one made from a folder you "
+            "already have; nothing is made until Create")
         self.new_project_btn.clicked.connect(lambda _c=False: self.new_project())
         lay.addWidget(self.new_project_btn)
         self.split.addWidget(left)
@@ -231,13 +235,6 @@ class ProjectsPanel(Scanning, Managing, Ranges, OtherRanges, Showing, Files, QWi
                 ("rename", "Rename…", "Change the picked project's name", self.rename_project),
                 ("remove", DELETE_PROJECT, "Take the project out of the list; its folders and files "
                  "stay as they are unless you also send them to the bin", self.remove_project),
-                ("adopt", "Adopt the content folder…", "Make a project of each folder in the server "
-                 "content folder that holds a sql or json folder; nothing on disk changes",
-                 self.adopt_content),
-                ("intocontent", "Move into the content folder…", "Choose a project and move its files "
-                 "into its own folder in the server content folder, sorted into the sub folders AC Toolkit "
-                 "makes (sql\\weenies, sql\\landblocks, …), so the server and the Decal plugin can "
-                 "load it; shown before anything moves", self.move_into_content),
                 ("current", "Make this the current project", "Every panel saves new things into the "
                  "project picked here, as choosing it in the Project menu does", self.make_current)):
             item(key, label, tip, slot, pmenu)
@@ -267,9 +264,10 @@ class ProjectsPanel(Scanning, Managing, Ranges, OtherRanges, Showing, Files, QWi
         fmenu = QMenu("Folders", self)
         fmenu.setToolTipsVisible(True)
         for key, words, tip in FOLDER_ROWS:
+            words = PANEL_WORDS.get(key, words)     # the menu bar's rows say "for current project"; here it is plain
             slot = {"assign": self.assign_folder, "newfolder": self.new_folder,
                     "unassign": self.unassign_folder, "move": self.move_folder,
-                    "delfolder": self.delete_folder}[key]
+                    "location": self.change_location}[key]
             if key in ("assign", "newfolder"):
                 b = QPushButton(words)
                 b.setToolTip(tip)
@@ -295,8 +293,8 @@ class ProjectsPanel(Scanning, Managing, Ranges, OtherRanges, Showing, Files, QWi
         self.tree.setHeaderHidden(True)
         self.tree.setUniformRowHeights(True)
         self.tree.currentItemChanged.connect(lambda cur, _p=None: self._folder_picked(cur))
-        # a right click on an assigned folder: Unassign…, Move…, then its subfolder and reference rows,
-        # then Delete folder…; on a subfolder, the three rows that act on a folder of the tree
+        # a right click on an assigned folder: Unassign…, Move…, then its subfolder and reference rows;
+        # on a subfolder, the three rows that act on a folder of the tree
         rightclick.attach(self.tree, self._folder_rows)
         self.picked_folder = None          # (assigned folder, subfolder) picked, None for none
         pl.addWidget(self.tree, 1)
@@ -407,6 +405,18 @@ class ProjectsPanel(Scanning, Managing, Ranges, OtherRanges, Showing, Files, QWi
         text, ok = QInputDialog.getItem(self, title, label, list(items), 0, False)
         return list(items).index(text) if ok and text in items else None
 
+    def ask_unassign(self, choices, project):
+        """Unassign a folder's window (`UnassignDialog`): (project, folder, also to the bin), or
+        None when cancelled."""
+        dlg = UnassignDialog(self, choices, project)
+        return dlg.values() if dlg.exec() == QDialog.Accepted else None
+
+    def ask_move_folder(self, folders, projects, start):
+        """Move a folder or merge projects' window (`MoveFolderDialog`): ("move", folder, into)
+        or ("merge", project, into), or None when cancelled."""
+        dlg = MoveFolderDialog(self, folders, projects, start)
+        return dlg.values() if dlg.exec() == QDialog.Accepted else None
+
     def ask_folder(self, title, start=""):
         path = QFileDialog.getExistingDirectory(self, title, start)
         return path or None
@@ -456,7 +466,7 @@ class ProjectsPanel(Scanning, Managing, Ranges, OtherRanges, Showing, Files, QWi
         return dlg
 
     def range_limits(self, space):
-        """The hints of New project ranges for the kind (`projectblocks.limits`): what ACE accepts less
+        """The hints of Overall project ranges for the kind (`projectblocks.limits`): what ACE accepts less
         what Base ACE uses; None when they cannot be worked out."""
         try:
             return projectblocks.limits(space, projectblocks.stock_tops(self.projects).get(space))
@@ -522,32 +532,6 @@ class ProjectsPanel(Scanning, Managing, Ranges, OtherRanges, Showing, Files, QWi
     def confirm(self, title, text):
         return QMessageBox.question(self, title, text) == QMessageBox.Yes
 
-    def move_dialog(self, text, listing):
-        """The question before "Move into the content folder…" moves anything: the
-        sentence, then the whole list in a box that scrolls (`projectfolders.listing`),
-        then Move and Cancel."""
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Move into the content folder")
-        lay = QVBoxLayout(dlg)
-        said = QLabel(text)
-        said.setWordWrap(True)
-        lay.addWidget(said)
-        box = QPlainTextEdit(listing)
-        box.setReadOnly(True)
-        box.setLineWrapMode(QPlainTextEdit.NoWrap)
-        box.setMinimumHeight(240)
-        lay.addWidget(box)
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Ok).setText("Move")
-        buttons.accepted.connect(dlg.accept)
-        buttons.rejected.connect(dlg.reject)
-        lay.addWidget(buttons)
-        dlg.said, dlg.box, dlg.buttons = said, box, buttons
-        return dlg
-
-    def ask_move(self, text, listing):
-        return self.move_dialog(text, listing).exec() == QDialog.Accepted
-
     def ask_more_range(self, planned):
         """Whether to add a further range of a kind that has no free block left for the
         new project (`core/projectblocks.py`); can be turned off, then always yes."""
@@ -558,24 +542,6 @@ class ProjectsPanel(Scanning, Managing, Ranges, OtherRanges, Showing, Files, QWi
         """The first and last number of that further range, or None."""
         dlg = projectblocks.MoreRangeDialog(self, space, size, has_block)
         return dlg.value() if dlg.exec() == QDialog.Accepted else None
-
-    def _confirm_new_project(self, text, folders="", server=""):
-        """Before a new project's folders are made: nothing is written over (what is
-        there is kept), so it can be turned off (`core/prompts.py`). `folders` is
-        the list of folders to be made, kept behind the "Show Details\u2026" button with
-        `server`, the words about the server's settings; a test reads the list from
-        `new_project_folders` and the whole of it from `new_project_details` (both set
-        before the question is asked). The ranges the project will get by itself
-        (`new_project_ranges`, set by `new_project`: `core/projectblocks.py`) close the
-        question, for reading only."""
-        self.new_project_folders = folders
-        ranges = projectblocks.plan_text(getattr(self, "new_project_ranges", None))
-        text = f"{text}\n\n{ranges}" if ranges else text      # for reading: changed afterwards on the tab
-        self.new_project_details = (server + "\n\nThe folders that will be made:\n" if server else "") + folders
-        swap = prompts.swapped(self, "confirm")
-        return prompts.ask(NEW_PROJECT_PROMPT, self, "New project", text,
-                           instead=None if swap is None else (lambda: swap("New project", text)),
-                           details=(SHOW_FOLDERS, HIDE_FOLDERS, self.new_project_details))
 
     def save_path(self, suggested):
         path, _ = QFileDialog.getSaveFileName(self, "Export the list", suggested, "CSV files (*.csv)")

@@ -47,7 +47,7 @@ import gzip
 import json
 import os
 
-from core import filecache, safewrite
+from core import cachedwalk, filecache, safewrite
 from core.folderwalk import sql_files
 from . import meaning
 from .sqlread import RecipeError, SqlParseError, parse, parse_file
@@ -243,6 +243,14 @@ def read_one(path):
     return "recipe", entry_of(rf).packed()
 
 
+def _load_folder_cache(path):
+    return filecache.load(path, CACHE_VERSION)
+
+
+def _save_folder_cache(path, files):
+    filecache.save(path, CACHE_VERSION, files, compact=True)
+
+
 def read_folders(folders, cache_root=None, should_stop=None, on_progress=None, read=read_one):
     """The Library of the recipe files under the folders, the first folder that has
     a recipe id winning. `read` is how one file is read (a test counts its calls)."""
@@ -250,27 +258,16 @@ def read_folders(folders, cache_root=None, should_stop=None, on_progress=None, r
     for folder in folders:
         if should_stop is not None and should_stop():
             break
-        cache_file = filecache.path_for(folder, cache_root) if cache_root else None
-        old = filecache.load(cache_file, CACHE_VERSION) if cache_file else {}
-        new, changed = {}, False
-        paths = list(sql_files(folder))
-        for i, path in enumerate(paths, 1):
-            if should_stop is not None and should_stop():
-                break
-            try:
-                st = os.stat(path)
-            except OSError as err:
-                unread.append((path, f"could not be opened - {err.strerror or err}"))
+        results, _interrupted = cachedwalk.walk_folder(
+            folder, cache_root, should_stop, read,
+            _load_folder_cache, _save_folder_cache, on_progress=on_progress,
+            files_of=sql_files)
+        for path, err, value in results:
+            if err is not None:
+                unread.append((path, err))
                 continue
-            kept = old.get(path)
-            if kept is not None and len(kept) == 4 and kept[0] == st.st_size \
-                    and kept[1] == st.st_mtime_ns:
-                what, got = kept[2], kept[3]
-            else:
-                what, got = read(path)
-                changed = True
-            new[path] = [st.st_size, st.st_mtime_ns, what, got]
             files += 1
+            what, got = value
             if what == "unread":
                 unread.append((path, got))
             elif what == "deleted":
@@ -278,11 +275,6 @@ def read_folders(folders, cache_root=None, should_stop=None, on_progress=None, r
                     removed.add(got)
             elif what == "recipe" and got[0] not in by_id and got[0] not in removed:
                 by_id[got[0]] = Entry(*got, path=path)
-            if on_progress is not None and i % 200 == 0:
-                on_progress(i, len(paths))
-        else:
-            if cache_file and (changed or len(new) != len(old)):
-                filecache.save(cache_file, CACHE_VERSION, new, compact=True)
     gone = f"; {len(removed):,} removed by a delete-only file" if removed else ""
     bad = f"; {len(unread):,} file(s) did not read" if unread else ""
     said = (f"{len(by_id):,} stock recipes, from your Base ACE folder ({files:,} files in "

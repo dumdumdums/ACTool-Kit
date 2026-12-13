@@ -265,6 +265,59 @@ def floor_at(plan, x, y, level=None, room=None):
     return None
 
 
+def origin_of(row):
+    """A row's position as its text says (0 where a column is missing): what `Item.origin`
+    gives and what the room lookups are kept under (`plan_memo`, `warm`)."""
+    return tuple(float(row.value(c, 0.0)) for c in POSITION)
+
+
+MEMO_MOST = 5000        # spots remembered of one kind on one plan before they are let go
+
+
+def plan_memo(plan, kind):
+    """{key: answer} of one kind of lookup (`cell`, `adjust`, `floor`, `room`) on this plan,
+    kept on the plan itself: a plan is made once on the worker and never changed after,
+    while the window makes a new Building on it for each answer that lays the landblock out
+    again (the dats', the weenies', the footprints', the check's) - kept on the Building, every
+    thing's rooms and floors were tested again each time (0x0116: 489 things, about 106,000
+    `in_cell` calls an answer). Keyed by the plan and its cells as objects, so a copy of a plan
+    with other cells (`copy.copy`) starts its own; let go past `MEMO_MOST` spots of a kind.
+    A plain dict read and written from either thread: each answer is a pure function of the
+    plan and the key, so two threads at most work one out twice."""
+    if plan is None:
+        return {}
+    key = (id(plan), id(plan.cells))
+    got = getattr(plan, "_memos", None)
+    if got is None or got[0] != key:
+        got = (key, {})
+        try:
+            plan._memos = got
+        except AttributeError:          # a plan that takes no attributes: nothing kept
+            return {}
+    memo = got[1].setdefault(kind, {})
+    if len(memo) > MEMO_MOST:
+        memo.clear()
+    return memo
+
+
+def warm(plan, spots, should_stop=None):
+    """Work out, and keep on the plan, the cell each spot is in (`cell_at`) and the cell the
+    server moves a thing there into (`adjust_cell`) - on the worker, before the plan goes to
+    the window, for the spots of the landblock's rows it knows of (its file's and Base ACE's
+    instances, `origin_of`), so the window's first layout finds them and does not test every
+    room for every thing on its own thread (0x0116: about 106,000 `in_cell` calls there)."""
+    if plan is None:
+        return
+    found, adjusted = plan_memo(plan, "cell"), plan_memo(plan, "adjust")
+    for spot in spots:
+        if should_stop is not None and should_stop():
+            return
+        if spot not in adjusted:
+            adjusted[spot] = adjust_cell(plan, spot)
+        if spot not in found:
+            found[spot] = cell_at(plan, spot)
+
+
 # ---- room for a thing: whether the server can make it there --------------------
 NO_ROOM = "No room here"
 ROOM = 0.5              # metres over a floor where a body's centre is looked for
@@ -433,7 +486,7 @@ class Item(P.Row):
         return what + ", changed" if self.changed else what
 
     def origin(self):
-        return tuple(float(self.value(c, 0.0)) for c in POSITION)
+        return origin_of(self)
 
     def rotation(self):
         return tuple(float(self.value(c, 0.0)) for c in ANGLES)
@@ -500,9 +553,6 @@ class Building:
         # in the history that equals the file. None once that place is gone (a new edit
         # after undoing past it). `changed` compares the history's position with it.
         self._saved_at = 0
-        self._found = (None, {})        # the plan, and {spot: the cell it is inside} (checks)
-        self._adjusted = (None, {})     # the plan, and {spot: adjust_cell's answer}
-        self._room = (None, {})         # the plan, and {(spot, turn, centre): spawn cell}
 
     # -- making one --
     @classmethod
@@ -944,23 +994,28 @@ class Building:
     def _cell_at(self, origin):
         """`cell_at` on this building's plan, each spot worked out once: the
         checks run after every edit and an edit moves one thing, so the cell of
-        every thing left where it was is remembered (for as long as the plan is
-        the same one; a few thousand spots at most)."""
-        if self._found[0] is not self.plan or len(self._found[1]) > 5000:
-            self._found = (self.plan, {})
-        memo = self._found[1]
+        every thing left where it was is remembered - on the plan (`plan_memo`), so
+        the next Building made on the same plan, as each answer from the worker lays
+        the landblock out again, finds it too."""
+        memo = plan_memo(self.plan, "cell")
         if origin not in memo:
             memo[origin] = cell_at(self.plan, origin)
         return memo[origin]
 
     def _adjust_at(self, origin):
         """`adjust_cell` on this building's plan, remembered as `_cell_at` is."""
-        if self._adjusted[0] is not self.plan or len(self._adjusted[1]) > 5000:
-            self._adjusted = (self.plan, {})
-        memo = self._adjusted[1]
+        memo = plan_memo(self.plan, "adjust")
         if origin not in memo:
             memo[origin] = adjust_cell(self.plan, origin)
         return memo[origin]
+
+    def _floor_at(self, x, y, level):
+        """`floor_at` on this building's plan, remembered as `_cell_at` is."""
+        memo = plan_memo(self.plan, "floor")
+        key = (x, y, level)
+        if key not in memo:
+            memo[key] = floor_at(self.plan, x, y, level)
+        return memo[key]
 
     def checks(self, level_of=None, only=None):
         """[(index, what is wrong)] - shown, never fixed. `only`: of that item alone."""
@@ -993,7 +1048,7 @@ class Building:
             # core/placeland.py's, said by the server's check
             outdoors = (cell & 0xFFFF) < INDOOR_FIRST and self._adjust_at(tuple(origin)) is None
             level = level_of(cell, origin[2]) if level_of is not None else None
-            if not outdoors and floor_at(self.plan, origin[0], origin[1], level) is None:
+            if not outdoors and self._floor_at(origin[0], origin[1], level) is None:
                 out.append((i, "no floor under it"))
             why = self.no_room(it, cell, origin, _r)
             if why:
@@ -1054,13 +1109,11 @@ class Building:
             return Said(f"{NO_ROOM}: the server never uses its cell number.",
                         f"{NO_ROOM}: the server will not spawn it - its cell number "
                         f"0x{used:08X} is not one the server makes anything in.")
-        if self._room[0] is not self.plan or len(self._room[1]) > 5000:
-            self._room = (self.plan, {})
         centre = self.centre_of(it.value("weenie_Class_Id"))
         if not isinstance(centre, tuple):
             return ""
         key = (cell, tuple(origin), tuple(rotation), centre)
-        memo = self._room[1]
+        memo = plan_memo(self.plan, "room")
         if key not in memo:
             memo[key] = spawn_cell(self.plan, cell, tuple(origin), tuple(rotation), centre,
                                    found)

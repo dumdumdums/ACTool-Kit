@@ -48,7 +48,7 @@ from core.roomy import Flow
 from .alone import GeneratorAlone
 from .lbtab import FOLLOW, FOLLOW_KEY, FOLLOW_TIP
 from .tabside import INSPECTOR, NOT_ON_MAP, TO_PLACE, WEENIES, TabSide
-from .view import PlacementPanel
+from .view import CLOSE_WAIT_MS, PlacementPanel
 
 ADD_TIP = ("Find a weenie by WCID or name and add a row of it: placed where you next click on the grid "
            "(Esc cancels), or, scattered, at once")
@@ -419,7 +419,7 @@ class GenHeading:
             app.aboutToQuit.disconnect(self.panel.shutdown)
         except (RuntimeError, TypeError, AttributeError):
             pass
-        self.panel.shutdown()
+        self.panel.shutdown(CLOSE_WAIT_MS)
 
 
 def build(services, host):

@@ -1,5 +1,5 @@
 """The left pane's other contents: the GitHub pane, the left pane lent to a tab and its tabs
-(`_lent_left`, `find_in_left`), the Library (`_library_pane`, `library_sent`, `library_copy`) and
+(`_lent_left`, `find_in_left`), the Library (`_library_pane`, `library_sent`, `_library_open`, `library_copy`) and
 the Search pane (`_search_pane`, `property_search`).
 
 Moved out of `shell/frame.py` unchanged (code review, 3.2): `Frame` takes it in as a mixin, and its
@@ -159,7 +159,16 @@ class FrameLeft:
         return pane
 
     def library_sent(self, path):
-        """A Library item handed over (`core.handoff.send_open_library`; step 13, piece 1): one of Base
+        """A Library item handed over (`core.handoff.send_open_library`: the Library's double click, the Search
+        pane's Base ACE rows): opened as `_library_open` opens it, in a tab that stays - the Library's preview
+        tab, when that is what shows it, kept (`shell/framepreview.py`). What it did."""
+        said = self._library_open(path)
+        if self.preview_pid is not None and self.current_pid() == self.preview_pid and path == self._preview_item:
+            self.keep_preview()
+        return said
+
+    def _library_open(self, path):
+        """A Library item opened (the double click's and the preview's one way in; step 13, piece 1): one of Base
         ACE's weenies, recipes, quest rows, events and treasure tables (piece 2) as a read-only tab of its
         kind (Make project copy on it), or that tab shown; its outdoor spawns and spells as their read-only
         tabs (`core/server/servertabs.py`, piece 2); Icons the Icon Editor's tab of its own; a model the
@@ -191,7 +200,7 @@ class FrameLeft:
             return self._library_landblock(key)
         if kind == LT.KIND[LT.WEENIES] and isinstance(key, int):
             what = f"weenie {key}"
-            tid = self.find_base_tab(WEENIE_OWNER, key)
+            tid = self.library_tab(path)
             if tid is not None:
                 self.show_tab(tid)
                 return ""
@@ -201,8 +210,7 @@ class FrameLeft:
                 return self._line.text() if hasattr(self, "_line") else ""
         elif kind == LT.KIND[LT.RECIPES] and isinstance(key, int):
             what = f"recipe {key}"
-            tid = next((t for t, (o, w) in self.part_tabs.items() if o == RECIPE_OWNER and getattr(w, "read_only", False)
-                        and not getattr(w, "whose", "") and getattr(getattr(w, "rf", None), "recipe_id", None) == key), None)
+            tid = self.library_tab(path)
             if tid is not None:
                 self.show_tab(tid)
                 return ""
@@ -233,6 +241,22 @@ class FrameLeft:
         said = LIB_OPENED.format(what=what)
         self.say(said)
         return said
+
+    def library_tab(self, path):
+        """The open tab already showing this Library item - one of Base ACE's weenies or recipes, the two kinds
+        the preview may give its tab (`shell/framepreview.py`, `_preview_reuse`) - or None; None for any other
+        kind (`_library_open` finds those itself)."""
+        from core import librarytree as LT
+        kind, key = LT.split(path)
+        if not isinstance(key, int):
+            return None
+        if kind == LT.KIND[LT.WEENIES]:
+            return self.find_base_tab(WEENIE_OWNER, key)
+        if kind == LT.KIND[LT.RECIPES]:
+            return next((t for t, (o, w) in self.part_tabs.items() if o == RECIPE_OWNER and getattr(w, "read_only", False)
+                         and not getattr(w, "whose", "") and getattr(getattr(w, "rf", None), "recipe_id", None) == key),
+                        None)
+        return None
 
     def _library_landblock(self, lb):
         """A Library ▸ Base ACE ▸ Landblocks item (step 14): the current project's file for that landblock

@@ -1,4 +1,4 @@
-"""New project ranges: the numbers every new project is given by itself.
+"""Overall project ranges: the numbers every new project is given by itself.
 
 
 **The answer** is kept in the toolkit's settings (`core/settings.py`, `KEY`), never in a
@@ -26,7 +26,8 @@ asks for that kind's further range (`MoreRangeDialog`), kept here after the othe
 (`add_range`); the block is then found in it. No gives the project no range of that kind.
 
 **Giving them** (`plan`, then the Project panel's New project): the blocks are worked
-out before the question, shown in it (`plan_text`), and added after the project is made
+out as the New project window opens, shown in it a kind a row (`plan_line`; `plan_text` says them
+as one paragraph), and added after the project is made
 through the registry's own `add_range`, the one store of ranges. Changing the answer
 never moves a range a project already has.
 
@@ -46,12 +47,12 @@ from . import settings
 KEY = "projects.blocks"
 # his defaults: "1000 id range for wcids and 50 for recipes, wield tables, and clothing base"
 SIZES = {pj.WCIDS: 1000, pj.RECIPE_IDS: 50, pj.TREASURE_TYPES: 50, pj.CLOTHING_IDS: 50}
-TITLE = "New project ranges"
-MENU_ROW = "New project ranges…"
+TITLE = "Overall project ranges"
+MENU_ROW = "Overall project ranges…"
 INTRO = ("Each new project is given a block of numbers of each kind: the first free block of the "
          "size below inside the range you give. Leave a kind's range empty and new projects get none "
          "of it. Changing this later never moves a range a project already has.")
-SKIPPED = ("New projects get no ranges by themselves. Project ▸ New project ranges… sets them "
+SKIPPED = ("New projects get no ranges by themselves. Project ▸ Overall project ranges… sets them "
            "whenever you like.")
 # the kinds whose stock numbers the toolkit knows, in words (the window's tips and the docs)
 KNOWN = {pj.WCIDS: "ACE's own weenies (the shipped index)",
@@ -289,19 +290,20 @@ def span_text(space, a, b):
     return f"{number(space, a)} to {number(space, b)}"
 
 
+def plan_line(p):
+    """One kind's line of what a new project gets: "WCIDs: 1,000 to 1,999", or why none."""
+    if p.block is None:
+        return f"{p.space}: none - no free block of {p.size:,} is left in {ranges_words(p.space, p.ranges)}."
+    return f"{p.space}: {span_text(p.space, *p.block)}"
+
+
 def plan_text(planned):
-    """The new project window's paragraph: the ranges the project will get, for reading;
+    """The ranges a new project will get, as one paragraph, for reading;
     "" when there is nothing to say (no kind answered)."""
     if not planned:
         return ""
-    lines = []
-    for p in planned:
-        if p.block is None:
-            lines.append(f"{p.space}: none - no free block of {p.size:,} is left in "
-                         f"{ranges_words(p.space, p.ranges)}.")
-        else:
-            lines.append(f"{p.space}: {span_text(p.space, *p.block)}")
-    return ("It gets these ranges (Project ▸ New project ranges…; change them afterwards "
+    lines = [plan_line(p) for p in planned]
+    return ("It gets these ranges (Project ▸ Overall project ranges…; change them afterwards "
             "on the Projects tab):\n" + "\n".join(lines))
 
 
@@ -370,7 +372,7 @@ HINT_STYLE = "color: gray;"
 
 
 class BlocksDialog(QDialog):
-    """Project \u25b8 New project ranges\u2026 and the first start's question: a row a kind,
+    """Project \u25b8 Overall project ranges\u2026 and the first start's question: a row a kind,
     its first and last number and its block size, the reason a row cannot be kept said
     under it; Save is offered only when every row can be kept. "Not now" closes it. The
     boxes hold a kind's first range; any further ones (added when a kind ran out) are
@@ -474,7 +476,7 @@ class MoreRangeDialog(QDialog):
         self.setWindowTitle(f"{TITLE}: {space}")
         lay = QVBoxLayout(self)
         intro = QLabel(f"A range of {space} for new projects to start working in: each gets a block of "
-                       f"{size:,} from it. Project \u25b8 New project ranges\u2026 keeps it.")
+                       f"{size:,} from it. Project \u25b8 Overall project ranges\u2026 keeps it.")
         intro.setWordWrap(True)
         lay.addWidget(intro)
         grid = QGridLayout()

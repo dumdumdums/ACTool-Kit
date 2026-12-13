@@ -24,6 +24,8 @@ from core.dat.container import CELL, PORTAL, Dat, DatError, SearchedDat
 from core.dat.footprint import Footprints
 from core.weenie.index import Cache, cache_path_for, index_folder
 
+from . import keptdats
+
 
 class Worker(QObject):
     progress = Signal(str, int, int)           # what, done, of how many
@@ -57,6 +59,8 @@ class Worker(QObject):
         self.cell_path = self.portal_path = ""
         self.cancel = False
         self._lib_rows = (None, [])              # (library identity, its weenies' rows)
+        self._plan = None                        # the last floor plan built
+        self._spots = {}                         # {landblock: [spot]} of Base ACE's file, read
 
     def _stop(self):
         return self.cancel
@@ -74,22 +78,25 @@ class Worker(QObject):
         self.cell_path, self.portal_path = cell_path, portal_path
         out = {"cell": self.cell_path, "portal": self.portal_path, "landblocks": [],
                "error": ""}
+        self.let_go_here()                 # this thread's handles on the dats it held, before letting them go
         self.close()
         # the list kept from the last opening of this same dat, if any: its directory is
         # then searched, not walked (core/placelist.py, SearchedDat)
         key = placelist.key_of(self.cell_path)
         kept = placelist.load(self.list_cache_root, self.cell_path, key)
+        cell = portal = None
         try:
-            cell = SearchedDat(self.cell_path, walk=kept is None or not kept.ordered)
+            # kept for every landblock tab's worker (keptdats.py): opened here only by the first
+            cell = keptdats.take("cell", self.cell_path, lambda p: SearchedDat(
+                p, walk=kept is None or not kept.ordered), self)
             if cell.header.data_set != CELL:
-                cell.close()
                 raise DatError(f"{os.path.basename(self.cell_path)} is not a cell dat")
-            portal = Dat(self.portal_path)
+            portal = keptdats.take("portal", self.portal_path, Dat, self)
             if portal.header.data_set != PORTAL:
-                portal.close()
-                cell.close()
                 raise DatError(f"{os.path.basename(self.portal_path)} is not a portal dat")
         except DatError as err:
+            keptdats.give_back(cell, self)
+            keptdats.give_back(portal, self)
             out["error"] = str(err)
             self.opened.emit(out)
             return
@@ -110,17 +117,22 @@ class Worker(QObject):
             placelist.save(self.list_cache_root, self.cell_path, key, rows, out["land"], cell.ordered)
         self.opened.emit(out)
 
-    @Slot(int)
-    def build_plan(self, lb):
+    @Slot(int, object)
+    def build_plan(self, lb, spots=()):
+        """The landblock's floor plan, with the cells of the spots the window knows of
+        (`spots`, its file's instances) and of Base ACE's file for it, if read, worked out
+        on it here (`placeedit.warm`), so the window's first layout does not."""
         if self.cell_dat is None:
             return
         plan = cells.build_plan(
             self.cell_dat, self.portal_dat, lb,
             on_progress=lambda d, t: self.progress.emit(f"Reading 0x{lb:04X}'s cells", d, t),
-            should_stop=self._stop, environments=self.environments)
+            should_stop=self._yield, environments=self.environments)
         placeedit.mark_shells(plan)        # which levels nothing can stand on
         placeland.attach(plan, self.cell_dat, self.land_defs, self.shapes)   # the open ground, its buildings
         plan.building_outlines = placeland.building_outlines(plan, self._corners)
+        placeedit.warm(plan, list(spots) + self._spots.get(lb, []), self._yield)
+        self._plan = plan
         self.plan_ready.emit(plan)
 
     def _corners(self, model):
@@ -265,15 +277,28 @@ class Worker(QObject):
 
     @Slot(int, object)
     def read_base_file(self, lb, found):
-        """One landblock's base file, read as "Load SQL…" reads one."""
-        self.base_file_ready.emit((lb, found, placement.read_files([found.path])))
+        """One landblock's base file, read as "Load SQL…" reads one; its instances' cells
+        worked out on the plan of the landblock, if built (`placeedit.warm`), and kept for
+        the plan if it is built after."""
+        reading = placement.read_files([found.path])
+        self._spots[lb] = [placeedit.origin_of(r) for r in reading.instances]
+        if self._plan is not None and self._plan.landblock == lb:
+            placeedit.warm(self._plan, self._spots[lb], self._yield)
+        self.base_file_ready.emit((lb, found, reading))
 
     def close(self):
+        """The dats given back to the kept ones (`keptdats.py`): closed only when replaced and
+        held by no other worker. Called on this worker's thread (a new opening) or on the window's
+        once this thread is over (`view.py`'s `shutdown`)."""
         for dat in (self.cell_dat, self.portal_dat):
-            if dat is not None:
-                dat.close()
+            keptdats.give_back(dat, self)
         self.cell_dat = self.portal_dat = self.footprints = None
 
     @Slot()
-    def shut(self):
-        self.close()
+    def let_go_here(self):
+        """This thread's own file handles on the kept dats shut, run on this thread as it ends
+        (`view.py` connects it to the thread's `finished`): the dats stay open for other tabs, and
+        a thread gone leaves no handle (Windows' handle ceiling)."""
+        for dat in (self.cell_dat, self.portal_dat):
+            if dat is not None:
+                dat.let_go_here()

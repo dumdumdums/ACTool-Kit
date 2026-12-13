@@ -110,9 +110,10 @@ import time
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
+from core import freshview
 from core import places as places_mod
 from core import projectfolders as PF
 from core.emoteoutline import EmoteOutline
@@ -237,6 +238,7 @@ class WeenieTab(WeeniePanel, Undoing, NpcHeadings, GenHeadings, IconHeadings, Ba
     library_item = ""                     # and its Library item ("file:weenies|<path>")
     lib_template = False                  # and it is one of the templates'
     _lib_pending = None                   # (whose, item) asked while the file was still being read
+    _copy_heard = False                   # `_sync_copy` told of the projects (`show_library`)
     inspect_ms = None                     # the last working-out of its rows, in ms (the suite reads it)
     facts_ms = None                       # the window thread's part of asking the dat for them, in ms (likewise)
 
@@ -924,9 +926,77 @@ class WeenieTab(WeeniePanel, Undoing, NpcHeadings, GenHeadings, IconHeadings, Ba
         self.lib_banner.show()
         self._set_editable(False)            # Save hidden, so greyed on the top bar (`readonly.py`)
         self._sync_copy()
-        if self.projects is not None and hasattr(self.projects, "listen"):
-            self.projects.listen(self._sync_copy)
+        if self.projects is not None and hasattr(self.projects, "listen") and not self._copy_heard:
+            self.projects.listen(self._sync_copy)   # once: the preview tab is shown here again for each weenie given it
+            self._copy_heard = True
         return True
+
+    def take_preview(self, wcid):
+        """The Library's preview tab given the next Base ACE weenie clicked (`shell/framepreview.py`, his
+        "build the reuse", Dec 12): that weenie read into these widgets as `_open_base` reads it and shown
+        read-only as `show_library` shows it, the tab left as a tab freshly opened on it shows (`_as_fresh`),
+        so building the tab's widgets again is not paid. True when it took it; False, with nothing changed,
+        when this tab is not one that can (`_may_take`): the shell then opens a tab of its own as before."""
+        if not self._may_take():
+            return False
+        was = self.base_wcid
+        self.base_wcid = int(wcid)
+        found = self._stock_place(self.base_wcid)
+        if isinstance(found, str):
+            self.base_wcid = was
+            return False
+        self._cancel_open()                   # nothing read for the weenie before lands now
+        self.flush_draft()
+        self._facts_asked, self._facts_pending = set(), set()     # nor the dat's facts asked for it (`_facts_came`)
+        for view in (self.look, getattr(self, "preview", None)):  # nor its look in 3D (`LookView.forget_asked`)
+            if view is not None:
+                view.forget_asked()
+        why = self._open_base(self.base_wcid)       # `library` stays set: it is a look throughout
+        if why:                                # nothing was changed before the read
+            self.base_wcid = was
+            return False
+        took = self.show_library()
+        self._as_fresh()
+        return took
+
+    def _may_take(self):
+        """Whether this tab may be given another of Base ACE's weenies (`take_preview`): one of Base ACE's
+        shown read-only from the Library, with no file, no change, no read on its way and none of the
+        headings another panel lends a tab (a saved NPC's, a generator's, Edit Icon's, the Batch maker's),
+        which are made once a tab and never taken away."""
+        return bool(self.library and not self.lib_whose and self.base_wcid is not None and not self.path
+                    and self.weenie is not None and not self.dirty and not self.closed and not self.fresh
+                    and not self.handed and self.reading() is None and self.npc is None and self.gen is None
+                    and self.icon is None and self.batch is None and not self._npc_soon)
+
+    def _as_fresh(self):
+        """What the weenie shown before left in the widgets, put back as a tab freshly opened has it
+        (`take_preview`, once the new weenie is shown): the first property tab shown, the Emotes tab on
+        Script with its Outline holding nothing (a fresh tab fills it when first shown), the right pane on
+        Inspector; every table's and list's pick and current cell gone, every box and list scrolled to its
+        start (`core.freshview`); each Add box showing its first property, as filled; the
+        Emotes tab's Reference and Snippets with their search empty and their first row picked, as made."""
+        self.scripttab.show_view(SCRIPT_VIEW)
+        if self.outline.weenie is not None or self.outline.adv_tree is not None:
+            self.outline.hold(None)
+        if self.side_stack is not None:
+            self.refs_heading(0)
+        self.tabs.setCurrentIndex(0)
+        lib = self.scripttab.library
+        for browser in (lib.reference, lib.snippets):
+            if browser.filter.text():
+                browser.filter.setText("")    # the list made again, its first row picked
+            elif browser.list.count() and browser.list.currentRow() != 0:
+                browser.list.setCurrentRow(0)
+            browser.list.scrollToTop()
+            browser.preview.verticalScrollBar().setValue(0)
+        lib.setCurrentIndex(0)
+        for box in self.findChildren(QComboBox):
+            if box.isEditable() and box.lineEdit() is not None:
+                first = box.itemText(box.currentIndex()) if box.currentIndex() >= 0 else ""
+                if box.lineEdit().text() != first:
+                    box.setEditText(first)        # an Add box shows its first property, as filled
+        freshview.reset([self, self._side], keep=(lib,))
 
     def _show_read(self, kind, target, got, ctx):
         ok = super()._show_read(kind, target, got, ctx)

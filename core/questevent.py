@@ -31,8 +31,10 @@ DELETE of the name, an empty line, the INSERT; an event's times carry ACE's date
 comment when set, its state the `/* GameEventState.Off */` comment. A file is named
 for the row, `<name>.sql` (`file_name`).
 
-**Names.** One word: no spaces and no underscores, the toolkit's rule for every server
-string (`projectsql.camel_note`), his `ACCOUNT_` quest prefix aside.
+**Names.** One word: no spaces, the toolkit's rule for every server string
+(`projectsql.camel_note`). A quest's name may hold an underscore, and an event's. Which release a server runs is not confirmed.
+The file's name turns an underscore into a space, so no two names share a file (a
+space is refused, so "A_B" and "A B" cannot both exist).
 """
 import datetime
 import re
@@ -204,8 +206,9 @@ def is_device_name(file):
 
 
 def file_name(row):
-    """`<name>.sql`, as ACE's writers name a quest or event file; an underscore (his
-    `ACCOUNT_` prefix) is a space in the file's name, which never has one."""
+    """`<name>.sql`, as ACE's writers name a quest or event file; an underscore
+    (a quest's or an event's) is a space in the file's name, which never has one. A
+    space in a name is refused, so two names never make one file name."""
     return f"{row.name.replace('_', ' ')}.sql"
 
 
@@ -217,7 +220,7 @@ def problems(row):
     if not name.strip():
         out.append("It has no name.")
     else:
-        bad = projectsql.camel_note(name, quest=row.kind == QUEST)
+        bad = projectsql.camel_note(name)
         if bad:
             out.append(f"The name has {bad}: a {row.kind} name is one word (CamelCase).")
         if re.search(r"[\\/:*?\"<>|']", name):

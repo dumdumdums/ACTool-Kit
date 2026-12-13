@@ -374,6 +374,18 @@ class LookView(QWidget):
         else:
             self.timer.start()
 
+    def forget_asked(self):
+        """The view is to show another thing altogether (the Library's preview tab given the next weenie,
+        `panels/weenie/weenietab.py`, `take_preview`): an answer on its way for the look before is dropped
+        (`_answer` takes only the number asked last), the scene drawn for it put away as a view never asked
+        has none, and the next look set is asked even when it is the same look."""
+        self.timer.stop()
+        self.asked = 0                # no question is numbered 0
+        self.key = None
+        self.scene = None
+        if self.view is not None:
+            self.view.hide()
+
     def read_again(self):
         """A file the look is drawn from was saved again under the same name - the Appearance editor's
         Save over the weenie's own ClothingBase, its id unchanged: the look is asked again

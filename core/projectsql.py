@@ -449,15 +449,6 @@ def solves_text(max_solves):
 ACCOUNT = "ACCOUNT_"
 
 
-def account_wide(name):
-    """Whether a quest name carries a server's account-wide prefix, exactly
-    `ACCOUNT_` (all capitals, then the underscore). A mod on a server flags such
-    a quest once per account; ACE itself has no such prefix (`QuestManager.cs`
-    looks a quest up by its name alone, and no "ACCOUNT_" appears anywhere in the
-    fork's `Source/` but packet and character-error names)."""
-    return name.startswith(ACCOUNT)
-
-
 def account_note(name):
     """A quest name that starts with the prefix in another case ("Account_",
     "account_"): what to say, or "". Nothing else is guessed at - "ACCOUNTFoo",
@@ -468,12 +459,18 @@ def account_note(name):
     return ""
 
 
-def camel_note(name, quest=False):
-    """Why a server string is not CamelCase by the toolkit's own rule (no spaces,
-    no underscores), or "" when it is. His convention, not ACE's. For a quest
-    (`quest`), the underscore of a server's `ACCOUNT_` prefix is not counted:
-    the rest of the name is checked (`account_wide`)."""
-    if quest and account_wide(name):
-        name = name[len(ACCOUNT):]
-    bad = [w for c, w in ((" ", "a space"), ("_", "an underscore")) if c in name]
-    return " and ".join(bad)
+def camel_note(name):
+    """Why a server string is not CamelCase by the toolkit's own rule, or "" when it
+    is: only a space is counted. His convention, not ACE's. A quest's or an event's name
+    may hold an underscore, and nothing else is asked of one here: ACE takes a quest name as a plain
+    string, only "@" being special (ACEmulator/ACE @ 7aab12b,
+    `Source/ACE.Server/Managers/QuestManager.cs:494-503`), looks the row up by the
+    exact name (`ACE.Database/WorldDatabaseWithEntityCache.cs:717-729`) and names
+    its own file for the quest (`SQLFormatters/World/QuestSQLWriter.cs:12-19`). An
+    event's name is a plain string too, only "@" special, everything from it a comment
+    (`Managers/EventManager.cs:171-179`), kept in a dictionary compared without case
+    (`:18, 22-25`), its file named for it by `SQLFormatters/World/EventSQLWriter.cs:15-22`.
+    That the release a server runs has the same lines is not confirmed
+    (`docs/Project state.md`). Every caller passes a quest's or an event's name, so
+    the underscore the rule once counted for other strings is gone."""
+    return "a space" if " " in name else ""

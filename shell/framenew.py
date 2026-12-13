@@ -13,7 +13,7 @@ from PySide6.QtGui import QAction
 from core import panes as P
 from core.services import hand
 
-from .framewords import (NEW_WEENIE, NEW_PROJECT, NEW_WEENIE_TIP, NEW_PROJECT_TIP, NEW_LATER, NEW_FOLDER,
+from .framewords import (NEW_WEENIE, NEW_WEENIE_TIP, NEW_LATER, NEW_FOLDER,
                          NOT_MADE, NEW_FIGHT, FIGHT_OWNER, NEW_FIGHT_TIP, FIGHT_EMPTY, FIGHT_SAVED, FIGHT_ASK,
                          FIGHT_EMPTY_WORDS, FIGHT_SAVED_WORDS, FIGHT_NOT_MADE, NEW_QUEST, QUEST_OWNER,
                          QUEST_PART, NEW_QUEST_TIP, NO_QUEST_TIP, QUEST_NOT_MADE, QUEST_NPC_WINDOW,
@@ -83,7 +83,7 @@ class FrameNew:
     # ---- + New, and the New weenie and Rename… windows (step 2, piece 4) ----------------
     def new_rows(self):
         """+ New's rows, made once and shared with File ▸ New ▸, in the design's order: Weenie…,
-        the kinds that come later (greyed), a line, Folder… (greyed) and Project…."""
+        the kinds that come later (greyed), a line and Folder… (greyed); New project… is the Project menu's."""
         got = getattr(self, "_new_rows", None)
         if got is None:
             got = self._new_rows = []
@@ -137,7 +137,6 @@ class FrameNew:
             line.setSeparator(True)
             got.append(line)
             row(*NEW_FOLDER)
-            row(NEW_PROJECT, NEW_PROJECT_TIP, lambda: self.new_project())
         return got
 
     def _quest_offered(self):

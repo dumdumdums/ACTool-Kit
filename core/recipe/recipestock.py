@@ -24,16 +24,18 @@ class _Read(QThread):
         super().__init__(parent)
         gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self.serial, self.folders = serial, list(folders)
+        self.got = None                 # what it read, for `Stock.read_now` waiting on it
 
     def run(self):
         lib = library.read_stock(self.folders, settings.cache_dir("recipe-library"),
                                  should_stop=self.isInterruptionRequested)
         if not self.isInterruptionRequested():
+            self.got = lib
             self.done.emit(self.serial, lib)
 
 
 class Stock(QObject):
-    """The stock recipes, asked for (`ask`) and kept (`lib`); `arrived` once they are in."""
+    """The stock recipes, asked for (`ask`) and kept (`lib`); `arrived` once they are in; `read_now` when it is needed this moment."""
     arrived = Signal()
 
     def __init__(self, baseace=None):
@@ -63,6 +65,23 @@ class Stock(QObject):
             self._read = _Read(self._serial, self.folders())
             self._read.done.connect(self._in)
             self._read.start()
+        return self.lib
+
+    def read_now(self):
+        """The library at once, on the caller's thread, when it is not in hand yet: a read under way is waited
+        for and taken; with none, it is read here (0.05s from the cache, 0.85s the first time). For a tab that
+        cannot open without it (Base ACE's recipe from the Library, asked before anything had asked `ask`).
+        The library, or None."""
+        got = None
+        if self.lib is None and self._read is not None:
+            self._read.wait()
+            got, self._read = self._read.got, None
+            self._serial += 1             # its queued answer, if any, is dropped as overtaken: taken here
+        if self.lib is None:
+            self.lib = got if got is not None else library.read_stock(self.folders(),
+                                                                       settings.cache_dir("recipe-library"))
+            self.reads += 1
+            self.arrived.emit()
         return self.lib
 
     def reading(self):

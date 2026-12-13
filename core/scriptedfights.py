@@ -55,7 +55,7 @@ OWNER = "encounters"                    # Encounters' id: a Scripted fight tab i
 TITLE = "Scripted fights"
 NO_SERVICE = "No project list in this window."
 NO_PROJECT = "No project: pick one with the Project picker on the top bar, and its scripted fights are listed here."
-NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign… gives it one."
+NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign to current project… gives it one."
 READING = "Reading {name}'s folders…"
 NONE_FOUND = ("No generator in {name}'s folders that nothing else spawns. + New ▸ Scripted fight… starts "
               "one.")

@@ -671,13 +671,19 @@ def read_inside(base, rel):
         return _read_open(fh, st, base, rel), st
 
 
-def sent_sha(base, rel):
+def sent_sha(base, rel, on_data=None):
     """(blob sha, size) of a file to send, read through `open_inside` and hashed every
     time: what Upload, Get the latest, Attach and stepping back decide from is never a
-    remembered hash (`file_sha` says why). The hash is kept for `file_sha`."""
+    remembered hash (`file_sha` says why). The hash is kept for `file_sha`. `on_data`,
+    given, is called with the bytes read, before they are hashed - so a caller that
+    needs them too (`gather`, for a weenie's ClothingBase ids) shares this read instead
+    of reading the file a second time."""
     fh, st = open_inside(base, rel)
     with fh:
-        sha = blob_sha(_read_open(fh, st, base, rel))
+        data = _read_open(fh, st, base, rel)
+        if on_data is not None:
+            on_data(data)
+        sha = blob_sha(data)
     _remember(os.path.join(base, *rel.split("/")), st, sha)
     return sha, st.st_size
 
@@ -1101,22 +1107,15 @@ _DID = re.compile(r"INSERT\s+INTO\s+`?weenie_properties_d_i_d`?(.*?);", re.S | r
 _ROW = re.compile(r"\(\s*\d+\s*,\s*7\s*,\s*(0x[0-9A-Fa-f]+|\d+)\s*\)")
 
 
-def clothing_bases(sql_paths):
-    """{ClothingBase id} that these weenie files name (PropertyDataId 7)."""
-    out = set()
-    for path in sql_paths:
-        try:
-            with open(path, encoding="utf-8", errors="replace") as fh:
-                text = fh.read()
-        except OSError:
-            continue
-        for block in _DID.findall(text):
-            for v in _ROW.findall(block):
-                try:
-                    out.add(int(v, 0))
-                except ValueError:
-                    continue
-    return out
+def _add_clothing_bases(text, out):
+    """Adds to `out` every ClothingBase id (PropertyDataId 7) this weenie's SQL text
+    names. Shared by `gather`, which already has the file's bytes from `sent_sha`."""
+    for block in _DID.findall(text):
+        for v in _ROW.findall(block):
+            try:
+                out.add(int(v, 0))
+            except ValueError:
+                continue
 
 
 def _named_for(folder, project_name):
@@ -1183,9 +1182,14 @@ def gather(project, root, sources, project_bytes, should_stop=None):
     left.extend(f"{f} is outside the project's folder: not sent" for f in outside_folders(project, root))
     forget_shas()
     local = {}
+    clothing_ids = set()
+
+    def _scan(data):
+        _add_clothing_bases(data.decode("utf-8", errors="replace"), clothing_ids)
+
     for rel, path in files:
         try:
-            sha, size = sent_sha(root, rel)
+            sha, size = sent_sha(root, rel, _scan if rel.lower().endswith(".sql") else None)
         except OSError:
             left.append(f"{rel} could not be read: left out")
             continue
@@ -1212,7 +1216,7 @@ def gather(project, root, sources, project_bytes, should_stop=None):
             in_mod = {n.casefold(): n for n in os.listdir(sources.mod_json)}
         except OSError:
             in_mod = {}
-        for cid in sorted(clothing_bases([p for r, p in files if r.lower().endswith(".sql")])):
+        for cid in sorted(clothing_ids):
             n = in_mod.get(f"{cid:X}.json".casefold())
             if n:
                 extra(f"{MOD_FOLDER}/{n}", os.path.join(sources.mod_json, n), "mod")

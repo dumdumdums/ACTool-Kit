@@ -96,7 +96,7 @@ from .common import (COPY_LOC, EDITING_FIRST, ElideLabel, GENERATOR, INSTANCES, 
 from . import tabbox
 from .tabside import INSPECTOR
 from .traps import WRITE as WRITE_TRAPS
-from .view import PlacementPanel
+from .view import CLOSE_WAIT_MS, PlacementPanel
 
 LOCK_OFF, LOCK_ON = "Lock: off", "Lock: on"
 PLACE_ROW_WIDEST = 100000            # pixels: no cap of its own; the row's width cuts it, and only that
@@ -256,7 +256,7 @@ class LandblockTab(PlacementPanel):
             app.aboutToQuit.disconnect(self.shutdown)
         except (RuntimeError, TypeError, AttributeError):
             pass
-        self.shutdown()
+        self.shutdown(CLOSE_WAIT_MS)        # a moment's wait at most: a job still running ends on its own
 
     # ---- the bottom dock -----------------------------------------------------------------
     def problems(self):

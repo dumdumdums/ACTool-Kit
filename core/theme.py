@@ -8,8 +8,26 @@ Built on QPalette over the Fusion style rather than a stylesheet. Fusion honours
 palette consistently across platforms, while the native Windows style ignores much
 of it, which is exactly where a hand-written stylesheet ends up leaking light
 backgrounds through combo popups and headers.
+
+**Night's few stylesheet rules are on each window, never on the application**. While the application has any stylesheet, Qt gives every
+widget the stylesheet style, and every reparenting - `addWidget`, `addTab`, `setWidget`, a widget made
+with a parent - sends the whole subtree moved a StyleChange and re-asks the style of each (QWidget's
+`inheritStyle`, which runs whenever `qApp->styleSheet()` is not empty). A tab built bottom-up, each
+container filled and then put in the next, paid it once a level: a weenie tab's open in Night had 6,468
+StyleChange events and 121,000 calls of the style's Python `styleHint`, against 81 events in Light, and
+took 1.09 s against 0.41 s (the container, measured with `tools/time the toolkit.py --only preview`).
+A widget built with no parent and no stylesheet above it pays nothing, so the rules go on every window
+of the program instead (`_put_sheet`): the main window and every other window with no parent (a
+popped-out panel, a question box made with no parent), each given them as Qt makes its native window
+(`QEvent.WinIdChange`, which comes before the window is first polished and sized, so its first look and
+size are Night's: `_NewWindows`), and each window already made given them, or freed of them, at every
+`apply`. A tab made off-window and put in once then pays one StyleChange a widget. A widget inside a
+window reads the same rules from its window as it did from the application, so nothing is drawn
+differently; the one difference is a widget that is never in a window (a grab of a widget never shown),
+which is drawn without them. `tests/test_theme.py` checks the windows' rules and holds a weenie tab's
+open under a ceiling of StyleChange events in Night.
 """
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QEvent, QObject, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QProxyStyle, QStyle, QWidget
 
@@ -242,7 +260,7 @@ class PlainButtonsStyle(QProxyStyle):
     and QMessageBox and QDialogButtonBox then give each standard button Qt's own icon as they
     show. One answer here covers every window of the toolkit, in both themes. The main window sets a
     style of its own that its dialogs inherit (`shell/frame.py`, `_Gaps`), so that one is built
-    on this class, and any other style set on a widget must be too."""
+    on this class, and any other style set on a widget must be too, and set with `window_style`."""
 
     def styleHint(self, hint, option=None, widget=None, returnData=None):
         if hint == QStyle.SH_DialogButtonBox_ButtonsHaveIcons:
@@ -271,6 +289,24 @@ class PlainButtonsStyle(QProxyStyle):
             painter.restore()
 
 
+def window_style(widget, style):
+    """Set `style` (built on `PlainButtonsStyle`) as `widget`'s own, kept alive until every widget that
+    may still ask it something is gone. Not the widget's child: a QWidget deletes its children in the
+    order they were added, so a dialog made under the window after its style was given to it (a child
+    later in the list) was deleted after the style; in Night every widget under a window with a
+    stylesheet reads its window's style through the stylesheet style, and a dialog still shown asks it
+    `isActiveWindow` as it hides in its own destructor, a call into a deleted object: the program died
+    of a segmentation fault (`QDialog::~QDialog` > `hide_sys` > `setActiveWindow` > `QWidget::palette`
+    > `isActiveWindow`, Dec 12; Light reads the application's style and never crashed). Nor left to
+    Python, which at exit lets go of its objects in any order. The application holds it instead (it is
+    deleted after every widget), and it is let go once the widget is destroyed, its children with it."""
+    from PySide6.QtWidgets import QApplication
+    widget.setStyle(style)
+    style.setParent(QApplication.instance())
+    widget.destroyed.connect(style.deleteLater)
+    return style
+
+
 _style = None
 
 
@@ -281,6 +317,59 @@ def _plain_style():
     if _style is None:
         _style = PlainButtonsStyle("Fusion")
     return _style
+
+
+_sheet = ""             # the rules the theme applied puts on every window: Night's, or none
+_sheeted = []           # weak references to the windows they were put on (one may since have a parent)
+_new_windows = None     # the application's filter that gives each new window the rules, while there are any
+
+
+def sheet():
+    """The stylesheet the applied theme puts on each window ("" in Light). Never the application's: see
+    the module's docstring."""
+    return _sheet
+
+
+def _put_sheet(w):
+    """Put the applied theme's rules on window `w`, or take Night's off it in Light. A window that has a
+    stylesheet of its own (none does today) is left as it is."""
+    try:
+        own = w.styleSheet()
+    except RuntimeError:                     # its C++ side is gone
+        return
+    if own not in ("", _dark_sheet()) or own == _sheet:
+        return
+    w.setStyleSheet(_sheet)
+    if _sheet and not any(r() is w for r in _sheeted):
+        import weakref
+        _sheeted.append(weakref.ref(w))
+
+
+class _NewWindows(QObject):
+    """Every window made with no parent is given the rules as Qt makes its native window: WinIdChange
+    comes before the window is polished, laid out and sized, so it is drawn and sized in Night from its
+    first look. A widget still being built off-window has no native window and is not touched."""
+
+    def eventFilter(self, obj, event):
+        if not isinstance(event, QEvent):    # a stale wrapper of another kind (see MouseNav, shell/frame.py)
+            return False
+        if event.type() == QEvent.WinIdChange and isinstance(obj, QWidget) and obj.isWindow() \
+                and obj.parentWidget() is None:
+            _put_sheet(obj)
+        return False
+
+
+def _windows(app):
+    """The windows made so far with no parent, and those given the rules before (one may since have one)."""
+    out = [w for w in app.topLevelWidgets()
+           if w.testAttribute(Qt.WA_WState_Created) and w.parentWidget() is None]
+    for r in list(_sheeted):
+        w = r()
+        if w is None:
+            _sheeted.remove(r)
+        elif not any(w is o for o in out):
+            out.append(w)
+    return out
 
 
 def apply(app, name=None):
@@ -295,13 +384,24 @@ def apply(app, name=None):
     except Exception:
         pass
 
+    global _applied, _sheet, _new_windows
     if resolved == DARK:
         app.setPalette(_dark_palette())
-        app.setStyleSheet(_dark_sheet())
     else:
         app.setPalette(app.style().standardPalette())
-        app.setStyleSheet("")
-    global _applied
+    if app.styleSheet():
+        app.setStyleSheet("")                # never the application's (the module's docstring)
+    _sheet = _dark_sheet() if resolved == DARK else ""
+    if _sheet and _new_windows is None:
+        _new_windows = _NewWindows()
+        app.installEventFilter(_new_windows)
+    elif not _sheet and _new_windows is not None:
+        app.removeEventFilter(_new_windows)
+        _new_windows = None
+    for w in _windows(app):
+        _put_sheet(w)
+    if not _sheet:
+        _sheeted.clear()
     _applied = resolved
     for ref in list(_listeners):
         fn = ref()

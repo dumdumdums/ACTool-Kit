@@ -230,7 +230,7 @@ from .projectsurvey import (other_kind, Refs, backwards_in, OtherItem, Fill, Ban
                             KIND_NOTE, FILLED_NOTE, FILLED_WORD, Survey)
 
 
-# the lowest WCID a project's range may start at; held by New project ranges (`core/projectblocks.py`) and by the Projects
+# the lowest WCID a project's range may start at; held by Overall project ranges (`core/projectblocks.py`) and by the Projects
 # tab's own range actions (`floor_fault`, the registry's `floor=` argument)
 WCID_FLOOR = 100000
 # the highest WCID ACE can send the client unchanged (`WritePackedDword` sends a value over 32,767 with
@@ -948,8 +948,8 @@ class Registry:
         return path
 
     def moved_into(self, name, target, olds, mapping, keep_olds=False):
-        """The project's folders after Project ▸ "Move into the content folder…"
-        (`core.projectfolders.move_plan`): the `olds` give way to `target`, and each
+        """The project's folders after Project ▸ Project folders ▸ "Change project location…"
+        (`core.projectfolders.location_plan`): the `olds` give way to `target`, and each
         reference mark follows its file or folder (`mapping`: an old path's key, as
         `projectfolders.mapped` gives it, to its new path). With `keep_olds` (a move
         that stopped part-way) the old folders stay assigned beside `target`, and the
@@ -996,6 +996,53 @@ class Registry:
         self._changed()
         return here
 
+    def merge_projects(self, source, into):
+        """Merge a whole project into another, in the registry alone: every folder of `source` becomes
+        `into`'s, and so do its ranges of every number space (with their bands, names and
+        colours, joined with `into`'s as a range added is, `join_ranges`), its reference marks
+        and its stock tables marked meant; `source` then leaves the list. Nothing on disk
+        changes. Returns the sentences about what was joined, or kept apart, and why.
+
+        Refused with the reason, and nothing changed, when the two are one
+        project, when a folder of `source` lies inside one of `into`'s or holds one (as
+        `move_folder` refuses it), or when the combined ranges of a number space would hold the
+        very same numbers twice, kept apart by their names or colours: a project never holds
+        a twin (`add_range`). A project kept on GitHub is the caller's to refuse
+        (`core/githubsync.py` reads this module, not the other way round)."""
+        src, dst = self.get(source), self.get(into)
+        if src is dst:
+            raise ProjectError(f"\"{src.name}\" cannot be merged into itself. Nothing was changed.")
+        for folder in src.folders:
+            holder = self.inside_own(dst.name, folder)
+            if holder is not None:
+                raise ProjectError(f"{folder} of \"{src.name}\" is inside {holder}, which is already part of "
+                                   f"\"{dst.name}\". Nothing was changed.")
+            if self.absorbed_by(dst.name, folder):
+                raise ProjectError(f"{folder} of \"{src.name}\" holds folders already part of \"{dst.name}\". "
+                                   "Nothing was changed.")
+        merged, said = {}, []
+        for space in SPACES:
+            got, joined, apart = join_ranges([r.copy() for r in dst.ranges_of(space) + src.ranges_of(space)])
+            seen = {}
+            for r in got:
+                twin = seen.get((r.first, r.last))
+                if twin is not None:
+                    raise ProjectError(f"\"{dst.name}\" would hold {r.text(space)} twice ({space}): "
+                                       f"{_kept_apart(twin, r)}, so the two cannot be joined. Change one of "
+                                       "them first. Nothing was changed.")
+                seen[(r.first, r.last)] = r
+            merged[space] = got
+            prefix = "" if space == WCIDS else f"{space}: "
+            said += [prefix + line for line in joined + apart]
+        for space, got in merged.items():
+            setattr(dst, SPACE_ATTR[space], got)
+        dst.folders += list(src.folders)
+        dst.references = list(dict.fromkeys(dst.references + src.references))
+        dst.meant += [m for m in src.meant if m not in dst.meant]
+        self.projects.remove(src)
+        self._changed()
+        return said
+
     def adopt(self, folders):
         """A project of each folder (`adoptable`), named for it; nothing on disk
         changes. Returns (projects made, sentences for those that were not)."""
@@ -1039,6 +1086,98 @@ class Registry:
         self.projects.append(project)
         self._changed()
         return project, root, made
+
+    def default_place(self, name, content):
+        """Where the New project window puts a new, empty project by itself:
+        `<content>\\<name>`, or "" with no content folder or a name that is no folder name."""
+        try:
+            return os.path.normpath(os.path.join(os.path.abspath(content), check_folder_name(name))) if content else ""
+        except ProjectError:
+            return ""
+
+    def check_place(self, name, folder, content="", existing=False):
+        """The New project window's checks (Project ▸ New project…), with nothing made or
+        changed: returns (name, folder, at the default place), or a ProjectError says why
+        not. `existing`: a project made from a folder already on disk, which must be there
+        and is used as it is; else a new, empty project whose folder is made. Refused: a
+        name the registry or `check_folder_name` refuses (a new folder's own name too); no
+        folder; a folder already part of a project, inside one or holding one; one in the
+        server content folder's own sql or json folder where ACE never reads it
+        (`content_own_folder`, also against the folder above `content` when `content`
+        looks like such a folder itself, `content_parent_hint`); for a new project, a
+        folder that is there and not empty, unless it is the default place
+        `<content>\\<name>`, which `content_project` uses as it is (as New project always
+        did), and a place whose parent folder is not there."""
+        text = self._check_name(name)
+        typed = str(folder or "").strip()
+        if not typed:
+            raise ProjectError("Choose the folder to make a project of." if existing
+                               else "Choose where the project's folder goes.")
+        path = os.path.normpath(os.path.abspath(typed))
+        default = not existing and bool(content) and norm(path) == norm(self.default_place(text, content))
+        if not existing:
+            check_folder_name(text if default else os.path.basename(path))
+        if existing and not os.path.isdir(path):
+            raise ProjectError(f"{path} is not a folder that is there.")
+        exact = self.folder_owner(path)
+        if exact is not None:
+            raise ProjectError(f"{path} is already a folder of the project \"{exact.name}\".")
+        owner, holder = self.project_of(path)
+        if owner is not None:
+            raise ProjectError(f"{path} is inside {holder}, a folder of the project \"{owner.name}\".")
+        inner = [(p, f) for p, f in self.all_folders() if norm(f).startswith(norm(path).rstrip(os.sep) + os.sep)]
+        if inner:
+            raise ProjectError(f"{path} holds folders of other projects: "
+                               + ", ".join(f"{f} (\"{p}\")" for p, f in inner) + ".")
+        hint = content_parent_hint(content) if content else None
+        try:
+            _refuse_content_own(content, path)
+            if hint is not None:
+                _refuse_content_own(hint, path)
+        except ProjectError as err:
+            if hint is not None:
+                raise ProjectError(f"{err} The server content folder is set to {content}, which looks like a "
+                                   f"content folder's own {os.path.basename(os.path.normpath(content))} folder: "
+                                   f"the content folder is probably {hint} (Folders ▸ Server content folder).") from None
+            raise
+        if not existing and not default:
+            if os.path.lexists(path) and not os.path.isdir(path):
+                raise ProjectError(f"{path} is a file, not a folder.")
+            if os.path.isdir(path) and os.listdir(path):
+                raise ProjectError(f"{path} is there already and is not empty. Choose an empty folder or a new "
+                                   "name, or make a project from it as a folder you already have.")
+            parent = os.path.dirname(path)
+            if not os.path.isdir(parent):
+                raise ProjectError(f"The folder {parent} to put it in is not there.")
+        if default and not os.path.isdir(content):
+            raise ProjectError(f"The content folder {content} does not exist.")
+        return text, path, default
+
+    def project_at(self, name, folder, content=""):
+        """A new, empty project whose folder is `folder` (anywhere: `check_place` first),
+        with the sub folders the toolkit makes, and assigned. At the default place it is
+        `content_project`, exactly. Returns (project, root, the folders made)."""
+        from . import projectfolders
+        text, path, default = self.check_place(name, folder, content)
+        if default:
+            return self.content_project(text, content)
+        try:
+            made = projectfolders.make_ace_tree(path)
+        except OSError as err:
+            raise ProjectError(f"The folders could not be made: {err.strerror or err}.") from None
+        project = Project(text, [path])
+        self.projects.append(project)
+        self._changed()
+        return project, path, made
+
+    def adopt_folder(self, name, folder, content=""):
+        """A project named `name` of one folder already on disk (`check_place`), as `adopt`
+        makes one: nothing on disk is made or moved. Returns (project, folder)."""
+        text, path, _d = self.check_place(name, folder, content, existing=True)
+        project = Project(text, [path])
+        self.projects.append(project)
+        self._changed()
+        return project, path
 
     def unassign_folder(self, name, folder):
         """Take a folder out of a project. The folder itself is left alone."""

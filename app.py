@@ -72,7 +72,7 @@ def main():
         windowlog.ignore(win)
     win.show()
     # with nothing pointing at the client or the server, the setup window, once; then, with no
-    # answer saved, New project ranges, once (core/projectblocks.py)
+    # answer saved, Overall project ranges, once (core/projectblocks.py)
     from PySide6.QtCore import QTimer
     QTimer.singleShot(0, win.start_questions)
     return app.exec()

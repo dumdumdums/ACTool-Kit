@@ -248,6 +248,21 @@ class Dat:
         """Every entry whose id starts with this byte - 0x06 is every icon."""
         return [e for e in self.files.values() if e.kind == kind]
 
+    def let_go_here(self):
+        """Shut this thread's own handle, if it has one; the next read on this thread opens another. For a
+        dat kept open while the threads reading it come and go (`core/iconpics.py`: a pool's thread a
+        panel), so that each thread's handle does not stay open after it for as long as the dat."""
+        key = threading.get_ident()
+        with self._lock:
+            fh = self._by_thread.pop(key, None)
+            if fh is not None:
+                self._handles = [h for h in self._handles if h is not fh]
+        if fh is not None:
+            try:
+                fh.close()
+            except OSError:
+                pass
+
     def close(self):
         """Shut every handle, including the ones other threads opened."""
         self._closed = True

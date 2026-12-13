@@ -42,7 +42,6 @@ NAMES = {
     "encounters.write": "Encounters: before a draft that makes only new files is written",
     "encounters.edit": "Encounters: before a new weenie is saved to the project so it can be opened",
     "encounters.quest": "Encounters: before a quest that makes only new files is saved",
-    "projects.new": "Project panel: before a new project's folders are made",
     "projects.morerange": "Project panel: a new project's kind with no free block left (Yes asks for a range)",
     "projects.wcidrange": "Project panel: what a WCID range is",
     "file.reload": "Every panel: before File \u25b8 Reload from disk drops changes not saved",

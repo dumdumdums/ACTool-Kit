@@ -280,6 +280,8 @@ be worked out, and that a thing near the landblock's edge is not checked
 and the rest, reading a landblock's cells and Environments, reading Setups for
 footprints, and indexing weenie folders are all done by the worker
 (panels/placement/worker.py) on its own thread, asked through the panel's signals,
+the dats opened once for every tab's worker (`keptdats.py`) and the rooms of the
+instances known worked out on the plan before it comes (`placeedit.warm`),
 each queued to one named slot with what that job needs; progress and results come
 back as signals. SQL is read here: a
 landblock file is a few kilobytes, and a weenie file is read in milliseconds.
@@ -323,7 +325,7 @@ import copy
 import os
 import time
 
-from PySide6.QtCore import QMetaObject, QModelIndex, QPointF, QRectF, QSize, Qt, QThread, Signal
+from PySide6.QtCore import QEvent, QModelIndex, QObject, QPointF, QRectF, QSize, Qt, QThread, Signal, Slot
 from PySide6.QtGui import QAction, QColor, QFontMetrics, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
                                QFileDialog, QFormLayout, QHBoxLayout, QLabel, QListWidget, QMenu, QMessageBox,
@@ -346,6 +348,7 @@ from core.roomy import Flow, Pages, WrapPages, loose, narrow
 
 from .floatview import BOTTOM_LEFT, BOTTOM_RIGHT, LOW_CORNERS, TOP_LEFT, TOP_RIGHT, FloatPanel
 from .worker import Worker
+from . import keptdats
 
 from .common import (action_button, BACK_TO_INSTANCES, BASE_ONLY, BASE_SOURCE, BASE_TAB, BUILDING_COLOUR, CAPTION_EM,
                      CAPTION_MOST, CAPTION_PAD, CENTRE_LEAST, CHANGED_MARK, CHOOSE_GENERATOR, CHOOSE_ONE, CHOOSE_ROW,
@@ -373,10 +376,61 @@ from .landblockfile import LandblockFile
 from .checks import ServerCheck
 from .editing import Editing
 
+# How long closing waits for the worker's job in hand (`PlacementPanel.shutdown`): a tab closed waits a
+# moment, then a job still running is left to end on its own (`_park`); the application quitting waits
+# for it to end (None), as the Project panel's stop does - a QThread left running when Python ends aborts
+# the process, which is worse than the seconds a job that does not look at `cancel` takes.
+CLOSE_WAIT_MS = 300
+QUIT_WAIT_MS = None
+_parked = []                    # [Parked] workers whose job outlasted their panel's close, until each ends
+
+
+class Parked(QObject):
+    """A worker whose thread was still in a job when its panel closed: kept, unparented, until the job
+    ends, so the QThread is never destroyed running ("QThread: Destroyed while thread is still running"
+    aborts the process). It lives on the window's thread, so `done` runs there."""
+    def __init__(self, thread, worker):
+        super().__init__()
+        self.thread, self.worker = thread, worker
+        thread.setParent(None)          # not deleted with the panel
+        thread.finished.connect(self.done)
+
+    @Slot()
+    def done(self):
+        if self.thread is None:
+            return
+        self.thread.wait()              # over: returns at once
+        self.worker.close()
+        self.thread.deleteLater()
+        self.worker.deleteLater()
+        self.thread = self.worker = None
+        if self in _parked:
+            _parked.remove(self)
+
+
+def _park(thread, worker):
+    _parked.append(Parked(thread, worker))
+    app = QApplication.instance()
+    if app is not None and not getattr(app, "_placement_parked_wait", False):
+        app._placement_parked_wait = True
+        app.aboutToQuit.connect(wait_parked)
+
+
+def _wait(thread, wait_ms):
+    """`thread.wait`, `wait_ms` at most, or until it ends with None."""
+    return thread.wait() if wait_ms is None else thread.wait(max(0, int(wait_ms)))
+
+
+def wait_parked():
+    """The application quitting: each parked worker waited for until its job ends, and let go."""
+    for p in list(_parked):
+        if p.thread is not None and _wait(p.thread, QUIT_WAIT_MS):
+            p.done()
+
 
 class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFile, ServerCheck, Editing, QWidget):
     want_open = Signal(str, str)
-    want_plan = Signal(int)
+    want_plan = Signal(int, object)
     want_footprints = Signal(object)
     want_checks = Signal(object, object)
     want_weenies = Signal(object, object)
@@ -535,6 +589,9 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
                              settings.cache_dir("placement-base"),
                              settings.cache_dir("placement-list"))
         self.worker.moveToThread(self.thread)
+        # its own handles on the kept dats shut on its own thread as it ends (keptdats.py)
+        self.thread.finished.connect(self.worker.let_go_here, Qt.DirectConnection)
+        keptdats.quit_closes()
         self.worker.progress.connect(self._progress)
         self.worker.opened.connect(self._opened)
         self.worker.plan_ready.connect(self._plan_ready)
@@ -1083,15 +1140,34 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         self._say_pick(said if said is not None else what[:1].upper() + what[1:])
 
     # ---- closing ---------------------------------------------------------------
-    def shutdown(self):
+    def shutdown(self, wait_ms=QUIT_WAIT_MS):
+        """The worker ended (the tab closed, the application quitting): asked to stop (`cancel`, which
+        the placement check and the footprints look at between things), its loop ended after the job in
+        hand, so the jobs queued behind it are never run, and its answers dropped - the ones it sends
+        from now on and the ones already waiting for the window. A tab closes with `CLOSE_WAIT_MS`: a job
+        that does not look at `cancel` (opening the dats, a floor plan) and runs past it is left to end on
+        its own (`_park`), never destroyed running. The application quits with `QUIT_WAIT_MS`, waiting for
+        that job to end (no queued job after it). Safe to call again.
+
+        Before, the stop was a blocking call queued behind every job asked before it: closing a
+        tab while a long one ran held the window for all of them (3.0 s for a 3 s job, 6.8 s for a 7 s
+        one; container)."""
         self.to_place_page.finish()
-        if self.thread.isRunning():
-            self.worker.cancel = True
-            QMetaObject.invokeMethod(self.worker, "shut", Qt.BlockingQueuedConnection)
-            self.thread.quit()
-            self.thread.wait(5000)
+        if self.worker is None:
+            return                          # stopped already
+        thread, worker = self.thread, self.worker
+        self.worker = None
+        worker.cancel = True
+        worker.blockSignals(True)           # nothing it sends from now on lands
+        thread.quit()                       # its loop ends after the job in hand
+        ended = _wait(thread, wait_ms)     # true at once when it is over (and so waited for)
+        QApplication.removePostedEvents(self, QEvent.MetaCall)     # nor what it sent before
+        if ended:
+            worker.close()                  # the dats let go; its thread is over, so no read is under way
+        else:
+            _park(thread, worker)
 
     def closeEvent(self, event):
-        self.shutdown()
+        self.shutdown(CLOSE_WAIT_MS)
         super().closeEvent(event)
 

@@ -715,11 +715,12 @@ class Session(QObject):
           text the toolkit has not seen. Seen on the user's pc, Dec 11, without it: closing the
           toolkit with text typed and not saved in VS Code either said nothing (VS Code's
           last window: it keeps the text silently and brings it back, stale, next time) or
-          left VS Code's own question open in a window given back to the desktop;
-        - a `.es` file is plain text, not JavaScript (VS Code's guess from the ending)."""
+          left VS Code's own question open in a window given back to the desktop."""
         import json
-        want = {"files.autoSave": "afterDelay", "files.autoSaveDelay": 500,
-                "files.associations": {"*.es": "plaintext"}}
+        want = {
+            "files.autoSave": "afterDelay",
+            "files.autoSaveDelay": 500
+        }
         path = os.path.join(folder, ".vscode", "settings.json")
         try:
             with open(path, encoding="utf-8") as f:

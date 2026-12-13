@@ -40,7 +40,7 @@ import os
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout
 
-from core import emotefiles, rightclick
+from core import emotefiles, folderwalk, rightclick
 from core import safewrite
 from core import projectfolders as PF
 from core.projectfolder import ProjectFolder
@@ -50,7 +50,7 @@ TITLE = "EmoteScript files"
 SUFFIX = ".es"
 NO_SERVICE = "No project list in this window."
 NO_PROJECT = "No project: pick one with the Project picker on the top bar, and its EmoteScript files are listed here."
-NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign… gives it one."
+NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign to current project… gives it one."
 NO_ES = "No ES folder in {name} yet: + New ▸ EmoteScript file… makes it with the first file."
 NONE_FOUND = "No EmoteScript files in {name}'s ES folder."
 # a file's right click
@@ -133,22 +133,13 @@ def is_copy(path):
 def listing(folder):
     """([(folders, "", name, path)] of the `.es` files in `folder` and under it, {folder:
     modified time} of every folder read)."""
-    rows, stamps = [], {}
-    for at, dirs, files in os.walk(folder):
-        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
-        try:
-            stamps[at] = os.stat(at).st_mtime_ns
-        except OSError:
-            continue
-        rel = os.path.relpath(at, folder)
-        parts = tuple(p for p in rel.replace("\\", "/").split("/") if p and p != ".")
-        for f in files:
-            if not f.lower().endswith(SUFFIX) or f.startswith("."):
-                continue
-            path = os.path.normpath(os.path.join(at, f))
-            if not is_copy(path):
-                rows.append((parts, "", f, path))
-    return rows, stamps
+    def keep(f, path):
+        if not f.lower().endswith(SUFFIX) or f.startswith("."):
+            return None
+        if is_copy(path):
+            return None
+        return f
+    return folderwalk.listing(folder, keep, sort_names=False)
 
 
 class EsFolder(ProjectFolder):

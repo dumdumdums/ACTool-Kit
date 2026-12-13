@@ -1,5 +1,6 @@
-"""Projects and their folders: a new project, adopting a content folder,
-rename and delete; a folder assigned, made, moved, unassigned or sent to the bin;
+"""Projects and their folders: a new project (the New project window, which also makes one of a
+folder already there and finds the projects in the content folder),
+rename, delete and merge, a project moved to another location; a folder assigned, made, moved, unassigned or sent to the bin;
 and the current project (the Project menu's), and a project picked
 in the list.
 
@@ -17,7 +18,10 @@ from core.pathsay import said as native
 from core import settings
 
 from .common import K, NO_CURRENT, NO_PROJECT_YET
-from .questions import AdoptDialog
+from .questions import AdoptDialog, LocationDialog, NewProjectDialog
+
+# where the sentences that once said "choose Adopt again" now send the user
+FIND_AGAIN = "Project \u25b8 New project\u2026 \u25b8 Find projects in the server content folder\u2026 again"
 
 
 class Managing:
@@ -30,64 +34,114 @@ class Managing:
         return self.places.get(P.CONTENT) or ""
 
     def new_project(self):
-        """A project must have a folder, made inside the server content folder and laid
-        out in the toolkit's own folders (which work with the server), after a short question (the folders to be
-        made are behind a "Show Details\u2026" button). With no content folder set, it is
-        asked for right here (`ask_folder`) and set as Folders \u25b8 Server content
-        folder; cancelled or refused, no project is made."""
-        name = self.ask_text("New project", "Name of the project")
-        if name is None:
+        """Project ▸ New project… and the Project tab's "+ New project…": one window
+        (`ask_new_project`, `questions.NewProjectDialog`) in place of the chain of questions it
+        replaced, and nothing made until Create. A new, empty project gets its folder, with the sub
+        folders the toolkit makes (which work with the server), where the window says: by itself
+        `<server content folder>\\<name>` (`Registry.content_project`, as New project always did),
+        anywhere by Browse… (`Registry.project_at`). One made from a folder already there takes that
+        folder as it is, nothing on disk made or moved (`Registry.adopt_folder`). Either way the
+        ranges Overall project ranges gives are added (`core/projectblocks.py`), it becomes the
+        current project when ticked, a line says what was made, and its folder is read. No server
+        content folder is needed: the window offers to set one."""
+        # the blocks each kind would get (Project ▸ Overall project ranges…, core/projectblocks.py),
+        # shown in the window; a kind with none left is asked about there (_more_range), not before
+        self.new_project_ranges = projectblocks.plan(self.projects)
+        got = self.ask_new_project()
+        if got is None:
             return
-        content = self.content_folder() or self._ask_content_folder()
-        if not content:
-            return
-        registry = self.projects.registry
+        how, name, folder, current = got
+        registry, content = self.projects.registry, self.content_folder()
         try:
-            registry._check_name(name)
-            root = os.path.join(content, pj.check_folder_name(name.strip()))
-        except pj.ProjectError as err:
-            return self._refused(err)
-        tree = projectfolders.ace_tree(root)
-        shown = "\n".join(os.path.relpath(f, content) for f in tree)
-        content_said = os.path.normpath(content)
-        hint = pj.content_parent_hint(content)
-        lead = ""
-        if hint is not None:
-            lead = (f"{content_said} looks like a content folder's own {self._hint_kind(content)} folder: a project made here "
-                    f"would sit inside it. The content folder is probably {hint} "
-                    "(Folders \u25b8 Server content folder).\n\n")
-        # the blocks each kind would get (Project \u25b8 New project ranges\u2026, core/projectblocks.py),
-        # worked out before the question so it can show them; _confirm_new_project adds them
-        self.new_project_ranges = [self._more_range(p) if p.block is None else p
-                                   for p in projectblocks.plan(self.projects)]
-        # content_folder is a setting in the server's database, not a config file line
-        # (ACEmulator/ACE @ aadedb3: PropertyManager.cs:677; /fetchstring and
-        # /modifystring: AdminCommands.cs:4447 and 4459; a path with spaces needs double
-        # quotes: CommandManager.cs:219-226)
-        if not self._confirm_new_project(lead + f"Make the project \"{name.strip()}\" in {content_said}?\n"
-                            "AC Toolkit will automatically organize everything into sub folders.\n\n"
-                            "Later, to try it in game: point the server's content_folder (a setting in "
-                            "the server's database, not a line of Config.js) at this project's folder.", shown,
-                            "The server's content_folder is a setting kept in the server's database, not a "
-                            "line in a config file: in game, /fetchstring content_folder shows it and "
-                            "/modifystring content_folder <path> changes it (a path with spaces goes inside "
-                            "double quotes). The server's /import-sql reads <content folder>\\sql, not a "
-                            "project's folder inside it: point content_folder at the project's folder to "
-                            "import it, and use /import-sql-folders for weenies in the kind folders. The "
-                            "json folders stay empty: the toolkit writes SQL."):
-            return
-        try:
-            project, root, made = registry.content_project(name, content)
+            if how == "folder":
+                project, root = registry.adopt_folder(name, folder, content)
+                made = None
+            else:
+                project, root, made = registry.project_at(name, folder, content)
         except pj.ProjectError as err:
             return self._refused(err)
         given = projectblocks.give(registry, project.name, self.new_project_ranges)
         # the current project through the door the Project menu uses: every
         # panel and the menu bar are told as when he picks it there
-        self.projects.set_current(project.name)
-        self.say(f"Made the project {project.name} in {native(root)}: {sum(1 for f in made if os.path.normpath(f) != os.path.normpath(root))} folders made in it. "
-                 f"{project.name} is now the current project." + (" " + projectblocks.given_text(given) if given else ""))
+        if current:
+            self.projects.set_current(project.name)
+        if made is None:
+            said = f"Made the project {project.name} from {native(root)}; nothing on disk was made or moved."
+            if not content or not pj.norm(root).startswith(pj.norm(content).rstrip(os.sep) + os.sep):
+                said += (" To keep it in the server content folder, Project ▸ Project folders ▸ "
+                         "Change project location… moves it there.")
+        else:
+            n = sum(1 for f in made if os.path.normpath(f) != os.path.normpath(root))
+            said = f"Made the project {project.name} in {native(root)}: {n} folders made in it."
+        self.say(said + (f" {project.name} is now the current project." if current else "")
+                 + (" " + projectblocks.given_text(given) if given else ""))
         self.refresh(pick=project.name)
         self._queue([root])
+
+    def new_project_dialog(self):
+        """The New project window (`questions.NewProjectDialog`), built and not shown: its checks
+        from `Registry.check_place`, its Browse… from `ask_folder`, its ranges from
+        `new_project_ranges`, Find projects… from `adopt_content`."""
+        if getattr(self, "new_project_ranges", None) is None:
+            self.new_project_ranges = projectblocks.plan(self.projects)
+        registry = self.projects.registry
+
+        def check(how, name, folder):
+            try:
+                registry.check_place(name, folder, self.content_folder(), existing=how == "folder")
+            except pj.ProjectError as err:
+                return str(err)
+            return ""
+
+        def more(at):
+            self.new_project_ranges[at] = self._more_range(self.new_project_ranges[at])
+
+        def find():
+            made = self.adopt_content()
+            return bool(made), ("" if made else self.said)
+
+        return NewProjectDialog(self, self.content_folder(), check, lambda: self.new_project_ranges, more,
+                                lambda title, start: self.ask_folder(title, start), self._ask_content_folder, find,
+                                self.new_project_details, self._content_hint)
+
+    def ask_new_project(self):
+        """(how, name, folder, current) from the New project window on Create, or None. A test replaces it."""
+        dlg = self.new_project_dialog()
+        got = dlg.values() if dlg.exec() == QDialog.Accepted else None
+        dlg.deleteLater()
+        return got
+
+    def _content_hint(self, content):
+        """The warning when the server content folder looks like a content folder's own sql or json
+        folder (`pj.content_parent_hint`): a project made there would sit inside it. "" otherwise."""
+        hint = pj.content_parent_hint(content)
+        if hint is None:
+            return ""
+        return (f"{native(content)} looks like a content folder's own {self._hint_kind(content)} folder: a project "
+                f"made here would sit inside it. The content folder is probably {native(hint)} "
+                "(Folders ▸ Server content folder).")
+
+    def new_project_details(self, root):
+        """What "Show the folders that will be made" shows for a new, empty project at `root`: the one
+        thing to do for the server, the server's note, then every folder to be made."""
+        tree = projectfolders.ace_tree(root)
+        up = os.path.dirname(os.path.normpath(root))
+        shown = "\n".join(native(os.path.relpath(f, up)) for f in tree)
+        # content_folder is a setting in the server's database, not a config file line
+        # (ACEmulator/ACE @ aadedb3: PropertyManager.cs:677; /fetchstring and
+        # /modifystring: AdminCommands.cs:4447 and 4459; a path with spaces needs double
+        # quotes: CommandManager.cs:219-226)
+        return ("AC Toolkit will automatically organize everything into sub folders.\n\n"
+                "Later, to try it in game: point the server's content_folder (a setting in "
+                "the server's database, not a line of Config.js) at this project's folder.\n\n"
+                "The server's content_folder is a setting kept in the server's database, not a "
+                "line in a config file: in game, /fetchstring content_folder shows it and "
+                "/modifystring content_folder <path> changes it (a path with spaces goes inside "
+                "double quotes). The server's /import-sql reads <content folder>\\sql, not a "
+                "project's folder inside it: point content_folder at the project's folder to "
+                "import it, and use /import-sql-folders for weenies in the kind folders. The "
+                "json folders stay empty: the toolkit writes SQL.\n\n"
+                "The folders that will be made:\n" + shown)
 
     def _more_range(self, planned):
         """A kind with no free block left for a new project: asked; Yes
@@ -108,16 +162,12 @@ class Managing:
                                      projectblocks.find_block(self.projects, planned.space, ranges, planned.size))
 
     def _ask_content_folder(self):
-        """The server content folder, asked for and set as the Folders menu sets it;
-        "" (and a line saying why no project was made) when cancelled or refused."""
-        none = "No project was made: a project needs a folder"
-        where = "Set one in Folders \u25b8 Server content folder, then choose New project again."
+        """The server content folder, asked for and set as the Folders menu sets it (the New project
+        window's "Set the server content folder…"); "" when cancelled, or refused (said)."""
         if self.places is None:
-            self.say(f"{none}. {where}")
             return ""
         path = self.ask_folder("Choose or make the server content folder", "")
         if not path:
-            self.say(f"{none}, and no server content folder was chosen. {where}")
             return ""
         from core import places as P
         try:
@@ -125,10 +175,7 @@ class Managing:
         except (ValueError, OSError) as err:
             self._refused(err)
             return ""
-        got = self.content_folder()
-        if not got:
-            self.say(f"{none}: the server content folder was not set. {where}")
-        return got
+        return self.content_folder()
 
     @staticmethod
     def _hint_kind(content):
@@ -141,84 +188,104 @@ class Managing:
         return dlg.ticked() if dlg.exec() == QDialog.Accepted else None
 
     def adopt_content(self):
-        """A project of each folder in the content folder that looks like one, after
-        a question listing them. Nothing on disk changes."""
+        """The New project window's "Find projects in the server content folder…": a project of each folder in
+        the content folder that looks like one, after a question listing them. Nothing on disk changes.
+        Returns the names of the projects made ([] when none; what happened is said)."""
         content = self.content_folder()
         if not content:
-            return self.say("Set the server content folder first (Folders \u25b8 Server content folder).")
+            self.say("Set the server content folder first (Folders \u25b8 Server content folder).")
+            return []
         found = pj.adoptable(self.projects.registry, content)
         if not found:
             hint = pj.content_parent_hint(content)
             if hint is not None:
-                return self.say(f"{native(content)} looks like a content folder's own {self._hint_kind(content)} "
-                                f"folder, not the content folder itself. Set Folders \u25b8 Server content "
-                                f"folder to {hint}, then choose Adopt again.")
+                self.say(f"{native(content)} looks like a content folder's own {self._hint_kind(content)} "
+                         f"folder, not the content folder itself. Set Folders \u25b8 Server content "
+                         f"folder to {hint}, then choose {FIND_AGAIN}.")
+                return []
             said = (f"No folder in {native(content)} holds a sql or json folder that is not already "
                     "part of a project.")
             stray = pj.misplaced_in_content(content)
             if stray:
                 said += (" These look like projects put inside the content folder's own sql or json "
                          "folder, where ACE never reads them: " + ", ".join(native(f) for f in stray)
-                         + f". Move each into {native(content)}, then choose Adopt again.")
-            return self.say(said)
+                         + f". Move each into {native(content)}, then choose {FIND_AGAIN}.")
+            self.say(said)
+            return []
         found = self.ask_adopt(found)
         if not found:
-            return self.say("Nothing was ticked, so no project was made.")
+            self.say("Nothing was ticked, so no project was made.")
+            return []
         made, notes = self.projects.registry.adopt(found)
         self.say(f"Made {len(made)} project(s): {', '.join(made)}." + (" " + " ".join(notes) if notes else ""))
         if notes:
             self.tell("Not adopted", "\n".join(notes))
         self.refresh(pick=made[0] if made else None)
         self._queue([f for f in found if os.path.basename(os.path.normpath(f)) in made])
+        return made
 
-    def move_into_content(self):
-        """Project \u25b8 "Move into the content folder…": asks which project, then shows every file that moves and where, every file that
-        stays and every folder that goes to the bin (`projectfolders.listing`; his: "make
-        sure they know what's being moved"), and only on Move moves the files into
-        `<content folder>\\<its folder's name>`, sorted into the sub folders the toolkit makes
-        (`core.projectfolders.move_plan`). The project's folders become the one folder.
-        Refused, with nothing moved, while any panel holds unsaved work (a later save
-        would write the old place again), for a project kept on GitHub (its clone is its
-        folder), and wherever the plan is."""
-        content = self.content_folder()
-        if not content:
-            return self.say("Set the server content folder first (Folders \u25b8 Server content folder).")
+    def location_dialog(self, names, current):
+        """The "Move a project to another location" window (`questions.LocationDialog`),
+        built and not shown: its plans come from `core.projectfolders.location_plan`, its
+        Browse… from `ask_folder`."""
         registry = self.projects.registry
-        picked = self.current()
-        names = sorted((p.name for p in registry.projects), key=lambda n: (n != picked, n.casefold()))
+        content = self.content_folder()
+        return LocationDialog(
+            self, names, current,
+            folders_of=lambda n: list(registry.get(n).folders),
+            content_for=lambda n: projectfolders.content_target(registry.get(n), content),
+            plan_for=lambda n, t, s: projectfolders.location_plan(registry.get(n), t, content, s, registry),
+            browse=lambda start: self.ask_folder("Move the project to", start or content))
+
+    def ask_location(self, names, current):
+        """(project, target, sort) from the window on Move, or None. A test replaces it."""
+        dlg = self.location_dialog(names, current)
+        got = dlg.values() if dlg.exec() == QDialog.Accepted else None
+        dlg.deleteLater()
+        return got
+
+    def change_location(self):
+        """Project \u25b8 Project folders \u25b8 "Change project location…": the window
+        (`ask_location`) asks which project, the current one first, and where to; it lists
+        each folder and where it lands, every file behind "Show every file". Only on Move
+        are the files moved (`core.projectfolders.location_plan`, `carry_out`): as they are,
+        the main folder becoming the target and each further folder landing inside it under
+        its own name; or, ticked, sorted into the sub folders the toolkit makes (with "Use
+        the server content folder", what "Move into the content folder…" did). The
+        project's folders become the one folder, its reference marks following their files;
+        the emptied old folders go to the bin. Refused, with nothing moved, while any panel
+        holds unsaved work (a later save would write the old place again), for a project
+        kept on GitHub (its clone is its folder), and wherever the plan is. A failure
+        part-way keeps what moved where it is and the old folders in the project. The place
+        may be a folder that holds things already: they stay as they are, are
+        never written over (a clash refuses the move first), and are read as the project's
+        after; the lines said, and "Stopped part-way", say so."""
+        registry = self.projects.registry
+        current = self.projects.current()          # marked "(the current project)"; with none, the one picked here first
+        first = current or self.current()
+        names = sorted((p.name for p in registry.projects), key=lambda n: (n != first, n.casefold()))
         if not names:
-            return self.say("There is no project to move. Make one with New project, or Adopt the content folder.")
-        shown = []
-        for n in names:
-            root = projectfolders.root_of(registry.get(n))
-            shown.append(f"{n}  \u2014  {native(root)}" if root else f"{n}  \u2014  (no folder)")
-        pick = self.ask_choice("Move into the content folder",
-                               f"Which project should be moved into {native(content)}?", shown)
-        if pick is None:
-            return
-        name = names[pick]
+            return self.say("There is no project to move. Make one with Project \u25b8 New project\u2026")
         pending = self.unsaved.pending() if self.unsaved is not None else []
         if pending:
             return self.tell("Not done", "Save or discard your unsaved work first, so nothing is saved to "
                              "the old place afterwards:\n\n" + self.unsaved.said(pending))
+        got = self.ask_location(names, current)
+        if got is None:
+            return
+        name, target, sort = got                     # the window is modal: nothing was edited meanwhile
         if githubsync.link_of(name) is not None:
             return self._refused(pj.ProjectError(f"\"{name}\" is kept on GitHub: its files live in its clone, "
                                                  "so they are not moved."))
         project = registry.get(name)
-        plan = projectfolders.move_plan(project, content, registry)
+        plan = projectfolders.location_plan(project, target, self.content_folder(), sort, registry)
         if plan.refused:
             return self._refused(pj.ProjectError(plan.refused))
         if plan.done:
-            return self.say(f"\"{name}\" is sorted into AC Toolkit's sub folders already, in "
-                            f"{native(plan.target)}.")
-        if not self.ask_move(f"Move {len(plan.moves)} file(s) of \"{name}\" into {native(plan.target)}, sorted into "
-                             "AC Toolkit's sub folders? Every file and where it goes is listed below; "
-                             "nothing moves until you press Move.",
-                             projectfolders.listing(plan, projectfolders.root_of(project))):
-            return
-        root = projectfolders.root_of(project)
+            return self.say(f"\"{name}\" is sorted into AC Toolkit's sub folders already, in {native(plan.target)}."
+                            if sort else f"\"{name}\" is in {native(plan.target)} already: there is nothing to move.")
         done, failed = projectfolders.carry_out(plan)
-        moved = {k: v for k, v in projectfolders.mapped(plan, project, root).items()
+        moved = {k: v for k, v in projectfolders.mapped(plan, project, plan.root).items()
                  if not failed or k in {projectfolders._key(s) for s, _d in done}}
         self.projects.registry.moved_into(name, plan.target, plan.olds, moved, keep_olds=bool(failed))
         binned = [d for d in projectfolders.left_empty(plan) if self.bin(d)] if not failed else []
@@ -229,9 +296,13 @@ class Managing:
         if failed:
             return self.tell("Stopped part-way", f"{len(done)} of {len(plan.moves)} file(s) moved before this "
                              f"one failed:\n\n{failed}\n\nThe old folders are still part of \"{name}\" beside "
-                             f"{native(plan.target)}, so every file is read wherever it is.")
-        self.say(f"Moved {len(done)} file(s) of {name} into {native(plan.target)}"
-                 + (f"; {len(binned)} empty folder(s) went to the bin." if binned else "."))
+                             f"{native(plan.target)}, so every file is read wherever it is."
+                             + (f" Nothing that was in {native(plan.target)} before was touched." if plan.existing else ""))
+        self.say(f"Moved {len(done)} file(s) of {name} to {native(plan.target)}"
+                 + (", sorted into AC Toolkit's sub folders" if sort else "")
+                 + (f"; {len(binned)} empty folder(s) went to the bin" if binned else "")
+                 + (f"; the {plan.existing} thing(s) already there stay as they were and are read as part of "
+                    f"{name} now." if plan.existing else "."))
 
     def rename_project(self):
         name = self._need_project()
@@ -344,82 +415,48 @@ class Managing:
         if now is not None and now != self.current():
             self.refresh(pick=now)
         {"assign": self.assign_folder, "newfolder": self.new_folder, "unassign": self.unassign_folder,
-         "move": self.move_folder, "delfolder": self.delete_folder}[key]()
+         "move": self.move_folder, "location": self.change_location}[key]()
         return ""
 
-    def _choose_folder(self, title, label):
-        """(project, folder) of the shown project's folders, asked for by name: each as
-        Folders and ranges shows it, the one picked there first. None when cancelled or
-        there is none, said."""
-        name = self._need_project()
-        if name is None:
-            return None
-        rows = [(self.tree.topLevelItem(i).text(0), self.tree.topLevelItem(i).data(0, Qt.UserRole)[0])
-                for i in range(self.tree.topLevelItemCount())]
-        if not rows:
-            self.say(f"\"{name}\" has no folder.")
-            return None
-        first = pj.norm(self.picked_folder[0]) if self.picked_folder is not None else None
-        rows.sort(key=lambda r: pj.norm(r[1]) != first)
-        pick = self.ask_choice(title, label.format(name=name), [text for text, _f in rows])
-        if pick is None:
-            return None
-        return name, rows[pick][1]
-
     def unassign_folder(self):
-        """Project \u25b8 Project folders \u25b8 Unassign…: asks which of the project's folders to take out; the folder stays on disk."""
-        got = self._choose_folder("Unassign", "Which folder should be taken out of \"{name}\"? It stays on disk.")
+        """Project \u25b8 Project folders \u25b8 Unassign folder for current project…, and the panel's
+        Unassign…: which project, which of its folders (each as Folders
+        and ranges shows it, the one picked there first), and a tick to send it to the bin
+        as well. Unticked, the folder leaves the project and stays on disk. Ticked, one more
+        question, then it goes to the system's bin and out of the project, never deleted
+        outright; one the bin refuses stays assigned and is said."""
+        registry = self.projects.registry
+        if not registry.projects:
+            return self._need_project()
+        start = self.current()            # the current project: the list follows it
+        first = pj.norm(self.picked_folder[0]) if self.picked_folder is not None else None
+        choices = []
+        for p in registry.projects:
+            rows = self._folders_as_shown(p.name)
+            if p.name == self.current():
+                rows.sort(key=lambda r: pj.norm(r[1]) != first)
+            choices.append((p.name, rows))
+        if not any(rows for _n, rows in choices):
+            return self.say("No project has a folder.")
+        got = self.ask_unassign(choices, start)
         if got is None:
             return
-        name, folder = got
+        name, folder, to_bin = got
+        if to_bin:
+            return self._bin_folder(name, folder)
         try:
-            self.projects.registry.unassign_folder(name, folder)
+            registry.unassign_folder(name, folder)
         except pj.ProjectError as err:
             return self._refused(err)
         self.projects.drop_scan(folder)
         self.say(f"{native(folder)} is no longer part of {name}; the folder is still on disk.")
         self.refresh()
 
-    def move_folder(self):
-        """Project \u25b8 Project folders \u25b8 Move a folder to another project…: asks which folder, of every
-        project's, then which project it should belong to; in the registry alone. The
-        folder picked in Folders and ranges is offered first, then the rest of the
-        shown project's, then every other project's, each with its project's name."""
-        registry = self.projects.registry
-        if len(registry.projects) < 2:
-            return self.say("There is no other project to move a folder to.")
-        rows = registry.all_folders()
-        if not rows:
-            return self.say("No project has a folder to move.")
-        shown = self.current()
-        first = pj.norm(self.picked_folder[0]) if self.picked_folder is not None else None
-        rows.sort(key=lambda r: (pj.norm(r[1]) != first, r[0] != shown))
-        pick = self.ask_choice("Move folder", "Which folder should be moved to another project?",
-                               [f"{native(f)}  (in {n})" for n, f in rows])
-        if pick is None:
-            return
-        name, folder = rows[pick]
-        others = [p.name for p in registry.projects if p.name != name]
-        pick = self.ask_choice("Move folder", f"Which project should {native(folder)} belong to? It is part "
-                               f"of \"{name}\" now.", others)
-        if pick is None:
-            return
-        try:
-            self.projects.registry.move_folder(folder, others[pick])
-        except pj.ProjectError as err:
-            return self._refused(err)
-        self.say(f"{native(folder)} is part of {others[pick]} now; nothing on disk changed.")
-        self.refresh()
-
-    def delete_folder(self):
-        """Project \u25b8 Project folders \u25b8 Delete folder… (to the bin): asks which of the project's folders
-        (`_choose_folder`), then asks again before it goes; taken out of the project and sent to the bin, never deleted outright.
-        One the bin refuses stays assigned and is said."""
-        got = self._choose_folder("Delete folder", "Which folder of \"{name}\" should go to the bin?")
-        if got is None:
-            return
-        name, folder = got
-        if not self.confirm("Delete folder", f"Send {native(folder)}, with everything in it, to the system's bin, "
+    def _bin_folder(self, name, folder):
+        """Unassign a folder with its tick on: asks once more, naming it, then sends it to the
+        bin and takes it out of the project (what "Delete folder… (to the bin)" did, his,
+        Nov 30: "a confirmation prompt after")."""
+        if not self.confirm("Send to the bin", f"Send {native(folder)}, with everything in it, to the system's bin, "
                             f"and take it out of \"{name}\"?\n\nIt is not deleted outright: it can be put "
                             "back from the bin."):
             return
@@ -430,6 +467,57 @@ class Managing:
         self.projects.drop_scan(folder)
         self.say(f"{native(folder)} went to the bin and is no longer part of {name}.")
         self.refresh()
+
+    def move_folder(self):
+        """Project \u25b8 Project folders \u25b8 Move a folder or merge projects…, and the panel's row; in the registry alone, nothing on disk moves. Moving
+        one folder offers every project's: the one picked in Folders and ranges first, then
+        the rest of the shown project's, then every other project's, each with its project's
+        name. Merging (`_merge`) moves every folder and range of one project into another."""
+        registry = self.projects.registry
+        if len(registry.projects) < 2:
+            return self.say("There is no other project to move a folder to.")
+        rows = registry.all_folders()
+        shown = self.current()
+        first = pj.norm(self.picked_folder[0]) if self.picked_folder is not None else None
+        rows.sort(key=lambda r: (pj.norm(r[1]) != first, r[0] != shown))
+        folders = [(n, f, f"{native(f)}  (in {n})") for n, f in rows]
+        projects = [(p.name, list(p.folders),
+                     [f"Range of {space}: {r.text(space)}" for space in pj.SPACES for r in p.ranges_of(space)])
+                    for p in registry.projects]
+        got = self.ask_move_folder(folders, projects, shown)
+        if got is None:
+            return
+        how, what, into = got
+        if how == "merge":
+            return self._merge(what, into)
+        try:
+            registry.move_folder(what, into)
+        except pj.ProjectError as err:
+            return self._refused(err)
+        self.say(f"{native(what)} is part of {into} now; nothing on disk changed.")
+        self.refresh()
+
+    def _merge(self, source, into):
+        """Every folder and range of `source` becomes `into`'s and `source` leaves the list
+        (`Registry.merge_projects`, which refuses what it cannot hold); `into` becomes the
+        current project when `source` was. Refused, with nothing changed, when `source` is
+        kept on GitHub: its repo would be left attached to no project.
+        No question about unsaved work, as Delete project… asks none."""
+        if githubsync.link_of(source) is not None:
+            return self._refused(pj.ProjectError(
+                f"\"{source}\" is kept on GitHub, so it cannot be merged into another project: detach it from "
+                "its repo first (GitHub pane). Nothing was changed."))
+        was_current = self.projects.current() == source
+        try:
+            said = self.projects.registry.merge_projects(source, into)
+        except pj.ProjectError as err:
+            return self._refused(err)
+        if was_current:
+            self.projects.set_current(into)
+        self.say(f"Merged {source} into {into}: its folders and ranges are {into}'s now and {source} has left the "
+                 "list; nothing on disk changed." + ("" if not said else " " + " ".join(said))
+                 + (f" {into} is now the current project." if was_current else ""))
+        self.refresh(pick=into)
 
     # ---- the current project (the Project menu's) ----------------------------------
     def _mark_current(self):

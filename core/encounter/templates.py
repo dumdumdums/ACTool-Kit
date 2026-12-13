@@ -425,11 +425,14 @@ GEN_DIDS = [("Setup", 0x0200026B), ("Icon", 0x06001066)]
 
 def check_name(kind, text):
     """A signal or event name as his rule has server strings: CamelCase, no
-    spaces, no underscores."""
+    spaces, no underscores; an event's name may hold an underscore."""
     text = str(text or "").strip()
     if not text:
         raise ValueError(f"Give the {kind} a name.")
-    if " " in text or "_" in text:
+    if kind == "event":
+        if " " in text:
+            raise ValueError(f"Event names are CamelCase, with no spaces (\"{camel(text)}\").")
+    elif " " in text or "_" in text:
         raise ValueError(f"{kind.capitalize()} names are CamelCase, with no spaces or underscores "
                          f"(\"{camel(text)}\").")
     return text

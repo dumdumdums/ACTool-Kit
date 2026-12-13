@@ -91,7 +91,7 @@ class LandblockShown:
             # the one remembered from last time
             self.plan_said = self.plan_land_said = ""
             self.say(f"Reading landblock {self.dungeon_names.label(self.landblock)}…")
-            self.want_plan.emit(self.landblock)
+            self.want_plan.emit(self.landblock, self._spots())
 
     def _progress(self, what, done, total):
         self.progress_bar.setRange(0, max(total, 1))
@@ -130,7 +130,12 @@ class LandblockShown:
             self._say_landblock()
             return
         self.say(f"Reading landblock {self.dungeon_names.label(lb)}…")
-        self.want_plan.emit(lb)
+        self.want_plan.emit(lb, self._spots())
+
+    def _spots(self):
+        """The spots of the instances the loaded SQL places, sent with the floor plan's asking
+        so the worker works out their cells on it (`placeedit.warm`)."""
+        return [placeedit.origin_of(r) for r in self.reading.instances]
 
     def _plan_ready(self, plan):
         self.progress_bar.hide()

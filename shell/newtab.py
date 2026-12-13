@@ -3,9 +3,9 @@ opens a tab titled "New", or shows it when it is open, as a browser's new tab is
 
 - **The list**: the same rows as the Explorer's + New, in the same order, greyed the same
   with the same tips - Weenie…, NPC…, Recipe…, Quest…, Quest row…, Event…, Scripted fight…, Treasure table…,
-  EmoteScript file… (piece 6), a line, Folder… and Project…. The rows are + New's own actions (`Frame.new_rows`), made
-  once; this tab only shows them, so the list is never written twice. Project… runs its
-  action, New project… as + New does, and EmoteScript file… its own, the name window.
+  EmoteScript file… (piece 6), a line, and Folder…. The rows are + New's own actions (`Frame.new_rows`), made
+  once; this tab only shows them, so the list is never written twice. EmoteScript file… runs
+  its own action, the name window. New project… is the Project menu's, not here.
 - **Weenie…** shows the New weenie choices inside the tab: the same widget as the New
   weenie window (`core.weenie.newweenie.NewWeenieForm`), with a way back to the list at
   the top. Create says what to make (`made`); the frame opens the new weenie as a tab and
@@ -70,7 +70,7 @@ class NewTab(QWidget):
             self._links.append((act, fn))     # let go with the tab: the actions outlive it
             if act.data() == WEENIE:          # shown here, not the window
                 b.clicked.connect(lambda _c=False: self.show_weenie())
-            else:                             # the very action + New runs (Project…: New project…)
+            else:                             # the very action + New runs
                 b.clicked.connect(lambda _c=False, a=act: a.trigger())
             self.buttons.append(b)
             v.addWidget(b)

@@ -48,7 +48,7 @@ import re
 import struct
 
 from core import placement as P
-from core import filecache
+from core import cachedwalk, filecache
 from core.folderwalk import sql_files
 from core.weenie.sqlread import MAX_FILE_BYTES, SqlParseError, read_text
 
@@ -178,38 +178,23 @@ def _each_file(folders, cache_root, should_stop, on_progress, load, save, read):
     (folder, path, what `read(path)` gave or the cache kept, why it did not read
     whole or None). A folder that is not there, or a file that cannot be seen, is
     yielded with a path of None or a reading of None. What `read` gives must go
-    into JSON; `load` and `save` are the cache's own."""
+    into JSON; `load` and `save` are the cache's own (`core.cachedwalk.walk_folder`
+    does the walk, the stat compare and the save itself)."""
     for folder in folders:
         if should_stop is not None and should_stop():
             break
         if not os.path.isdir(folder):
             yield folder, None, None, "the folder is not there"
             continue
-        cache_file = filecache.path_for(folder, cache_root) if cache_root else None
-        old = load(cache_file) if cache_file else {}
-        new, changed = {}, False
-        paths = list(sql_files(folder))
-        for i, path in enumerate(paths, 1):
-            if should_stop is not None and should_stop():
-                break
-            try:
-                st = os.stat(path)
-            except OSError as err:
-                yield folder, path, None, f"could not be opened - {err.strerror or err}"
-                continue
-            kept = old.get(path)
-            if kept is not None and len(kept) == 4 and kept[0] == st.st_size \
-                    and kept[1] == st.st_mtime_ns:
-                entries, why = kept[2], kept[3]
+        results, _interrupted = cachedwalk.walk_folder(
+            folder, cache_root, should_stop, read, load, save, on_progress=on_progress,
+            files_of=sql_files)
+        for path, err, value in results:
+            if err is not None:
+                yield folder, path, None, err
             else:
-                entries, why = read(path)
-                changed = True
-            new[path] = [st.st_size, st.st_mtime_ns, entries, why]
-            yield folder, path, entries, why
-            if on_progress is not None and i % 200 == 0:
-                on_progress(i, len(paths))
-        if cache_file and (changed or len(new) != len(old)):
-            save(cache_file, new)
+                entries, why = value
+                yield folder, path, entries, why
 
 
 def read_folders(folders, cache_root=None, should_stop=None, on_progress=None):

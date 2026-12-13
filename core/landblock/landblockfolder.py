@@ -20,11 +20,9 @@ or under it), at More ▸ Reload from disk, or when a folder it listed has a new
 
 **A file's right click**: Open alone, bold. Rename and Delete wait for him.
 """
-import os
-
 from PySide6.QtGui import QAction
 
-from core import rightclick
+from core import folderwalk, rightclick
 from core.landblock import landblockfiles
 from core.projectfolder import ProjectFolder
 
@@ -32,7 +30,7 @@ OWNER = "placement"                     # the Landblock editor's id: its tab is 
 TITLE = "Landblocks"
 NO_SERVICE = "No project list in this window."
 NO_PROJECT = "No project: pick one with the Project picker on the top bar, and its landblock files are listed here."
-NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign… gives it one."
+NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign to current project… gives it one."
 NO_LANDBLOCKS = ("No landblocks folder in {name} yet: a landblock saved in the Landblock editor (Panels list) "
                  "makes it.")
 NONE_FOUND = ("No landblock files in {name}'s landblocks folder. Every other landblock: the Landblock editor "
@@ -50,19 +48,11 @@ def is_landblock_name(name):
 def listing(folder):
     """([(folders, "", name, path)] of the landblock files in `folder` and under it, {folder:
     modified time} of every folder read)."""
-    rows, stamps = [], {}
-    for at, dirs, files in os.walk(folder):
-        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
-        try:
-            stamps[at] = os.stat(at).st_mtime_ns
-        except OSError:
-            continue
-        rel = os.path.relpath(at, folder)
-        parts = tuple(p for p in rel.replace("\\", "/").split("/") if p and p != ".")
-        for f in sorted(files):
-            if is_landblock_name(f):
-                rows.append((parts, "", f[:-len(landblockfiles.SQL)], os.path.normpath(os.path.join(at, f))))
-    return rows, stamps
+    def keep(f, path):
+        if is_landblock_name(f):
+            return f[:-len(landblockfiles.SQL)]
+        return None
+    return folderwalk.listing(folder, keep)
 
 
 class LandblockFolder(ProjectFolder):

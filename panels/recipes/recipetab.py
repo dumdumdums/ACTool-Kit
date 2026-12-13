@@ -61,7 +61,7 @@ from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (QFileDialog, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLabel,
                                QMessageBox, QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
-from core import fileact, history, pathsay, projectfolders, sqlcolour
+from core import fileact, freshview, history, pathsay, projectfolders, sqlcolour
 from core.recipe import recipestock
 from core.recipe import recipenew as RN
 from core.recipe import reciperows as RR
@@ -101,7 +101,7 @@ NO_DISCARD = "Nothing to discard: the recipe is as its file holds it"
 NO_DISCARD_NEW = "A new recipe has no file to go back to: close the tab to drop it"
 BURST = 2.0
 # saving
-NO_FOLDER = "Save cannot write it: the project {name} has no folder. Project ▸ Project folders ▸ Assign… gives it one"
+NO_FOLDER = "Save cannot write it: the project {name} has no folder. Project ▸ Project folders ▸ Assign to current project… gives it one"
 NO_PROJECT_SAVE = "A new recipe and no project: Save asks where to put it"
 NOT_SAVED = "Not saved: {why}"
 NOTHING_SAVED = "Nothing to save: {file} holds this recipe as it is."
@@ -196,6 +196,7 @@ class RecipeTab(RecipePanel):
         self.stock_id = None              # the id of the Base ACE recipe this one is a copy of (`_made`)
         self.folder, self._scan, self._scanned, self._scanned_folder = "", None, None, None
         self._skipped, self._index, self._facts, self._facts_thread = [], None, {}, None
+        self._retired = []                # facts threads of a recipe shown before (`take_preview`), until closed
         self._loading, self.fields, self.id_note, self._gated, self._note = False, {}, "", None, ""
         self.status = _Status(self)
         self.stock = recipestock.shared(services.get("baseace"))
@@ -329,7 +330,10 @@ class RecipeTab(RecipePanel):
             cook.add_targets(rf, [source], [target])
 
     def _stock_entry(self, rid):
-        lib = self.stock.lib
+        """Base ACE's recipe `rid`, or None. The stock is read now when nothing has read it yet: the tab asked
+        for it only once it was made, so a Base ACE recipe opened first was refused, every time, as "Base ACE
+        has no recipe"."""
+        lib = self.stock.lib if self.stock.lib is not None else self.stock.read_now()
         return next((e for e in lib.entries if e.id == rid), None) if lib is not None else None
 
     def _project_words(self):
@@ -632,6 +636,45 @@ class RecipeTab(RecipePanel):
         if not (self.read_only and self.template and self.from_path) or self.opener is None:
             return None
         return self.opener(os.path.normpath(self.from_path))
+
+    # ---- the Library's preview tab given the next recipe ----------
+    def take_preview(self, rid):
+        """Base ACE's recipe `rid` shown in this tab as a tab freshly opened on it shows it, read-only, so the
+        Library's preview tab is not built again for each recipe clicked (`shell/framepreview.py`): read as
+        `_made` reads it, put on the form as Undo puts a recipe back (`_take_state`), its Undo begun again,
+        the tab left as a fresh one (`_as_fresh`). True when it took it; False, with nothing changed, when
+        this is not Base ACE's recipe shown read-only and untouched, or `rid` cannot be read."""
+        if not (self.read_only and not self.whose and self.path is None and self.stock_id is not None
+                and not self.closed and not self.refused and not self.template):
+            return False
+        entry = self._stock_entry(int(rid))
+        if entry is None:
+            return False
+        try:
+            rf = library.open_whole(entry)
+        except (RecipeError, SqlParseError, OSError, UnicodeDecodeError, KeyError, ValueError):
+            return False
+        self._timer.stop()
+        t, self._facts_thread = self._facts_thread, None
+        if t is not None:                     # the recipe before's weenies: its answer must not land (`_facts_in`)
+            t.requestInterruption()
+            self._retired.append(t)           # waited for as the tab closes
+        self.stock_id, self.opened_id, self._doing = int(rid), rf.recipe_id, None
+        self.history.start(rf, saved=False)
+        self.cook_tab.source, self.cook_tab.extra = None, []     # its first crafting item picked, as made
+        self._take_state(rf)
+        self._as_fresh()
+        self.tell(READ_ONLY_SAID.format(id=rf.recipe_id, project=self._project_words()))
+        return True
+
+    def _as_fresh(self):
+        """What the recipe shown before left in the widgets put back as a freshly built tab has it: the
+        Recipe page shown, the right pane on its first heading, every pick and scroll at its start
+        (`core.freshview`) but the Cook Book's crafting item, which a fresh tab picks first."""
+        self.tabs.setCurrentIndex(0)
+        if self._side is not None:
+            self.side_pages.setCurrentIndex(0)
+        freshview.reset([self, self._side], keep=(self.cook_tab.sources,))   # its pick is the recipe's first item
 
     def holds_library(self, path):
         """Whether this is the read-only tab the Library opened for that file item ("file:recipes|<path>")."""
@@ -978,7 +1021,7 @@ class RecipeTab(RecipePanel):
         self._timer.stop()
         self.history.end()
         history.let_go(self)
-        for t in (self._scan, self._facts_thread):
+        for t in (self._scan, self._facts_thread, *self._retired):
             if t is not None:
                 t.requestInterruption()
                 t.wait()

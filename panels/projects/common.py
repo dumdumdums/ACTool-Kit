@@ -16,8 +16,6 @@ ALL_RANGES = "All ranges…"
 from core.rangeasks import EXCLUDE, KEEP     # noqa: F401  the answers to a range that conflicts
 DELETE_PROJECT = "Delete project…"
 NEW_PROJECT = "+ New project…"          # the button at the foot of the project list
-SHOW_FOLDERS, HIDE_FOLDERS = "Show Details\u2026", "Hide Details\u2026"
-NEW_PROJECT_PROMPT = "projects.new"      # core/prompts.py: the confirmation that can be turned off
 MORE_RANGE_PROMPT = "projects.morerange"     # core/prompts.py: a kind with no free block left for a new project
 RANGE_NOTE = "projects.wcidrange"        # core/prompts.py: the explanation in the WCID range window, which can be turned off
 DONT_SHOW = "Don't show this again"

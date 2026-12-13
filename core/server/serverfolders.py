@@ -22,10 +22,9 @@ changes, when a save into one of the project's folders is told (`Projects.wrote`
 
 **A file's right click**: Open alone, bold. Nothing edits these files yet.
 """
-import os
-
 from PySide6.QtGui import QAction
 
+from core import folderwalk
 from core import projectfolders as PF
 from core import rightclick
 from core.projectfolder import ProjectFolder
@@ -39,19 +38,11 @@ OPEN = "Open"
 def listing(folder):
     """([(folders, "", name, path)] of the `.sql` files in `folder` and under it, {folder: modified
     time} of every folder read)."""
-    rows, stamps = [], {}
-    for at, dirs, files in os.walk(folder):
-        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
-        try:
-            stamps[at] = os.stat(at).st_mtime_ns
-        except OSError:
-            continue
-        rel = os.path.relpath(at, folder)
-        parts = tuple(p for p in rel.replace("\\", "/").split("/") if p and p != ".")
-        for f in sorted(files):
-            if f.lower().endswith(SUFFIX) and not f.startswith("."):
-                rows.append((parts, "", f[:-len(SUFFIX)], os.path.normpath(os.path.join(at, f))))
-    return rows, stamps
+    def keep(f, path):
+        if f.lower().endswith(SUFFIX) and not f.startswith("."):
+            return f[:-len(SUFFIX)]
+        return None
+    return folderwalk.listing(folder, keep)
 
 
 class ServerFolder(ProjectFolder):
@@ -74,7 +65,7 @@ class ServerFolder(ProjectFolder):
         return [rightclick.Row(act, bold=True)]
 
 
-_NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign… gives it one."
+_NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign to current project… gives it one."
 
 
 class SpawnsFolder(ServerFolder):

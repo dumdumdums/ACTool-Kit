@@ -21,7 +21,8 @@ panel shown.
   folder a panel's Content part, built from `core` as the window starts), alone since step 14 took
   out the old Panels list (the Projects tab opens from Project ▸ Projects tab…). Library
   (step 13, piece 1) switches the same pane to the Library (`core/librarypane.py`, made the first
-  time it is shown; `library_sent` opens what it hands over). GitHub (step 13) shows the GitHub
+  time it is shown; `library_sent` opens what it hands over, and one click shows an item in the one
+  preview tab, `shell/framepreview.py`). GitHub (step 13) shows the GitHub
   pane in the same left pane (`core/githubpane.py`), Content switching back; Search (step 13)
   the Search pane (`core/searchpane.py`, made the first time it is shown, `_search_pane`: By name or
   WCID, By property), whose property search's results go to the bottom dock's "Search results";
@@ -30,7 +31,7 @@ panel shown.
 - **+ New** (step 2, piece 4, his "go", Dec 2): Weenie… opens the New weenie window
   (`new_weenie`, `core/weenie/newweenie.py`) over whatever is open, the tab behind it left as
   it was; once he presses Create, the weenie is made and opened as a tab (`open_item` with
-  `new`). Project… is the Project menu's "New project…". NPC… (step 4, piece 1) opens the New
+  `new`). New project… is the Project menu's, not + New's. NPC… (step 4, piece 1) opens the New
   NPC window (`core/npcnew.py`) and its answer as a new NPC's tab (`new_npc`), the NPC Builder's
   middle part; saved, that tab becomes the weenie's tab in its place (`_npc_saved`), and the
   Quest builder's New NPC… opens one too (`new_npc_sent`). Scripted fight… (step 6, piece 1) asks
@@ -207,7 +208,7 @@ from .framewords import (TOOL_PANELS, ICONS, NO_GITHUB_TIP, GITHUB_ICON_TIP, CON
                          POP_OUT_TIP)
 from .framewords import (  # noqa: F401  the suites and other modules reach these as shell.frame.X
     SEARCH_HEADING, SEARCH_BY_PROPERTY, LIB_OPENED, LIB_UNKNOWN, LIB_FILE_OPENED, LIB_GONE, LIB_FIGHT_OPENED,
-    LIB_TEMPLATE_OPENED, NEW_WEENIE, NEW_PROJECT, NOT_MADE, NEW_FIGHT, FIGHT_OWNER, NEW_FIGHT_TIP,
+    LIB_TEMPLATE_OPENED, NEW_WEENIE, NOT_MADE, NEW_FIGHT, FIGHT_OWNER, NEW_FIGHT_TIP,
     FIGHT_EMPTY, FIGHT_SAVED, FIGHT_NOT_MADE, NEW_QUEST, QUEST_OWNER, QUEST_PART, NEW_QUEST_TIP,
     QUEST_NOT_MADE, QUEST_NPC_WINDOW, QUEST_NPC_CANCELLED, NEW_ROW, NEW_ROW_TIP, ROW_NOT_MADE, NEW_EVENT,
     EVENT_PART, NEW_EVENT_TIP, EVENT_NOT_MADE, NEW_TREASURE, NEW_TREASURE_TIP, TREASURE_NOT_MADE, NEW_RECIPE,
@@ -224,6 +225,7 @@ from .frameitems import FrameItems
 from .frameleft import FrameLeft
 from .framenew import FrameNew
 from .framepopped import FramePopped
+from .framepreview import FramePreview
 from .frameside import FrameSide
 
 # the drawing's sizes ("Frame-first"), in pixels
@@ -332,7 +334,7 @@ class SaveBar:
         return pid
 
 
-class Frame(FramePopped, FrameItems, FrameDrafts, FrameNew, FrameSide, FrameLeft, FrameDock, FrameHandoff,
+class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameSide, FrameLeft, FrameDock, FrameHandoff,
             FrameEs, SavedViews, SaveBar, ToolPanes):
     """The frame's parts of `MainWindow`; `build_frame` makes them."""
 
@@ -355,17 +357,31 @@ class Frame(FramePopped, FrameItems, FrameDrafts, FrameNew, FrameSide, FrameLeft
         self.load_failures = [(name.rsplit(".", 1)[-1], err) for name, err in getattr(self, "errors", ())]
         self.setCorner(Qt.BottomLeftCorner, Qt.BottomDockWidgetArea)
         self.setCorner(Qt.BottomRightCorner, Qt.BottomDockWidgetArea)
-        self._gaps = _Gaps("Fusion")
-        self.setStyle(self._gaps)
+        # the window's own style, kept by the application until every widget under it is gone
+        # (`theme.window_style`): as the window's child, a dialog still open under it at exit crashed in Night
+        self._gaps = theme.window_style(self, _Gaps("Fusion"))
         self._build_top_bar()
         self._build_icon_bar()
         self._build_middle()
         self._build_panes()
         self._build_keys()
         theme.listen(self._restyle)
-        # the window's own style, gone with it and after every widget in it (its last child):
-        # left to Python, it could be let go before the window at exit, and Qt crash on it
-        self._gaps.setParent(self)
+
+    def _bars_room(self):
+        """The tool bars' own spacing and margins, which every style change puts back to the style's:
+        after each sheet (`_restyle`), and after the window is given the theme's rules as Qt makes its
+        native window (`changeEvent`; `core/theme.py` puts Night's rules on each window, not on the
+        application)."""
+        self.top_bar.layout().setSpacing(22)          # the drawing's gap between the top bar's parts
+        self.top_bar.layout().setContentsMargins(0, 0, 0, 0)
+        self.icon_bar.layout().setSpacing(10)
+        self.icon_bar.layout().setContentsMargins(GAP, GAP, GAP, GAP)
+
+    def changeEvent(self, event):
+        # the window's own StyleChange comes after every child's, the tool bars' included
+        if event.type() == QEvent.StyleChange and hasattr(self, "icon_bar"):
+            self._bars_room()
+        super().changeEvent(event)
 
     def paintEvent(self, event):
         """The window's own background: the gap colour, between and around the cards."""
@@ -410,11 +426,7 @@ class Frame(FramePopped, FrameItems, FrameDrafts, FrameNew, FrameSide, FrameLeft
             f" QToolButton:checked {{ background:{c['lit']}; }}"
             f" QToolButton:hover {{ border:1px solid {c['edge']}; }}"
             f" QToolButton:disabled {{ color:{c['faint']}; }}")
-        # after each sheet: a style change puts a tool bar's own spacing and margins back
-        self.top_bar.layout().setSpacing(22)          # the drawing's gap between the top bar's parts
-        self.top_bar.layout().setContentsMargins(0, 0, 0, 0)
-        self.icon_bar.layout().setSpacing(10)
-        self.icon_bar.layout().setContentsMargins(GAP, GAP, GAP, GAP)
+        self._bars_room()
         for w in (self.middle_pop, self.middle_close, self.back_button, self.forward_button):
             w.setStyleSheet(button_sheet("plain", c))
         self.modified.setStyleSheet(modified_sheet(self.modified.isEnabled(), c))
@@ -508,6 +520,7 @@ class Frame(FramePopped, FrameItems, FrameDrafts, FrameNew, FrameSide, FrameLeft
         self.tab_bar.currentChanged.connect(self._tab_picked)
         self.tab_bar.tabBarClicked.connect(self._tab_clicked)
         self.tab_bar.tabMoved.connect(lambda _a, _b: self.tabs_open.reorder(self.tab_ids()))
+        self._build_preview()             # the Library's one preview tab (`shell/framepreview.py`)
         tabs = QWidget()                  # the tabs stand on the top bar's lower line
         t = QVBoxLayout(tabs)
         t.setContentsMargins(0, 0, 0, 0)
@@ -1304,13 +1317,14 @@ class Frame(FramePopped, FrameItems, FrameDrafts, FrameNew, FrameSide, FrameLeft
         return self.run_key("save")
 
     def show_frame(self):
-        """The top bar as the panel shown has it now, and each tab's dot."""
+        """The top bar as the panel shown has it now, and each tab's dot; the Library's preview tab kept once it
+        is more than a look (`shell/framepreview.py`)."""
+        self._settle_preview()
         pid = self.show_bar()
         fm = self.services.get("filemenu")
         for i in range(self.tab_bar.count()):
             tp = self.tab_bar.tabData(i)
-            base = self.tab_label(tp)
-            self.tab_bar.setTabText(i, base + (DOT if self.tab_pending(tp) else ""))
+            self._tab_words(i, tp, self.tab_label(tp) + (DOT if self.tab_pending(tp) else ""))
         if pid in self.part_tabs:
             self.middle_title.setText(self.tab_label(pid))
         self._show_source(pid)

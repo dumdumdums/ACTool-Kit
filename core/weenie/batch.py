@@ -79,7 +79,8 @@ warnings the user may accept except `invalid` (a WCID that is not 1 to 4,294,967
 `projects.MAX_WCID`), which stops the batch, and `exists`, an existing file, which is
 never overwritten without its own explicit yes (`Row.overwrites`).
 
-A quest name a copy carries with a space, or with an underscore anywhere but a server's `ACCOUNT_` prefix (`projectsql.camel_note`, `quest=True`), is a `quest` warning. A quest name is what
+A quest name a copy carries with a space (`projectsql.camel_note`) is a
+`quest` warning. A quest name is what
 ACE looks a quest up by (`quest_names`): the `message` of every emote action whose
 EmoteType has "Quest" in its name (`EmoteManager.cs:627, 673, 1272` at aadedb3), and
 the `quest` of a QuestSuccess, QuestFailure or QuestNoFellow set, which is matched on
@@ -615,10 +616,10 @@ def check(src, spec, rows, lk):
             w.append(Warn("long", f"class name is {len(r.class_name)} characters; ACE's "
                                   f"column holds {CLASS_NAME_LIMIT}"))
         for q in r.quests:
-            bad = projectsql.camel_note(q, quest=True)
+            bad = projectsql.camel_note(q)
             if bad:
-                w.append(Warn("quest", f"quest name \"{q}\" has {bad}; only the ACCOUNT_ "
-                                       "prefix may have an underscore"))
+                w.append(Warn("quest", f"quest name \"{q}\" has {bad}; a quest name is "
+                                       "one word"))
         if r.path and lk.exists(r.path):
             r.overwrites = True
             w.append(Warn("exists", f"{r.filename} already exists in the folder"))

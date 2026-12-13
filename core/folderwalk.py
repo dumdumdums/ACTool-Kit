@@ -5,6 +5,14 @@ Every reader of a weenie, recipe or landblock folder wants the same list: every
 folder that cannot be listed giving nothing. It was written out in four modules;
 it is here once so the order and the skipping can only change in one place.
 `recursive=False` stops after the folder itself (the weenie index's option).
+
+A second shape of reader wants more than a bare path list: a row per file
+(`(folders, "", name, path)`, folders the path parts relative to the walked
+folder) and a stamp per folder read (`{folder: modified time}`), filtered and
+named by its own rule rather than always ".sql". `listing` is that walk, done
+once the same way for `core/questrows.py`, `core/esfiles.py`,
+`core/landblock/landblockfolder.py` and `core/server/serverfolders.py`, each of
+which keeps only its own `keep` rule.
 """
 import os
 
@@ -18,3 +26,30 @@ def sql_files(folder, recursive=True):
                 yield os.path.join(dirpath, name)
         if not recursive:
             break
+
+
+def listing(folder, keep, sort_names=True):
+    """([(folders, "", name, path)], {folder: modified time}) for every file under
+    `folder` that `keep(name, path)` accepts, dot-folders skipped, a folder that
+    cannot be stat-ed left out of the stamps.
+
+    `keep(name, path)` is called for every file in a visited folder; it returns the
+    row's name to keep the file (its own rule for what to filter and how much of
+    the name to keep, e.g. the suffix stripped off), or `None` to skip it.
+    `sort_names=False` keeps `os.walk`'s own order of files within a folder, for a
+    caller that never sorted them."""
+    rows, stamps = [], {}
+    for at, dirs, files in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        try:
+            stamps[at] = os.stat(at).st_mtime_ns
+        except OSError:
+            continue
+        rel = os.path.relpath(at, folder)
+        parts = tuple(p for p in rel.replace("\\", "/").split("/") if p and p != ".")
+        for f in (sorted(files) if sort_names else files):
+            path = os.path.normpath(os.path.join(at, f))
+            name = keep(f, path)
+            if name is not None:
+                rows.append((parts, "", name, path))
+    return rows, stamps

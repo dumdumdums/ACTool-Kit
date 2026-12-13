@@ -27,7 +27,7 @@ TOOL = "Appearance editor"            # the title of that panel's tab of its own
 SUFFIX = ".json"
 NO_SERVICE = "No project list in this window."
 NO_PROJECT = "No project: pick one with the Project picker on the top bar, and its clothing mods are listed here."
-NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign… gives it one."
+NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign to current project… gives it one."
 NO_FOLDER = "No clothing mods folder in {name} yet: the Appearance editor's Save puts looks in the mod's folder, not here."
 NONE_FOUND = "No .json files in {name}'s clothing mods folder."
 

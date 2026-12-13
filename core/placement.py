@@ -66,6 +66,7 @@ zRot = -((450 - atan2(cos h, sin h)) % 360) degrees, made a rotation about Z
 lowers the heading. Done here in double precision; ACE's floats agree to theirs.
 """
 import bisect
+import functools
 import math
 import os
 import re
@@ -137,9 +138,14 @@ class Row:
         return f"Row({self.table}, {self.where()})"
 
 
+@functools.lru_cache(maxsize=1 << 16)
 def value_of(text):
     """A field's text -> None, an int (decimal or 0x), a float, True/False, or the
-    string inside its quotes."""
+    string inside its quotes. Each text worked out once and kept (the last 65,536): a
+    landblock laid out again for each answer from the worker asked every thing's
+    position and turn of its row's text again, about 50,000 times on 0x0116, each
+    the same few hundred texts. The answers are ints, floats, strings, bools or None,
+    which nothing changes in place."""
     if text is None:
         return None
     t = text.strip()

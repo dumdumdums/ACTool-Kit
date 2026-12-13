@@ -28,16 +28,19 @@ LIB_FILE_OPENED = "Opened {name} from {whose}, read-only: Make project copy to e
 LIB_GONE = "{file} is no longer there: the Library lists it as it was when its folder was read."
 LIB_FIGHT_OPENED = "Opened {name} from {whose}, read-only."
 LIB_TEMPLATE_OPENED = "Opened the template {name} from Templates: nothing is written until you save."
+# the Library's one preview tab: its tip, and why a kind is not previewed
+PREVIEW_TIP = ("Preview: the next item clicked in the Library is shown here in its place. Double-click this tab, "
+               "or the item in the Library, to keep it open")
+PREVIEW_NOT = "{path} opens on a double click: one click does not preview it"
 # the icon bar's buttons and the pane each shows. Library shows its own
 # content in the same left pane (step 13); Search and GitHub, greyed today, will too: a click on another
 # button switches what it shows, a click on the lit one folds it (`Frame.icon_clicked`)
 ICON_PANES = {"Content": P.CONTENT, "Library": P.CONTENT, "Search": P.CONTENT, "GitHub": P.CONTENT}
 NEW_TIP = ("New: a weenie, an NPC, a quest, a quest row, an event, a scripted fight, a pattern of hot spots, a "
-           "treasure table, or a project; the others come in later steps of the new window. Ctrl+N opens the same "
+           "treasure table; the others come in later steps of the new window. Ctrl+N opens the same "
            "list as a tab, New")
-NEW_WEENIE, NEW_PROJECT = "Weenie\u2026", "Project\u2026"
+NEW_WEENIE = "Weenie\u2026"
 NEW_WEENIE_TIP = "A new weenie: start from a template or a Base ACE weenie"
-NEW_PROJECT_TIP = "A new project: the Project panel opens and asks for its name"
 # the rows of + New that come later, greyed, each tip naming the build's step that brings it (the
 # coordinator prompt's order) and where the job is done today
 NEW_LATER = (
@@ -45,9 +48,9 @@ NEW_LATER = (
     ("Event\u2026", ""),            # lit since step 7, piece 2 (`NEW_EVENT`): kept here for its place
     ("Treasure table\u2026", ""),   # lit since step 8, piece 2 (`NEW_TREASURE`): kept here for its place
 )
-# under a line, as the design has it: Folder… (greyed) then Project…
+# under a line, as the design has it: Folder… (greyed) then nothing: New project… is the Project menu's
 NEW_FOLDER = ("Folder\u2026", "Folder\u2026 comes in a later step of the new window; today Project \u25b8 "
-                               "Project folders \u25b8 New folder\u2026 makes one")
+                               "Project folders \u25b8 New Folder for current project\u2026 makes one")
 NOT_MADE = "No weenie made."
 # + New ▸ Scripted fight… (step 6, piece 1 and Dec 2): an empty box or a saved encounter, then a tab
 NEW_FIGHT, FIGHT_OWNER = "Scripted fight\u2026", "encounters"
@@ -126,7 +129,7 @@ NPC_STARTED = "a new NPC's tab is open for {what}"
 NEW_ES = "EmoteScript file\u2026"
 NEW_ES_TIP = "A new EmoteScript file in the current project's ES folder, opened as a tab"
 NEW_ES_NO_PROJECT = "EmoteScript file\u2026 needs a current project: pick one with the Project picker"
-NEW_ES_NO_FOLDER = "EmoteScript file\u2026 needs a project with a folder: Project \u25b8 Project folders \u25b8 Assign\u2026"
+NEW_ES_NO_FOLDER = "EmoteScript file\u2026 needs a project with a folder: Project \u25b8 Project folders \u25b8 Assign to current project\u2026"
 ES_NOT_MADE = "No EmoteScript file made."
 ES_MADE = "Made {file} in {folder}{made}."
 ES_MADE_FOLDER = ", a new ES folder"

@@ -15,12 +15,24 @@ answers from what is kept or asks and answers None; `changed` says when one
 arrives, and the panel puts it on every row or box showing that id. A few ids a
 weenie or a tree, so nothing is kept on disk.
 
+**The dat is opened once, not once a tab**. Opening it walks its whole directory - about 2,000 nodes and 4,000 reads in Python for his portal
+dat - and every weenie tab has its own `IconPictures`, so every open of a tab walked it again on that tab's
+thread, while the window's thread was building the tab and waiting on Python's lock for it: 0.53 s became
+0.70 s a weenie tab in the container with a dat of his directory's size (`tools/time the toolkit.py --only
+preview`). So the `Library` opened is kept, one for the program (`_kept`), keyed by the dat's path, size
+and time so a dat replaced is opened again, and every panel's thread decodes through it in turn under one
+lock (a decode is a few milliseconds; the library's caches are not for two threads at once). Each panel
+keeps its own pool, waited for when it stops, as before; after each decode its thread lets go of its own
+file handle (`Dat.let_go_here`), so a thread gone leaves no handle open on the kept dat. The kept library
+is closed as the application quits, and by `forget()`.
+
 **Which dat.** The Folders menu's "Client portal dat" (`core/places.py`; its
 setting, read here rather than through the service), else the one found where the
 client is installed (core.dat.locate), as `Places.get` finds it. With none, the
 rows show no pictures and say why in their tooltips.
 """
 import os
+import threading
 
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, Signal
 from PySide6.QtGui import QIcon, QImage, QPixmap
@@ -44,6 +56,39 @@ def dat_path():
     return found.path if found else ""
 
 
+_lock = threading.Lock()      # held for each decode: one thread at a time in the kept library
+_kept = {}                    # "key": (path, size, mtime) of the dat open in "lib"; "lib": the Library
+
+
+def _stamp(path):
+    st = os.stat(path)
+    return (path, st.st_size, st.st_mtime_ns)
+
+
+def _library(path):
+    """The kept library for `path`, opened (on the calling thread, a panel's pool) when it is not open yet
+    or the file has changed. Call with `_lock` held."""
+    key = _stamp(path)
+    if _kept.get("key") != key:
+        old = _kept.pop("lib", None)
+        _kept.pop("key", None)
+        if old is not None:
+            old.close()
+        _kept["lib"] = Library(path)
+        _kept["key"] = key
+    return _kept["lib"]
+
+
+def forget():
+    """Close the kept library: the next picture asked for opens the dat again. As the application quits,
+    and for a test that wants the opening seen."""
+    with _lock:
+        lib = _kept.pop("lib", None)
+        _kept.pop("key", None)
+    if lib is not None:
+        lib.close()
+
+
 class _Decode(QRunnable):
     def __init__(self, owner, path, oid):
         super().__init__()
@@ -52,17 +97,17 @@ class _Decode(QRunnable):
     def run(self):
         o = self.owner
         try:
-            if o._lib is None or o._lib_path != self.path:
-                if o._lib is not None:
-                    o._lib.close()
-                o._lib, o._lib_path = None, self.path
-                o._lib = Library(self.path)
-            jpeg = o._lib.jpeg_bytes(self.oid)
-            if jpeg is not None:
-                got = ("jpeg", jpeg)
-            else:
-                w, h, rgba = o._lib.rgba(self.oid)
-                got = ("rgba", w, h, bytes(rgba))
+            with _lock:
+                lib = _library(self.path)
+                try:
+                    jpeg = lib.jpeg_bytes(self.oid)
+                    if jpeg is not None:
+                        got = ("jpeg", jpeg)
+                    else:
+                        w, h, rgba = lib.rgba(self.oid)
+                        got = ("rgba", w, h, bytes(rgba))
+                finally:
+                    lib.dat.let_go_here()        # no handle left open by a thread that may end
         except (DatError, OSError, texture.TextureError, KeyError, ValueError) as exc:
             got = ("none", f"0x{self.oid:08X} is not a picture in {os.path.basename(self.path)}: {exc}")
         try:
@@ -85,9 +130,9 @@ class IconPictures(QObject):
         self.asked = set()
         gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self.pool = QThreadPool(self)
-        self.pool.setMaxThreadCount(1)    # one thread: the dat is opened once, used by it alone
-        self._lib, self._lib_path = None, ""
+        self.pool.setMaxThreadCount(1)    # one thread a panel: its pictures in the order asked
         self._decoded.connect(self._done, Qt.QueuedConnection)
+        _quit_closes()
 
     def where(self):
         if self.path is None:
@@ -129,9 +174,20 @@ class IconPictures(QObject):
         self.changed.emit(oid)
 
     def stop(self):
-        """Wait for what is being decoded, and close the dat."""
+        """Wait for what is being decoded. The dat stays open for the next panel (the module's docstring)."""
         self.pool.waitForDone(5000)
-        if self._lib is not None:
-            self._lib.close()
-            self._lib, self._lib_path = None, ""
         self.asked.clear()
+
+
+_quitting = []
+
+
+def _quit_closes():
+    """The kept library is closed as the application quits (once connected, by the first `IconPictures`)."""
+    if _quitting:
+        return
+    from PySide6.QtCore import QCoreApplication
+    app = QCoreApplication.instance()
+    if app is not None:
+        app.aboutToQuit.connect(forget)
+        _quitting.append(True)
