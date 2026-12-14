@@ -515,6 +515,26 @@ class EsTab(QWidget):
         self._show(text, saved=True, said=RELOADED.format(file=name))
         return True
 
+    def take_preview(self, path):
+        """The Explorer's preview tab given the project's next EmoteScript file clicked: read as a tab opened on it reads it and shown as
+        Reload shows it (its Undo begun again as saved), held under the new path as `moved_to` holds a
+        renamed file (the box given new words starts at their top, its problems listed again). True when it took it; False, with
+        nothing changed, when this is a file of the Library or holds changes, or the file does not read."""
+        if not isinstance(path, str):
+            return False
+        path = os.path.normpath(path)
+        if self.read_only or self._modified or self.closed or self.refused or norm(path) == norm(self.path):
+            return False
+        try:
+            text, newline, bom = read_text(path)
+        except (OSError, UnicodeDecodeError):
+            return False
+        self.path, self.newline, self.bom = path, newline, bom
+        self._show(text, saved=True)
+        self._say_source()
+        fileact.changed(self.services, self.tab_id)
+        return True
+
     def discard_changes(self):
         """Edit ▸ Discard changes…: the text back as the file holds it, after one question."""
         if not self._modified:

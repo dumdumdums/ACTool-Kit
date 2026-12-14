@@ -28,9 +28,10 @@ LIB_FILE_OPENED = "Opened {name} from {whose}, read-only: Make project copy to e
 LIB_GONE = "{file} is no longer there: the Library lists it as it was when its folder was read."
 LIB_FIGHT_OPENED = "Opened {name} from {whose}, read-only."
 LIB_TEMPLATE_OPENED = "Opened the template {name} from Templates: nothing is written until you save."
-# the Library's one preview tab: its tip, and why a kind is not previewed
-PREVIEW_TIP = ("Preview: the next item clicked in the Library is shown here in its place. Double-click this tab, "
-               "or the item in the Library, to keep it open")
+# the one preview tab of the Library and the Explorer: its tip, and
+# why a kind is not previewed
+PREVIEW_TIP = ("Preview: the next item clicked in the Library or the Explorer is shown here in its place. "
+               "Double-click this tab, or the item where you clicked it, to keep it open")
 PREVIEW_NOT = "{path} opens on a double click: one click does not preview it"
 # the icon bar's buttons and the pane each shows. Library shows its own
 # content in the same left pane (step 13); Search and GitHub, greyed today, will too: a click on another

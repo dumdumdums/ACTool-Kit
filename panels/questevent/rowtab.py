@@ -876,6 +876,36 @@ class RowTab(QWidget):
         self.tell(RELOADED.format(file=os.path.basename(self.path)))
         return True
 
+    def take_preview(self, path):
+        """The Explorer's preview tab given the project's next file of its kind clicked: read as a tab opened on it reads it, shown as
+        Reload shows it (the form and Used by filled again, as a freshly built tab fills them), its Undo begun
+        again as saved, Used by read again for it, its project the new file's. True when it
+        took it; False, with nothing changed, when this is not a project's row shown editable with no change
+        (a path, never Base ACE's name: the Library's rows are closed and built), or the file does not read."""
+        if not isinstance(path, str):
+            return False
+        path = os.path.normpath(path)
+        if (self.read_only or self.whose or self.template or not self.path or self.dirty or self.closed
+                or self.refused or norm(path) == norm(self.path)):
+            return False
+        try:
+            row, newline = self._read(path)
+        except Exception:   # noqa: BLE001 - not taken: the shell opens a tab, which says why
+            return False
+        self.path, self.newline, self.old_file, self.dropped = path, newline, None, False
+        self.row, self.saved, self.opened_name = row, _copy(row), row.name
+        if self.projects is not None:
+            p = self.projects.project_of(path)[0] or self.projects.current_project()
+            self.project = p.name if p is not None else ""
+        self.history.start(self.row, saved=True)
+        self._fill()
+        self._show()
+        self.read_users()
+        fm = self.services.get("filemenu")
+        if fm is not None:
+            fm.set_source_project(self.tab_id, self.project)
+        return True
+
     # ---- templates -----------------------------------------------------------------------------
     def save_as_template(self):
         stop = qe.blocking(self.row)

@@ -659,10 +659,11 @@ class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameS
             self.pane_actions[spec.id] = act
         # Explorer ▸ Weenies and the like (step 2, piece 1): the Content pane's alone since step 14
         self.explorer = Explorer()
-        self.explorer.open_asked.connect(lambda owner, path: self.open_item(owner, path))
+        self.explorer.open_asked.connect(lambda owner, path: self.explorer_sent(owner, path))
         self.explorer.row_asked.connect(lambda owner, title: self.open_tool(owner, title))
-        self.explorer.open_part_asked.connect(lambda owner, part, path: self.open_item(owner, path, part=part))
-        self.explorer.line_asked.connect(self.open_spawn)
+        self.explorer.open_part_asked.connect(lambda owner, part, path: self.explorer_sent(owner, path, part=part))
+        self.explorer.line_asked.connect(self._line_sent)
+        self.explorer.preview_asked.connect(self.explorer_preview)     # one plain click (shell/framepreview.py)
         self.explorer.menu_rows = self.explorer_rows
         projects = self.services.get("projects")
         if projects is not None and hasattr(projects, "hold_during_scans"):

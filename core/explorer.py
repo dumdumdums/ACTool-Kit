@@ -54,8 +54,10 @@ dungeon names).
 A double click on a weenie asks for it to be opened (`open_asked(owner id, path)`); a
 single click only selects it, and says so with `click_asked(owner id, path)` when it
 was a plain click on an item (no Ctrl, Shift, Alt or Meta held, `_plain`), in the tree or the filter's list:
-the Library previews it (`core/librarypane.py`), the Content pane listens to none. Moving with the keys
-asks nothing. A part that says `opens` (the title of one of
+the Library previews it (`core/librarypane.py`). The same click asks `preview_asked(owner id, opens, path)`,
+with the folder's `opens` part a double click would use: the window shows the Content pane's item in its one
+preview tab (`shell/framepreview.py`, his "lets implement the same preview panel we did for library into
+content explorerer", Dec 13). Moving with the keys asks nothing. A part that says `opens` (the title of one of
 its panel's middle parts) has its items asked for in that part instead (`open_part_asked(owner id,
 title, path)`; Explorer ▸ Quests opens a Quest tab, step 6, piece 3).
 
@@ -397,6 +399,7 @@ class TwoLines(QStyledItemDelegate):
 class Explorer(QWidget):
     open_asked = Signal(str, str)          # owner id, path: a weenie double-clicked
     click_asked = Signal(str, str)         # owner id, path: an item clicked once, plainly (the Library's preview)
+    preview_asked = Signal(str, str, str)  # owner id, its folder's `opens` ("" for the first), path: the same click (the window's preview)
     row_asked = Signal(str, str)           # owner id, title: a row of its own double-clicked (`add_row`)
     # owner id, the middle part's title, path: an item of a folder that says which of its panel's tabs it opens
     # (`opens`: Explorer ▸ Quests' "Quest", where Encounters' first is "Scripted fight")
@@ -1094,22 +1097,26 @@ class Explorer(QWidget):
         return not (self._press_mods & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier))
 
     def _clicked(self, index):
-        """One plain click on an item asks `click_asked` (the Library previews it); a click on a folder, a
+        """One plain click on an item asks `click_asked` (the Library previews it) and `preview_asked` (the
+        window previews it, `shell/framepreview.py`); a click on a folder, a
         row of its own or a line under a row, or with a key held, only picks it."""
         node = self.model.node_at(index)
         if node is not None and node.kind == "item" and self._plain():
             self.click_asked.emit(self.owner_of(node), node.path)
+            self.preview_asked.emit(self.owner_of(node), self.opens_of(node), node.path)
 
     def _found_clicked(self, index):
         """A click in the filter's list: Show more… shows the next of its group; an item clicked plainly asks
-        `click_asked`, as in the tree."""
+        `click_asked` and `preview_asked`, as in the tree."""
         line = self.found.line(index)
         if line is None:
             return
         if line[0] == ResultsModel.MORE:
             self.open_found(index)
         elif line[0] == ResultsModel.ITEM and self._plain():
-            self.click_asked.emit(self.found.groups[line[3]][0]["owner"], line[4][3])
+            job = self.found.groups[line[3]][0]
+            self.click_asked.emit(job["owner"], line[4][3])
+            self.preview_asked.emit(job["owner"], job["opens"] or "", line[4][3])
 
     def _double(self, index):
         node = self.model.node_at(index)

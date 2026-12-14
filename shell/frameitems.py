@@ -127,8 +127,7 @@ class FrameItems:
             return self.open_server(owner, path, base)
         # a folder of the Explorer that opens its panel's tab of its own with the file shown in it
         # (Clothing mods: the Appearance editor), not a tab a file
-        tool = next((getattr(src, "tool", "") for o, _t, src in self.explorer.parts
-                     if o == owner and getattr(src, "tool", "")), "")
+        tool = self._explorer_tool(owner)
         if tool and path and new is None and fresh is None:
             return self.open_tool(owner, tool, then=lambda w: w.show_file(path))
         if new is not None and new.get("landblock") is not None:
@@ -194,6 +193,12 @@ class FrameItems:
             saved_as.connect(lambda p, t=tid: QTimer.singleShot(0, lambda: self._npc_saved(t, p)))
         self.show_tab(tid)
         return tid
+
+    def _explorer_tool(self, owner):
+        """The title of the tab of its own a folder of that panel's opens its files in (`tool`: Clothing mods,
+        the Appearance editor's), or "" for a tab a file (`open_item`; the preview leaves those alone)."""
+        return next((getattr(src, "tool", "") for o, _t, src in self.explorer.parts
+                     if o == owner and getattr(src, "tool", "")), "")
 
     def open_spawn(self, owner, part, path, trail):
         """A double click on a spawn line under a generator (Explorer ▸ Scripted fights): that

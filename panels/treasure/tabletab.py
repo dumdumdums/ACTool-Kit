@@ -74,7 +74,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QFormLayout, QFrame, Q
                                QLabel, QMessageBox, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
 from core.handoff import USE_CANCELLED
-from core import fileact, history, pathsay, projectfolders, settings
+from core import fileact, freshview, history, pathsay, projectfolders, settings
 from core import treasurenew as TN
 from core import treasurerows as TR
 from core.fileact import FileRow
@@ -977,6 +977,47 @@ class TableTab(TreasurePanel):
         self.history.start(self.table)
         self._show_head()
         self.tell(RELOADED.format(file=os.path.basename(self.path)))
+        return True
+
+    def take_preview(self, path):
+        """The Explorer's preview tab given the project's next treasure table clicked: read as a tab opened on it reads it, shown as Reload shows
+        it (`_take_state`), its Undo begun again as saved, its project the new file's, the first row picked
+        and every scroll at its start (`core.freshview`) as a freshly built tab has them. True when it took
+        it; False, with nothing changed, when this is not a project's table shown editable with no change,
+        the file does not read, or it holds the other kind of table (a wielded table's tab is laid out for
+        wielded rows, a death table's for its form, once, as it is built)."""
+        if not isinstance(path, str):
+            return False
+        path = os.path.normpath(path)
+        if (self.read_only or self.whose or self.template or not self.path or self.dirty or self.closed
+                or self.refused or norm(path) == norm(self.path)):
+            return False
+        try:
+            if os.path.getsize(path) > MAX_BYTES:
+                return False
+            tables, newline = tt.read_file(path)
+        except Exception:   # noqa: BLE001 - not taken: the shell opens a tab, which says why
+            return False
+        tab = tables[0]
+        if tab.kind != self.table.kind:
+            return False
+        self.path, self.newline, self._more = path, newline, len(tables) - 1
+        self.opened_type, self.saved, self.dropped = tab.treasure_type, copy.deepcopy(tab), False
+        self.new_said, self.offered, self._doing = "", None, None
+        if self.projects is not None:
+            p = self.projects.project_of(path)[0] or self.projects.current_project()
+            self.project = p.name if p is not None else ""
+        self.sel_row = None                   # the new table's first row picked, as a fresh tab picks it
+        if self._side is not None:
+            self.side_pages.setCurrentIndex(0)    # the right pane on its first heading, as made
+        self.history.start(tab, saved=True)
+        freshview.reset([self, self._side])
+        self._take_state(tab)
+        fm = self.services.get("filemenu")
+        if fm is not None:
+            fm.set_source_project(self.tab_id, self.project)
+        if self._more:
+            self.tell(MORE_TABLES.format(file=os.path.basename(path), n=self._more))
         return True
 
     # ---- the window closing --------------------------------------------------------------------

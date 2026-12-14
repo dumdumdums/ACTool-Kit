@@ -643,7 +643,10 @@ class RecipeTab(RecipePanel):
         Library's preview tab is not built again for each recipe clicked (`shell/framepreview.py`): read as
         `_made` reads it, put on the form as Undo puts a recipe back (`_take_state`), its Undo begun again,
         the tab left as a fresh one (`_as_fresh`). True when it took it; False, with nothing changed, when
-        this is not Base ACE's recipe shown read-only and untouched, or `rid` cannot be read."""
+        this is not Base ACE's recipe shown read-only and untouched, or `rid` cannot be read. A path in place
+        of the id is the Explorer's preview tab given the project's next recipe file (`_take_file`)."""
+        if isinstance(rid, str):
+            return self._take_file(rid)
         if not (self.read_only and not self.whose and self.path is None and self.stock_id is not None
                 and not self.closed and not self.refused and not self.template):
             return False
@@ -654,18 +657,58 @@ class RecipeTab(RecipePanel):
             rf = library.open_whole(entry)
         except (RecipeError, SqlParseError, OSError, UnicodeDecodeError, KeyError, ValueError):
             return False
+        self._let_facts_go()
+        self.stock_id, self.opened_id, self._doing = int(rid), rf.recipe_id, None
+        self.history.start(rf, saved=False)
+        self._show_taken(rf)
+        self.tell(READ_ONLY_SAID.format(id=rf.recipe_id, project=self._project_words()))
+        return True
+
+    def _take_file(self, path):
+        """The Explorer's preview tab given the project's next recipe file clicked: read as a tab opened on it reads it, put on the form as
+        Reload puts it (`_take_state`), its Undo begun again as saved, the facts read for the recipe before
+        let go as `take_preview` lets them go, its project and folder's checks those of the new file, the tab
+        left as a fresh one (`_as_fresh`). True when it took it; False, with nothing changed, when this is not
+        a project's recipe shown editable with no change, or the file does not read."""
+        path = os.path.normpath(path)
+        if (self.read_only or self.whose or self.template or not self.path or self.dirty or self.closed
+                or self.refused or norm(path) == norm(self.path)):
+            return False
+        try:
+            rf = parse_file(path)
+        except (RecipeError, SqlParseError, OSError, UnicodeDecodeError, KeyError, ValueError):
+            return False
+        self._let_facts_go()
+        self.path, self.stock_id, self._doing = path, None, None
+        self.opened_id, self.saved = rf.recipe_id, copy.deepcopy(rf)
+        self.new_said, self.offered, self._note, self.id_note = "", None, "", ""
+        if self.projects is not None:
+            p = self.projects.project_of(path)[0] or self.projects.current_project()
+            self.project = p.name if p is not None else ""
+        self.history.start(rf, saved=True)
+        self._show_taken(rf)
+        fm = self.services.get("filemenu")
+        if fm is not None:
+            fm.set_source_project(self.tab_id, self.project)
+        folder = os.path.dirname(path)
+        if os.path.isdir(folder) and (self._scanned_folder is None or norm(self._scanned_folder) != norm(folder)):
+            self.scan(folder)                 # the checks across files: ids and pairs used twice
+        return True
+
+    def _let_facts_go(self):
+        """The facts read for the recipe shown before let go, once the tab is given the next (`take_preview`,
+        `_take_file`): told to stop, its answer never landing, waited for as the tab closes."""
         self._timer.stop()
         t, self._facts_thread = self._facts_thread, None
         if t is not None:                     # the recipe before's weenies: its answer must not land (`_facts_in`)
             t.requestInterruption()
             self._retired.append(t)           # waited for as the tab closes
-        self.stock_id, self.opened_id, self._doing = int(rid), rf.recipe_id, None
-        self.history.start(rf, saved=False)
+
+    def _show_taken(self, rf):
+        """The recipe the tab was given shown as a freshly built tab shows it (`take_preview`, `_take_file`)."""
         self.cook_tab.source, self.cook_tab.extra = None, []     # its first crafting item picked, as made
         self._take_state(rf)
         self._as_fresh()
-        self.tell(READ_ONLY_SAID.format(id=rf.recipe_id, project=self._project_words()))
-        return True
 
     def _as_fresh(self):
         """What the recipe shown before left in the widgets put back as a freshly built tab has it: the

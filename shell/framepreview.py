@@ -1,4 +1,8 @@
-"""The Library's preview tab. `Frame` takes it in as a mixin.
+"""The preview tab of the Library and the Explorer.
+`Frame` takes it in as a mixin. One mechanism serves both panes: what the preview shows (`_preview_item`) is a
+Library path (a string, `core.librarytree.split`) or an Explorer item (`(owner, part, path)`, a tuple), and
+only the open (`_preview_open`), the double click's keeping (`library_sent`, `explorer_sent`) and the reuse
+differ by which it is.
 
 One plain click on a Library item (`core.handoff.send_preview_library`, from `core/librarypane.py`'s
 `preview`) shows it in the window's one preview tab (`preview_pid`), opened exactly as a double click opens it
@@ -35,13 +39,49 @@ Where the work happens: on the window's thread, as a double click's. A click onl
 one opened, so clicks faster than an open leave one open and one preview tab, the last clicked. An open that
 finds a newer item wanted once it is done (the open let events run) closes the tab it made rather than land.
 
-Not previewed, left on the double click: Icons and Models (the Icon Editor's and the Appearance editor's tool
+**The Explorer's click** (`core.explorer.Explorer.preview_asked`, a plain click on an item of the current
+project, in the tree or the filter's list; `explorer_preview`) shows the project's own file in the same preview
+tab, opened as its double click opens it (`Frame.open_item`, with the folder's `opens` part): an ordinary,
+editable tab of its kind, never read-only for being a preview. It is kept by the same rules: its item double
+clicked (`explorer_sent`, which the Explorer's `open_asked` and `open_part_asked` reach, the filter's Enter
+too, and a spawn line's double click under a generator shown there), its title double clicked, popped out,
+dragged, or more than a look (`_settle_preview`: an edit not saved, or the tab holding another file; `_used`).
+A Library item and an Explorer item share the one preview tab: a click in either pane replaces what the other
+put there, and neither is given a tab the other opened (one is read-only, the other editable: each tab's
+`take_preview` refuses).
+
+**The Explorer's next file given to the preview tab itself**. A file
+clicked while the preview tab shows one of the same panel and middle part (`_explorer_key`: an Event is not given
+a Quest row's tab, a generator's Scripted fight not a weenie's) is handed to the tab's `take_preview(path)` - the
+same duck-typed call the Library's reuse makes, a path in place of a Base ACE number - which re-points the open,
+editable tab at that file. A preview tab never holds unsaved work when this is asked (`_settle_preview` kept it
+first), so nothing is lost. What a tab holds of "which file" is swapped by the tab itself, through what it already
+had for reading a file into itself: the weenie tab's `open_file` (as Rename's `moved_to`: the path, the stamp Save
+checks the disk by, the .es copy, the drafts offered, Script and SQL), the recipe's, treasure table's, quest
+row's and event's Reload, the EmoteScript tab's Reload with `moved_to`'s new path; each takes its project and
+Source again and is put back as a freshly built tab (`core.freshview`; `tests/test_preview_reuse.py` compares the
+whole widget tree with a tab built fresh). The unsaved-work, File and Edit registrations are by tab id and ask
+the tab, and the shell keeps no watcher of a tab's file, so none needs moving. A tab refuses (and a tab is built
+as before) where it holds a heading another panel lent (a generator's, an NPC's, Edit Icon's, the Batch
+maker's: made once a tab), is still reading, is a template or a Library file, the file does not read, or a
+treasure table's other kind (its tab is laid out for one kind as it is built). Not given, closed and built as
+before: Outdoor spawns and Spells (read-only tabs whose widgets and Cells pane are built once from the file, the
+pane held by the frame), Scripted fights and Quests (a tree read across the project's folders on a thread, with
+several files to write: no one file to swap) and Landblocks. which kinds, and that a weenie
+preview showing a plain weenie is given a generator (the generator heading added, as a fresh tab adds it) but
+never the reverse. Not previewed from the Explorer: a folder whose part says `tool` (Clothing mods,
+shown in the Appearance editor's tab of its own, for the reason Models are not below), a row of its own
+(Dereth Surface) and a line under a row, which the Explorer never asks for on one click.
+
+Not previewed from the Library, left on the double click: Icons and Models (the Icon Editor's and the Appearance editor's tool
 tabs hold state of their own and cannot share the tab's place), and Templates' clothing mods, saved encounters
 and quest templates (they open as new, editable things, not a look). all but his quoted
 words - the italics, which kinds, what makes it stay, the tab's tip, and the filter's list previewing too; and of
 the reuse, which kinds are given to the tab (the weenie and the recipe: quest rows, events and treasure tables
 build in 0.07 to 0.10 s and are left as they were) and that a reused tab is shown even when another tab was.
 """
+import os
+
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QLabel, QStyle, QStyleOptionTab, QTabBar, QWidget
 
@@ -64,11 +104,11 @@ def previews(path):
 
 
 class FramePreview:
-    """The Library's one preview tab: the frame's part."""
+    """The one preview tab of the Library and the Explorer: the frame's part."""
 
     def _build_preview(self):
         self.preview_pid = None           # the preview tab's id, or None
-        self._preview_item = ""           # the Library item it shows
+        self._preview_item = ""           # what it shows: a Library path, or an Explorer (owner, part, path)
         self._preview_look = {}           # what it was a look by when it opened (`LOOKS`)
         self._preview_wanted = None       # the item the newest click asked for, not opened yet
         self._preview_timer = QTimer(self)
@@ -89,6 +129,41 @@ class FramePreview:
         self._preview_timer.start()
         return ""
 
+    def explorer_preview(self, owner, part, path):
+        """One plain click on an Explorer item (`Explorer.preview_asked`; `part` the folder's `opens`, "" for its
+        panel's first): noted and opened as `library_preview`'s, the project's own file in its editable tab.
+        "" when it will be, or why not: a folder whose part opens a tab of its own (`tool`: Clothing mods)."""
+        if not path or self._explorer_tool(owner):
+            return PREVIEW_NOT.format(path=os.path.basename(path) or path)
+        self._preview_wanted = (owner, part or "", path)
+        self._preview_timer.start()           # opened once the clicks stop, as the Library's
+        return ""
+
+    def explorer_sent(self, owner, path, part=None):
+        """An Explorer item double clicked (or Enter in the filter's list): opened as `open_item` opens it,
+        in a tab that stays - the preview tab, when that is what shows it, kept. Its tab id, or None."""
+        tid = self.open_item(owner, path, part=part)
+        if tid is not None and tid == self.preview_pid:
+            self.keep_preview()
+        return tid
+
+    def _line_sent(self, owner, part, path, trail):
+        """A spawn line double clicked under a generator: its tab opened as `open_spawn` opens it, the preview
+        tab kept when that is what shows it (a double click in the Explorer always opens a tab that stays)."""
+        tid = self.open_spawn(owner, part, path, trail)
+        if tid is not None and tid == self.preview_pid:
+            self.keep_preview()
+        return tid
+
+    def _preview_open(self, item):
+        """The item opened as its double click opens it: a Library path by `_library_open`, an Explorer item
+        by `open_item` with its part."""
+        if isinstance(item, str):
+            self._library_open(item)
+        else:
+            owner, part, path = item
+            self.open_item(owner, path, part=part or None)
+
     def _preview_now(self):
         path, self._preview_wanted = self._preview_wanted, None
         if path is None:
@@ -99,7 +174,7 @@ class FramePreview:
             return reused
         before = set(self.tabs_open.ids)
         self.preview_opens += 1
-        self._library_open(path)
+        self._preview_open(path)
         tid = self.current_pid()
         if tid is None or tid in before or tid not in self.part_tabs:
             return tid                    # its own tab shown, the preview left as it is; or none (the line says why)
@@ -125,13 +200,48 @@ class FramePreview:
         is taken again (`_preview_item`, `_preview_look`); the tab is shown (`show_tab`: the right pane and File
         follow it; the dock hears the tab's own `dock_changed`). Its id, or None where it did not (no preview,
         another kind, the item open in a tab already, a tab that cannot): then a tab is opened as before. A
-        preview popped out or holding unsaved work was kept by `_settle_preview` before this is asked."""
+        preview popped out or holding unsaved work was kept by `_settle_preview` before this is asked. An
+        Explorer item is given by `_explorer_reuse`."""
         pid = self.preview_pid
+        if not isinstance(path, str):
+            return self._explorer_reuse(path, pid)
         key = self._reuse_key(path, pid)
         if key is None or self.library_tab(path) is not None:
             return None
         if not self.part_tabs[pid][1].take_preview(key):
             return None
+        return self._took(pid, path)
+
+    def _explorer_reuse(self, item, pid):
+        """An Explorer item given to the preview tab itself: the tab's `take_preview(path)`, a project's file by its path, re-points the open, editable tab
+        at that file - the tab reads it as its first open read the file before, and drops what it held of the
+        one before (each tab's `take_preview` says what). Only a tab of the same panel and middle part
+        (`_explorer_key`), never one holding unsaved work (`_settle_preview` kept it first, so there is
+        nothing to lose), never where the file is open in a tab of its own (shown there instead). Its id, or
+        None: then a tab is opened as before."""
+        owner, part, path = item
+        key = self._explorer_key(item, pid)
+        if key is None or self.find_item_tab(owner, path, part or None) is not None:
+            return None
+        if not self.part_tabs[pid][1].take_preview(key):
+            return None
+        return self._took(pid, item)
+
+    def _explorer_key(self, item, pid):
+        """The path the preview tab `pid` is given for an Explorer item, or None where it cannot be: the tab
+        another panel's, another middle part's (a Quest tab is not given a Scripted fight), or one with no
+        `take_preview` (the module docstring says which kinds)."""
+        owner, part, path = item
+        if pid is None or pid not in self.part_tabs or not path:
+            return None
+        o, w = self.part_tabs[pid]
+        want = self._middle_title(owner, part or None)
+        if o != owner or self._tab_part.get(pid, want) != want or not hasattr(w, "take_preview"):
+            return None
+        return os.path.normpath(path)
+
+    def _took(self, pid, path):
+        """The preview tab took the next item into itself: what it is a look of taken again, the tab shown."""
         self.preview_reuses += 1
         self._preview_item, self._preview_look = path, self._look(pid)
         self.show_tab(pid)
@@ -141,7 +251,7 @@ class FramePreview:
     def _reuse_key(self, path, pid):
         """What the preview tab `pid` is given for `path` (`take_preview`), or None where it cannot be: one of
         Base ACE's weenies for a weenie tab, one of its recipes for a recipe tab (`REUSES`), the tab answering
-        `take_preview`."""
+        `take_preview`. An Explorer item (a tuple) is `_explorer_key`'s."""
         from core import librarytree as LT
         if pid is None or pid not in self.part_tabs:
             return None

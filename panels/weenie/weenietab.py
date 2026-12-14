@@ -936,7 +936,11 @@ class WeenieTab(WeeniePanel, Undoing, NpcHeadings, GenHeadings, IconHeadings, Ba
         "build the reuse", Dec 12): that weenie read into these widgets as `_open_base` reads it and shown
         read-only as `show_library` shows it, the tab left as a tab freshly opened on it shows (`_as_fresh`),
         so building the tab's widgets again is not paid. True when it took it; False, with nothing changed,
-        when this tab is not one that can (`_may_take`): the shell then opens a tab of its own as before."""
+        when this tab is not one that can (`_may_take`): the shell then opens a tab of its own as before.
+        A path in place of the WCID is the Explorer's preview tab given the project's next weenie file
+        (`_take_file`)."""
+        if isinstance(wcid, str):
+            return self._take_file(wcid)
         if not self._may_take():
             return False
         was = self.base_wcid
@@ -945,12 +949,7 @@ class WeenieTab(WeeniePanel, Undoing, NpcHeadings, GenHeadings, IconHeadings, Ba
         if isinstance(found, str):
             self.base_wcid = was
             return False
-        self._cancel_open()                   # nothing read for the weenie before lands now
-        self.flush_draft()
-        self._facts_asked, self._facts_pending = set(), set()     # nor the dat's facts asked for it (`_facts_came`)
-        for view in (self.look, getattr(self, "preview", None)):  # nor its look in 3D (`LookView.forget_asked`)
-            if view is not None:
-                view.forget_asked()
+        self._drop_asked()
         why = self._open_base(self.base_wcid)       # `library` stays set: it is a look throughout
         if why:                                # nothing was changed before the read
             self.base_wcid = was
@@ -965,9 +964,57 @@ class WeenieTab(WeeniePanel, Undoing, NpcHeadings, GenHeadings, IconHeadings, Ba
         headings another panel lends a tab (a saved NPC's, a generator's, Edit Icon's, the Batch maker's),
         which are made once a tab and never taken away."""
         return bool(self.library and not self.lib_whose and self.base_wcid is not None and not self.path
-                    and self.weenie is not None and not self.dirty and not self.closed and not self.fresh
+                    and self._untouched())
+
+    def _untouched(self):
+        """What a tab given the next item must be, whichever pane gave it (`_may_take`, `_may_take_file`): a
+        weenie shown with no change, no read on its way, and none of the headings another panel lends a tab
+        (a saved NPC's, a generator's, Edit Icon's, the Batch maker's), which are made once a tab and never
+        taken away."""
+        return bool(self.weenie is not None and not self.dirty and not self.closed and not self.fresh
                     and not self.handed and self.reading() is None and self.npc is None and self.gen is None
                     and self.icon is None and self.batch is None and not self._npc_soon)
+
+    def _drop_asked(self):
+        """Nothing read, drafted or asked for the weenie shown before lands once the tab is given the next
+        (`take_preview`, `_take_file`): its read on its way dropped, its draft written now, the dat's facts
+        and the 3D look asked for it forgotten."""
+        self._cancel_open()                   # nothing read for the weenie before lands now
+        self.flush_draft()
+        self._facts_asked, self._facts_pending = set(), set()     # nor the dat's facts asked for it (`_facts_came`)
+        for view in (self.look, getattr(self, "preview", None)):  # nor its look in 3D (`LookView.forget_asked`)
+            if view is not None:
+                view.forget_asked()
+
+    def _take_file(self, path):
+        """The Explorer's preview tab given the project's next weenie file clicked: the file read into these widgets as `moved_to` reads a
+        renamed one (`open_file`: the path, the stamp Save checks the disk by, the .es copy, the drafts
+        offered, the Script and SQL tabs all of the new file), what was asked for the weenie before dropped as
+        `take_preview` drops it, the tab left as a fresh one (`_as_fresh`). True when it took it; False,
+        with the weenie before still shown, when this tab is not one that can (`_may_take_file`) or the file
+        is a template, held unsaved elsewhere, or does not read."""
+        path = os.path.normpath(path)
+        if not self._may_take_file() or self.holds(path) or self._file_kind(path) != ("file", False):
+            return False
+        if holding.refusal(self, path):
+            return False
+        self._drop_asked()
+        was = self._first
+        self._first = path
+        if not self.open_file(path):
+            self._first = was
+            return False
+        self._say_source()
+        self._as_fresh()
+        return True
+
+    def _may_take_file(self):
+        """Whether this tab may be given another of the project's weenie files (`_take_file`): a file of
+        the project's shown as it is, editable (one of Base ACE's or a template has no `path`) - not a file of
+        the Library - and untouched (`_untouched`), as `_may_take` asks."""
+        return bool(self.path and not self.lib_whose and self.base_wcid is None
+                    and self.stock is None and self._lib_pending is None and self._untouched()
+                    and self._file_kind(self.path) == ("file", False))
 
     def _as_fresh(self):
         """What the weenie shown before left in the widgets, put back as a tab freshly opened has it
