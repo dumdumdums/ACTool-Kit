@@ -28,7 +28,10 @@ default, bold), Rename… and Delete. Delete moves the file to the bin after one
 naming it; refused, with the reason, while it holds changes not saved in a tab
 (`Unsaved.holds`); a tab open on it with nothing unsaved closes with it. Rename… asks the new
 name in the small window (`NameWindow`), with the same checks as a new file, and the open
-tab, if any, follows the file.
+tab, if any, follows the file. Duplicate: the New window titled "Duplicate EmoteScript file", its name box holding the original's
+name; on Create the copy is written beside the original, byte for byte what its file holds, never over a
+file there (the name window refuses a name the folder holds, and the write is exclusive), and opened as
+its tab. The tab's Edit ▸ Duplicate is the same (`core/estab.py`).
 
 **A name** (`check_name`): ".es" is added when it is not typed; a name already in the folder
 (any case) is refused; an underscore is refused with the reason, as filenames may hold
@@ -55,6 +58,11 @@ NO_ES = "No ES folder in {name} yet: + New ▸ EmoteScript file… makes it with
 NONE_FOUND = "No EmoteScript files in {name}'s ES folder."
 # a file's right click
 OPEN, RENAME, DELETE = "Open", "Rename…", "Delete"
+DUPLICATE = "Duplicate"
+DUPLICATE_TIP = "A copy of this EmoteScript file under a new name: written beside it, opened as a tab"
+DUP_NONE = "No copy made."
+DUP_DONE = "Made {file} in {folder}, a copy of {old}."
+DUP_FAILED = "No copy made: {why}."
 OPEN_TIP = "Open this EmoteScript file as a tab"
 RENAME_TIP = "A new name for this EmoteScript file (refused while it has changes not saved)"
 DELETE_TIP = "Move this EmoteScript file to the bin"
@@ -73,6 +81,7 @@ RENAME_DONE = "Renamed {old} to {new}."
 RENAME_FAILED = "Not renamed: {why}."
 # the small window: a new file's name, or a file's new name
 NEW_TITLE, RENAME_TITLE = "New EmoteScript file", "Rename EmoteScript file"
+DUP_TITLE = "Duplicate EmoteScript file"
 NAME = "Name"
 NAME_HINT = "A name for the file: .es is added"
 CREATE, RENAME_BUTTON, CANCEL = "Create and open as a tab", "Rename", "Cancel"
@@ -157,6 +166,7 @@ class EsFolder(ProjectFolder):
         super().__init__(services)
         self.confirm = self._ask           # a suite answers for him by replacing these
         self.ask_name = self._ask_name
+        self.ask_copy = lambda path: ask_name(None, os.path.dirname(path), start=path)   # Duplicate's window
         self.bin = safewrite.trash
 
     # ---- a file's right click -----------------------------------------------------------
@@ -175,13 +185,41 @@ class EsFolder(ProjectFolder):
         return act
 
     def menu_rows(self, path, host):
-        """Open (the default, bold), Rename… and Delete, for a file open or not. `host` is the
-        window: it opens, finds and closes tabs and says a line."""
+        """Open (the default, bold), Duplicate, Rename… and Delete, for a file open or not. `host` is
+        the window: it opens, finds and closes tabs and says a line."""
         opener = self._action(OPEN, OPEN_TIP, lambda: host.open_item(OWNER, path))
+        dup = self._action(DUPLICATE, DUPLICATE_TIP, lambda: self.duplicate(path, host))
         ren = self._action(RENAME, RENAME_TIP, lambda: self.rename(path, host))
         dele = self._action(DELETE, DELETE_TIP, lambda: self.delete(path, host))
-        self._actions = [opener, ren, dele]   # they live as long as the menu they are in
-        return [rightclick.Row(opener, bold=True), rightclick.Row(ren), rightclick.Row(dele)]
+        self._actions = [opener, dup, ren, dele]   # they live as long as the menu they are in
+        return [rightclick.Row(opener, bold=True), rightclick.Row(dup), rightclick.Row(ren),
+                rightclick.Row(dele)]
+
+    def duplicate(self, path, host):
+        """Duplicate: a name asked in the New window filled from this file's, the copy written beside
+        it as its file holds it (changes not saved in a tab are not in it) and opened as its tab. The
+        tab id, or None with the line saying why."""
+        typed = self.ask_copy(path)
+        if not typed:
+            host.say(DUP_NONE)
+            return None
+        folder = os.path.dirname(path)
+        new_name, why = check_name(typed, folder)
+        if why:
+            host.say(DUP_FAILED.format(why=why))
+            return None
+        new = os.path.join(folder, new_name)
+        try:
+            with open(path, "rb") as fh:
+                data = fh.read()
+            safewrite.write_bytes(new, data, exclusive=True)     # never over a file there
+        except OSError as exc:
+            host.say(DUP_FAILED.format(why=getattr(exc, "strerror", None) or exc))
+            return None
+        self.touched()
+        tid = host.open_item(OWNER, new)
+        host.say(DUP_DONE.format(file=new_name, folder=folder, old=os.path.basename(path)))
+        return tid
 
     @staticmethod
     def _holder(path, host):
@@ -249,19 +287,20 @@ class EsFolder(ProjectFolder):
 
 class NameWindow(QDialog):
     """A name for an EmoteScript file: a new one in `folder` (made when missing, said so), or
-    `old`'s new name. Create (or Rename) greyed while the name is refused, the reason shown."""
+    `old`'s new name, or (`start`, Duplicate's) a copy of `start`, its name filled in. Create (or
+    Rename) greyed while the name is refused, the reason shown."""
 
-    def __init__(self, folder, old=None, parent=None):
+    def __init__(self, folder, old=None, parent=None, start=None):
         super().__init__(parent)
         self.folder, self.old = folder, old
         self.answer = None
-        self.setWindowTitle(RENAME_TITLE if old else NEW_TITLE)
+        self.setWindowTitle(RENAME_TITLE if old else DUP_TITLE if start else NEW_TITLE)
         v = QVBoxLayout(self)
         v.addWidget(QLabel(NAME))
         self.name = QLineEdit()
         self.name.setPlaceholderText(NAME_HINT)
-        if old:
-            self.name.setText(os.path.basename(old)[:-len(SUFFIX)])
+        if old or start:
+            self.name.setText(os.path.basename(old or start)[:-len(SUFFIX)])
             self.name.selectAll()
         v.addWidget(self.name)
         self.becomes = QLabel("")
@@ -301,8 +340,8 @@ class NameWindow(QDialog):
             self.accept()
 
 
-def ask_name(parent, folder, old=None):
-    """Show the small window; the file name chosen, or None."""
-    box = NameWindow(folder, old, parent)
+def ask_name(parent, folder, old=None, start=None):
+    """Show the small window (`start`: Duplicate's, the file copied); the file name chosen, or None."""
+    box = NameWindow(folder, old, parent, start)
     box.exec()
     return box.answer

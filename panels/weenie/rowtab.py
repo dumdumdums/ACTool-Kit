@@ -25,6 +25,7 @@ from core.weenie import bodyinfo, createmeta, spellmeta
 from core.weenie.csfmt import enum_get_name
 from .info import body_info, create_info, position_info, spell_info
 from .locpaste import paste_into
+from .pagetext import PageText, one_line
 from .spellpicker import open_library
 from .weeniepicker import pick_into
 
@@ -46,6 +47,7 @@ class Col:
     tip: str = ""            # the heading's tooltip
     bare: bool = False       # an enum shows its word alone, without its number
     typed: bool = False      # the column the user types into: lightly highlighted (both themes)
+    window: bool = False     # a long text: shown on one line, edited in a window (`pagetext.py`)
 
 
 @dataclass
@@ -117,6 +119,12 @@ class _Delegate(QStyledItemDelegate):
         cols = self.grid.spec.columns
         return cols[column].kind if column < len(cols) else INT
 
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        cols = self.grid.spec.columns
+        if index.column() < len(cols) and cols[index.column()].window:
+            option.text = one_line(option.text)
+
     def createEditor(self, parent, option, index):
         kind = self._kind(index.column())
         if not _enum(kind):
@@ -160,6 +168,24 @@ class _Delegate(QStyledItemDelegate):
         return None
 
 
+class _Table(QTableWidget):
+    """A table whose long-text column is edited in a window, never in the cell."""
+
+    def __init__(self, grid, rows, cols):
+        super().__init__(rows, cols)
+        self.grid = grid
+
+    def edit(self, index, trigger=QAbstractItemView.AllEditTriggers, event=None):
+        cols = self.grid.spec.columns
+        if index.isValid() and index.column() < len(cols) and cols[index.column()].window:
+            item = self.item(index.row(), index.column())
+            if (trigger != QAbstractItemView.NoEditTriggers and item is not None
+                    and item.flags() & Qt.ItemIsEditable):
+                self.grid.edit_long(item)
+            return False
+        return super().edit(index, trigger, event)
+
+
 class Grid(QWidget):
     """One child table: a heading, the rows, and add/remove."""
 
@@ -169,7 +195,7 @@ class Grid(QWidget):
         self.spec = spec
         self._loading = False
 
-        self.table = QTableWidget(0, len(spec.columns))
+        self.table = _Table(self, 0, len(spec.columns))
         self.table.setHorizontalHeaderLabels([c.heading for c in spec.columns])
         for i, c in enumerate(spec.columns):
             if c.tip:
@@ -311,6 +337,8 @@ class Grid(QWidget):
                         text = "" if raw is None else str(raw)
                     item = QTableWidgetItem(text)
                     item.setData(Qt.UserRole, raw)
+                    if spec.window:
+                        item.setToolTip(text)     # the whole text; the cell shows its start
                     if spec.typed:
                         item.setBackground(TYPED_BRUSH)
                     if spec.kind in (OWNER, DERIVED) or spec.locked:
@@ -340,6 +368,19 @@ class Grid(QWidget):
         return note
 
     # ---- editing -------------------------------------------------------------
+    def edit_long(self, item):
+        """Open the window for a long-text cell; its OK sets the cell, one edit."""
+        w = self.panel.weenie
+        book = (w.tables.get("weenie_properties_book") or [{}])[0] if w is not None else {}
+        page = self.table.item(item.row(), self._page_col())
+        self.dialog = PageText(
+            self, page.text() if page is not None else item.row(), item.text(),
+            book.get("max_Num_Chars_Per_Page"), on_ok=item.setText)
+        self.dialog.open()
+
+    def _page_col(self):
+        return next((i for i, c in enumerate(self.spec.columns) if c.col == "page_Id"), 0)
+
     def _edited(self, item):
         if self._loading or self.panel.weenie is None:
             return
@@ -589,7 +630,7 @@ BOOK_PAGES = TableSpec(
     [OWNER_COL, Col("page_Id", "Page"), Col("author_Id", "Author id", HEX),
      Col("author_Name", "Author", TEXT), Col("author_Account", "Account", TEXT),
      Col("ignore_Author", "Ignore author", BOOL),
-     Col("page_Text", "Text", TEXT, typed=True)],
+     Col("page_Text", "Text", TEXT, typed=True, window=True)],
     {"page_Id": 0, "author_Id": 0xFFFFFFFF, "author_Name": "prewritten",
      "author_Account": "prewritten", "ignore_Author": False, "page_Text": ""},
     numbered="page_Id")

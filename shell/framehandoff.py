@@ -126,16 +126,31 @@ class FrameHandoff:
 
     def weenie_tab_call(self, tab, what, arg=None):
         """One open weenie tab asked a thing for the hand-off (`core.handoff.provide_weenie_tab_call`; step 14,
-        piece 1): a look put on it ("look"), its state, WCID or file."""
+        piece 1): a look put on it ("look"), its state, WCID or file, or its own Save ("save": `_save_tab`)."""
         entry = self.part_tabs.get(tab)
         w = entry[1] if entry is not None else None
         if w is None:
             return LOOK_TO_GONE if what == "look" else None
+        if what == "save":
+            return self._save_tab(w)
         name = {"look": "apply_look", "state": "weenie_state", "wcid": "open_wcid", "file": "open_path"}[what]
         fn = getattr(w, name, None)
         if fn is None:
             return LOOK_TO_GONE if what == "look" else None
         return fn(dict(arg or {})) if what == "look" else fn()
+
+    @staticmethod
+    def _save_tab(w):
+        """A weenie tab saved through its own Save, as its File ▸ Save does (`save_current`; the Appearance
+        editor's Save, the look put on it): {"saved": the weenie in its file now, "said": its
+        line once saved, or why not}."""
+        save = getattr(w, "save_current", None)
+        if save is None:
+            return None
+        before = w.status.text()
+        ok = save()
+        now = w.status.text()
+        return {"saved": bool(ok) and not w.dirty, "said": now if now != before else ""}
 
     def _landblock_tabs(self):
         """The open landblock tabs that take To place, [(tab id, widget)], the one shown last first."""
@@ -273,12 +288,13 @@ class FrameHandoff:
 
     def weenie_tabs(self):
         """The open weenie tabs (`core.handoff.provide_weenie_tabs`), the one shown last first:
-        [{"tab", "name", "wcid", "read_only", "setup"}]."""
+        [{"tab", "name", "wcid", "read_only", "setup", "unsaved"}]."""
         out = []
         for tid, w in self._use_tabs():
             state = w.weenie_state() if hasattr(w, "weenie_state") else None
             out.append({"tab": tid, "name": w.tab_title(), "wcid": (state or {}).get("wcid"),
                         "read_only": bool(state and state.get("read_only")),
+                        "unsaved": bool(getattr(w, "dirty", False)),
                         "setup": (w.value_of(DID_TABLE, SETUP_DID) if hasattr(w, "value_of") else 0) or 0})
         return out
 
@@ -293,7 +309,8 @@ class FrameHandoff:
         """The Appearance editor's Save, the weenie it came from closed since and he said Yes
         (`core.handoff.send_look_reopen`): that weenie's file opened as a weenie tab again, the
         tab shown before shown again, and the look put on it as an edit not saved there - once it is read
-        when it is still being read (`when_read`). {"tab", "said", "waiting"}."""
+        when it is still being read (`when_read`; with "save_after" it then saves itself). {"tab",
+        "said", "waiting", "unsaved": it held edits not saved before the look}."""
         shown = self.current_pid()
         tid = self._open_weenie_tab(path)
         if tid is None:
@@ -302,7 +319,9 @@ class FrameHandoff:
             self.show_tab(shown, visit=False)
         entry = self.part_tabs.get(tid)
         waiting = entry is not None and getattr(entry[1], "reading", lambda: None)() is not None
-        return {"tab": tid, "said": self.look_to(tid, dict(look, when_read=True)), "waiting": waiting}
+        unsaved = entry is not None and bool(getattr(entry[1], "dirty", False))   # edits before the look's
+        return {"tab": tid, "said": self.look_to(tid, dict(look, when_read=True)), "waiting": waiting,
+                "unsaved": unsaved}
 
     def quest_row_sent(self, path):
         """The hand-off's quest file (`core.handoff.send_open_quest`; step 7, piece 4): opened as a Quest

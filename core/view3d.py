@@ -56,6 +56,15 @@ A failure in the particle pass puts the GL state back (`Sparks._restore`), leave
 the model drawn, stops the particles until the effect ends (`GLView.trouble` says
 so once) and is never raised out of paintGL.
 
+**Something beside the model, for size** (`GLView.set_beside`; the Appearance editor's "Show a
+player for size", the decision 1, Dec 14): a second Scene drawn after the model by a Drawer of its own,
+moved to stand beside it (`beside_offset`): origins on the same ground plane (z) and in the same
+line (y), unturned, so it faces the way the model faces, to the model's side (+x) with a gap
+worked out from the two boxes (`Scene.box`). It is never picked, moved by an animation or
+tinted, and the camera, when framed (`set_scene`, `frame`), takes it in too (`take_in`). It is
+drawn in the Scene's own space: for a view whose `model_scale` is 1, as the Appearance editor's
+are. A model swapped keeps the camera but places it again, from the model's new box.
+
 Controls: drag to turn, right-drag or middle-drag to move, wheel to zoom, click
 a part to pick it. The wheel zooms towards the point under the cursor: the part
 there if there is one, else the point on the plane through the centre of view,
@@ -221,8 +230,9 @@ class Drawer:
         return t
 
     def draw(self, f, mvp, selected=None, highlight=False, background=(0.16, 0.17, 0.19, 1.0),
-             motion=None):
-        """`motion`: {part index: QMatrix4x4} moving those parts, or None."""
+             motion=None, clear=True):
+        """`motion`: {part index: QMatrix4x4} moving those parts, or None. `clear` False draws
+        over what is there (what stands beside the model, `GLView.set_beside`)."""
         # the state this draws with, set every frame: Qt hands a QOpenGLWidget's frame over
         # with blending already on (seen in the linked VM, Dec 1), and whatever blend or
         # depth mask was used last - here, by the particle pass, or by Qt - would otherwise
@@ -232,7 +242,8 @@ class Drawer:
         f.glDisable(GL_BLEND)
         f.glDepthMask(True)
         f.glClearColor(*background)
-        f.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+        if clear:
+            f.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
         if self.program is None or not self.buffers:
             return
         f.glEnable(GL_DEPTH_TEST)
@@ -471,6 +482,41 @@ class Sparks:
         p.release()
 
 
+BESIDE_GAP = 0.1                 # of the taller of the two, between them; never under BESIDE_LEAST
+BESIDE_LEAST = 0.2               # metres
+
+
+def _box(scene):
+    """(low, high) corners of a Scene: its `box`, or the cube round its sphere when it has none."""
+    box = getattr(scene, "box", None)
+    if box is not None:
+        return box
+    (cx, cy, cz), r = scene.centre, scene.radius
+    return (cx - r, cy - r, cz - r), (cx + r, cy + r, cz + r)
+
+
+def beside_offset(model_box, other_box):
+    """Where to move what stands beside the model (its origin's offset, x y z): to the model's
+    +x side, the gap between them a share of the taller one (`BESIDE_GAP`, at least
+    `BESIDE_LEAST`); y and z 0, so both origins stand on the same ground and line."""
+    (mlo, mhi), (olo, ohi) = model_box, other_box
+    tall = max(mhi[2] - mlo[2], ohi[2] - olo[2])
+    gap = max(BESIDE_LEAST, BESIDE_GAP * tall)
+    return (mhi[0] + gap - olo[0], 0.0, 0.0)
+
+
+def take_in(centre, radius, other_centre, other_radius):
+    """The smallest sphere round two spheres: (centre, radius)."""
+    d = math.dist(centre, other_centre)
+    if d + other_radius <= radius:
+        return tuple(centre), radius
+    if d + radius <= other_radius:
+        return tuple(other_centre), other_radius
+    r = (d + radius + other_radius) / 2
+    t = (r - radius) / d
+    return tuple(c + (o - c) * t for c, o in zip(centre, other_centre)), r
+
+
 def camera(centre, radius, distance, yaw, pitch, aspect, pan=(0.0, 0.0, 0.0)):
     """(projection, view) looking at a point from yaw and pitch, Z up."""
     proj = QMatrix4x4()
@@ -574,6 +620,10 @@ class GLView(QOpenGLWidget):
         self.gl_ok = False
         self.gl_said = ""
         self.released = False        # `release_gl` called: nothing is uploaded after it
+        self.beside = None           # a Scene drawn beside the model, for size (`set_beside`), or None
+        self.beside_at = (0.0, 0.0, 0.0)   # where its origin is moved to (`beside_offset`)
+        self.beside_drawer = Drawer()
+        self.beside_pending = False  # set before GL started: uploaded in initializeGL
 
     # ---- GL ------------------------------------------------------------------
     def initializeGL(self):
@@ -582,13 +632,16 @@ class GLView(QOpenGLWidget):
             self.pending_kit = {**kept.get("kit", {}), **self.pending_kit}
             if self.pending is None and self.scene is not None:
                 self.pending = self.scene
+            self.beside_pending = self.beside is not None
         self._kept = kept = {}
         ctx = self.context()
         # weakly: the connection, let go inside Qt's own destructors, must not be what ends them
         ctx.aboutToBeDestroyed.connect(
-            lambda c=ctx, d=weakref.ref(self.drawer), s=weakref.ref(self.sparks), k=kept: _context_going(c, d(), s(), k),
+            lambda c=ctx, d=weakref.ref(self.drawer), s=weakref.ref(self.sparks), k=kept,
+            b=weakref.ref(self.beside_drawer): _context_going(c, d(), s(), k, b()),
             Qt.DirectConnection)
         ok, log = self.drawer.build(self)
+        ok = self.beside_drawer.build(self)[0] and ok
         ok = self.sparks.build(self) and ok
         fmt = self.context().format()
         self.gl_ok = ok
@@ -598,16 +651,21 @@ class GLView(QOpenGLWidget):
         if self.pending is not None:
             scene, self.pending = self.pending, None
             self.drawer.upload(scene)
+        if self.beside_pending and self.beside is not None:
+            self.beside_drawer.upload(self.beside)
+        self.beside_pending = False
         if self.pending_kit:
             kit, self.pending_kit = self.pending_kit, {}
             self.sparks.upload(kit)
 
     def set_scene(self, scene, keep_camera=False):
-        """Show a Scene. The camera is reframed unless `keep_camera`."""
+        """Show a Scene. The camera is reframed unless `keep_camera`; what stands beside it
+        (`set_beside`) is placed again from its box either way."""
+        self._place_beside(scene)
         if not keep_camera:
-            self.centre = QVector3D(*scene.centre)
-            self.radius = scene.radius
-            self.distance = scene.radius * self.reach
+            centre, self.radius = self._taking_in(scene.centre, scene.radius)
+            self.centre = QVector3D(*centre)
+            self.distance = self.radius * self.reach
             self.pan = QVector3D(0, 0, 0)
         self.scene = scene
         if self.released:
@@ -620,10 +678,45 @@ class GLView(QOpenGLWidget):
         self.doneCurrent()
         self.update()
 
+    def _place_beside(self, scene):
+        if self.beside is not None and scene is not None:
+            self.beside_at = beside_offset(_box(scene), _box(self.beside))
+        else:
+            self.beside_at = (0.0, 0.0, 0.0)
+
+    def _taking_in(self, centre, radius):
+        """(centre, radius) to frame: the sphere given, with what stands beside the model in it too."""
+        if self.beside is None:
+            return tuple(centre), radius
+        b = self.beside
+        return take_in(centre, radius, tuple(c + o for c, o in zip(b.centre, self.beside_at)), b.radius)
+
+    def set_beside(self, scene):
+        """Draw a Scene beside the model, for size, or None for nothing: placed by `beside_offset`,
+        never picked or moved, and the camera framed again on the model shown with it in too."""
+        self.beside = scene
+        self._place_beside(self.scene)
+        if self.released:
+            return
+        if self.context() is None or not self.isValid():
+            self.beside_pending = scene is not None
+        else:
+            self.makeCurrent()
+            if scene is None:
+                self.beside_drawer.clear()
+            else:
+                self.beside_drawer.upload(scene)
+            self.doneCurrent()
+        if self.scene is not None:
+            self.frame(self.scene.centre, self.scene.radius)
+        self.update()
+
     def frame(self, centre, radius):
         """Frame a sphere as `set_scene` frames a Scene: look at its centre from
-        `reach` radii, nothing panned. The near and far planes follow the radius
+        `reach` radii, nothing panned, with what stands beside the model in it too
+        (`set_beside`). The near and far planes follow the radius
         (`camera`). Yaw and pitch are left as they are."""
+        centre, radius = self._taking_in(centre, radius)
         self.centre = QVector3D(*centre)
         self.radius = radius
         self.distance = radius * self.reach
@@ -657,6 +750,10 @@ class GLView(QOpenGLWidget):
         proj, view = self.matrices()
         f = self.context().functions()
         self.drawer.draw(f, proj * view, self.selected, self.highlight, motion=self.motion)
+        if self.beside is not None and self.scene is not None:
+            moved = QMatrix4x4()
+            moved.translate(*self.beside_at)
+            self.beside_drawer.draw(f, proj * view * moved, clear=False)
         if self.sparks_stopped:
             return
         try:
@@ -823,11 +920,12 @@ class GLView(QOpenGLWidget):
             return
         self.makeCurrent()
         self.drawer.clear()
+        self.beside_drawer.clear()
         self.sparks.clear()
         self.doneCurrent()
 
 
-def _context_going(ctx, drawer, sparks, kept):
+def _context_going(ctx, drawer, sparks, kept, beside=None):
     """A view's context let go (its widget put into another window, or gone): what it held freed with
     that context current (on a surface of its own when Qt has not left it current), the particle
     models kept for the next one. Touches no widget: at the widget's own end this runs inside its
@@ -836,7 +934,8 @@ def _context_going(ctx, drawer, sparks, kept):
         return
     kept["kit"] = {mid: m for mid, (m, _look, _batches) in sparks.models.items()}
     kept["gone"] = True
-    if not (drawer.buffers or drawer.textures or sparks.models or sparks.buffer is not None):
+    if not (drawer.buffers or drawer.textures or sparks.models or sparks.buffer is not None
+            or (beside is not None and (beside.buffers or beside.textures))):
         return
     surface = None
     try:
@@ -852,6 +951,8 @@ def _context_going(ctx, drawer, sparks, kept):
     if not current:               # nothing can free them now: left as they were, as before
         return
     drawer.clear()
+    if beside is not None:
+        beside.clear()
     sparks.clear()
     if surface is not None:
         ctx.doneCurrent()

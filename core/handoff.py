@@ -14,6 +14,7 @@ which the application creates once and passes to every panel as the
     the Appearance editor's tab    tabs = handoff.fetch_weenie_tabs()
                         said = handoff.send_look_to(tab, {"name": ..., "rows": [...]})
                         got = handoff.send_look_reopen(path, {"name": ..., "rows": [...]})
+                        got = handoff.send_save_weenie(tab)     # {"saved", "said"}: the tab's own Save
 
     a weenie tab        handoff.accept_look(self.apply_look)       # its Edit appearance pressed (claim_round_trip)
                         handoff.provide_weenie(self.open_wcid)
@@ -143,7 +144,9 @@ the shell lends the handoff a way to open a panel by its id. With the new window
 of its rebuild, piece 3) the shell takes it itself (`accept_wear_tab`): the Appearance
 editor's tab is opened, or shown, on that look, and its Save puts the look on the weenie tab it
 came from (`fetch_weenie_tabs`, `send_look_to`), or, that tab closed since and he says so, on the
-weenie opened again as a tab (`send_look_reopen`).
+weenie opened again as a tab (`send_look_reopen`). Then the weenie is saved too, through that tab's own
+Save (`send_save_weenie`, the shell's `provide_weenie_tab_call` asked "save"), asked first when the tab had other edits not saved (`fetch_weenie_tabs`'
+"unsaved"); "Put this model on <weenie>" puts only the Setup and its tables on that tab, saving nothing.
 
 The receiver is held weakly, so a closed Weenie panel is not kept alive by
 this and simply stops receiving. With no receiver, sending says so rather than
@@ -180,6 +183,7 @@ NO_RECIPE_EDITOR = "The window could not open that recipe file as a Recipe tab"
 NO_TREASURE_EDITOR = "The window could not open that treasure table's file as a Treasure table tab"
 NO_LIBRARY = "The window could not open that from the Library"
 NO_COPY_RECEIVER = "The window could not make a project copy of that"
+NOT_SAVED_GONE = "its tab is closed"     # `send_save_weenie` with no tab to save
 USE_CANCELLED = "Not put on any weenie"       # `send_use_on_weenies`: the window asked which and was cancelled
 NO_ENCOUNTER = "No Scripted fight tab is open: open one (Explorer \u25b8 Scripted fights) with its encounter written"
 NO_LANDBLOCK_TAB = ("No landblock tab is open to take it: open a landblock (Explorer \u25b8 Landblocks), then press "
@@ -229,8 +233,8 @@ class Handoff:
     # ---- the weenie a look, layers or a question goes to (step 14 of the window's rebuild) ----
     def provide_weenie_tab_call(self, method):
         """Register the shell's bound method `method(tab, what, arg)` asking one open weenie tab
-        (`fetch_weenie_tabs`' "tab") a thing: "look" (apply_look(arg)), "state", "wcid", "file";
-        it returns the tab's answer."""
+        (`fetch_weenie_tabs`' "tab") a thing: "look" (apply_look(arg)), "state", "wcid", "file",
+        "save" (its own Save, answering {"saved", "said"}); it returns the tab's answer."""
         self._tab_call = weakref.WeakMethod(method)
 
     def _claimed(self, ref):
@@ -340,7 +344,8 @@ class Handoff:
 
     def provide_weenie_tabs(self, method):
         """Register the shell's bound method returning the open weenie tabs, [{"tab", "name", "wcid",
-        "read_only", "setup"}], the one shown last first (step 10, piece 3)."""
+        "read_only", "setup", "unsaved"}], the one shown last first (step 10, piece 3); "unsaved" true
+        while the tab holds edits not saved."""
         self._weenie_tabs = weakref.WeakMethod(method)
 
     def fetch_weenie_tabs(self):
@@ -373,6 +378,16 @@ class Handoff:
         if fn is None:
             return {"tab": None, "said": NO_RECEIVER}
         return fn(path, dict(look))
+
+    def send_save_weenie(self, tab):
+        """Save one open weenie tab (one of `fetch_weenie_tabs`) through its own Save, as its File ▸ Save
+        does (the Appearance editor's Save, the look put on it): {"saved": whether the
+        weenie is in its file now, "said": its line, why not when not}."""
+        call = self._tab_call() if self._tab_call else None
+        got = call(tab, "save", None) if call is not None else None
+        if not isinstance(got, dict):
+            return {"saved": False, "said": NOT_SAVED_GONE}
+        return {"saved": bool(got.get("saved")), "said": got.get("said") or ""}
 
     def accept_new_weenie_look(self, method):
         """Register the shell's bound method taking a look as `accept_new_weenie`'s: the New weenie

@@ -28,7 +28,12 @@ on-disk cache) and its loose `.es` files.
 its name picked for typing - a quest row's name is its file's, and Save writes the new name's file
 and leaves the old one until "Delete the old file too" - so nothing is renamed on disk
 from here; and Delete, the file to the bin after one question naming it, refused while a tab holds
-its changes, a clean tab open on it closed with it.
+its changes, a clean tab open on it closed with it. On a quest row and an event (not the treasure
+tables' or recipes' folders, which share this class: `duplicates`), Duplicate too: the New window titled "Duplicate quest
+row" (or event), its name box holding the original's name; on Create the copy is written beside the
+original as a new file (`write_copy`: the row as the original's file holds it under the new name, written
+as ACE's writer writes it, Last Modified now, the original's line ending kept), never over a file there,
+and opened as its tab. The Quest row and Event tabs' Edit ▸ Duplicate does the same (`rowtab.py`).
 
 **A new row's name** (`NameWindow`): the row's own rules (`core.questevent.blocking`: one word,
 CamelCase, an underscore fine in a quest's name or an event's, nothing a file name or the SQL cannot hold) and
@@ -79,6 +84,14 @@ WHY_EMPTY = "Type a name"
 WHY_TAKEN = "{file} is already in the folder: open it from Explorer ▸ {where}, or pick another name"
 NO_PROJECT_NEW = "{new} needs a project: pick one with the Project picker on the top bar"
 NO_FOLDER_NEW = "{new} needs a project with a folder: Project ▸ Project folders ▸ Assign to current project… gives it one"
+# Duplicate: the New window filled from the original, the copy written beside it
+DUPLICATE = "Duplicate"
+DUPLICATE_TIP = "A copy of this {noun} under a new name: written as a new file beside it, opened as a tab"
+DUP_TITLE = "Duplicate {noun}"
+DUP_NONE = "No copy made."
+DUP_DONE = "Made {file} in {folder}, a copy of {old}."
+DUP_FAILED = "No copy made: {why}."
+MAX_BYTES = 1 << 20                   # as the tabs read a row's file (`panels/questevent/fields.py`)
 # the right pane's Used by (`UseReader`)
 READING = "Reading the project…"
 WEENIE_WORDS = "{wcid} {name}"
@@ -123,12 +136,14 @@ class RowFolder(ProjectFolder):
     no_service, no_project, no_folders = NO_SERVICE, NO_PROJECT, NO_FOLDERS
     no_folder, none_found = NO_FOLDER, NONE_FOUND
     listing = staticmethod(listing)        # a kind with a number in its file's name lists it (`core/treasurerows.py`)
+    duplicates = False                     # Duplicate offered: quest rows and events only
 
     def __init__(self, services):
         super().__init__(services)
         self.w = words(self.kind)
         self.title, self.opens = self.w["title"], self.w["tab"]
         self.confirm = self._ask           # a suite answers for him by replacing these
+        self.ask_name = lambda folder, start: ask_name(None, self.kind, folder, start)
         self.bin = lambda path: QFile.moveToTrash(path)
 
     def folder(self):
@@ -151,13 +166,45 @@ class RowFolder(ProjectFolder):
         return act
 
     def menu_rows(self, path, host):
-        """Open (bold), Rename… and Delete. `host` is the window: it opens, finds and closes tabs and
-        says a line."""
+        """Open (bold), Duplicate (a quest row's and an event's, `duplicates`), Rename… and Delete. `host`
+        is the window: it opens, finds and closes tabs and says a line."""
         opener = self._action(OPEN, OPEN_TIP, lambda: host.open_item(self.owner, path, part=self.opens))
         ren = self._action(RENAME, RENAME_TIP, lambda: self.rename(path, host))
         dele = self._action(DELETE, DELETE_TIP, lambda: self.delete(path, host))
         self._actions = [opener, ren, dele]   # they live as long as the menu they are in
-        return [rightclick.Row(opener, bold=True), rightclick.Row(ren), rightclick.Row(dele)]
+        rows = [rightclick.Row(opener, bold=True)]
+        if self.duplicates:
+            dup = self._action(DUPLICATE, DUPLICATE_TIP, lambda: self.duplicate(path, host))
+            self._actions.append(dup)
+            rows.append(rightclick.Row(dup))
+        return rows + [rightclick.Row(ren), rightclick.Row(dele)]
+
+    def duplicate(self, path, host):
+        """Duplicate: the name asked in the New window filled from this row, the copy written beside it
+        (`write_copy`) and opened as its tab. The tab id, or None with the line saying why."""
+        folder = os.path.dirname(path)
+        try:
+            start = read_row(path, self.kind).name
+        except Exception as exc:   # noqa: BLE001 - said, nothing made
+            host.say(DUP_FAILED.format(why=f"{os.path.basename(path)} could not be read ({exc})"))
+            return None
+        name = self.ask_name(folder, start)
+        if not name:
+            host.say(DUP_NONE)
+            return None
+        try:
+            new = write_copy(path, self.kind, name)
+        except Exception as exc:   # noqa: BLE001 - said, nothing made
+            host.say(DUP_FAILED.format(why=getattr(exc, "strerror", None) or exc))
+            return None
+        projects = host.services.get("projects")
+        if projects is not None and hasattr(projects, "wrote"):
+            projects.wrote(new)              # the one door every save goes through
+        self.touched()
+        tid = host.open_item(self.owner, new, part=self.opens)
+        host.say(DUP_DONE.format(file=os.path.basename(new), folder=pathsay.said(folder),
+                                 old=os.path.basename(path)))
+        return tid
 
     def rename(self, path, host):
         """The row's tab, opened or shown, its name picked for typing. The tab id, or None."""
@@ -198,11 +245,47 @@ class QuestRowFolder(RowFolder):
     """Explorer ▸ Quests ▸ Quest rows."""
     kind = qe.QUEST
     shelf, shelf_at = SHELF, 1
+    duplicates = True
 
 
 class EventFolder(RowFolder):
     """Explorer ▸ Events (piece 2): a top folder of its own, after the Quests shelf."""
     kind = qe.EVENT
+    duplicates = True
+
+
+# ---- Duplicate: a copy of a row's file under a new name ---------------------------------------
+def read_row(path, kind):
+    """(the row a file holds). Raises with why in words, as the tabs read it."""
+    if os.path.getsize(path) > MAX_BYTES:
+        raise qe.RowError("it is over 1 MB: not a quest or event file")
+    with open(path, "rb") as fh:
+        return qe.read(fh.read().decode("utf-8-sig"), kind)
+
+
+def write_copy(path, kind, name, folder=None):
+    """A copy of the row file `path` under `name`, written as a new file into `folder` (the
+    original's when None): the row as the file holds it, its name changed and Last Modified now,
+    as ACE's writer writes it, with the original's line ending. Never over a file there
+    (`FileExistsError`, said). Its path."""
+    with open(path, "rb") as fh:
+        text = fh.read().decode("utf-8-sig")
+    if len(text) > MAX_BYTES:
+        raise qe.RowError("it is over 1 MB: not a quest or event file")
+    row = qe.read(text, kind)
+    row.name, row.last_modified = name, qe.now()
+    stop = qe.blocking(row)
+    if stop:
+        raise qe.RowError(stop[0])
+    folder = folder or os.path.dirname(path)
+    new = os.path.join(folder, qe.file_name(row))
+    if os.path.exists(new):
+        raise FileExistsError(WHY_TAKEN.format(file=os.path.basename(new), where=words(kind)["where"]))
+    out = qe.sql_of(row)
+    if "\r\n" in text:
+        out = out.replace("\n", "\r\n")
+    safewrite.write_text(new, out, newline="", exclusive=True)
+    return new
 
 
 # ---- the New window: a name only --------------------------------------------------------------
@@ -227,17 +310,22 @@ def check_name(text, kind, folder):
 
 class NameWindow(QDialog):
     """A new row's name, the file Save will write under it shown; Create greyed while the name is
-    refused, the reason shown."""
+    refused, the reason shown. `start`: Duplicate's, the original's name filled in, picked for typing,
+    the window titled "Duplicate <noun>"."""
 
-    def __init__(self, kind, folder, parent=None):
+    def __init__(self, kind, folder, parent=None, start=None):
         super().__init__(parent)
         self.kind, self.folder, self.w = kind, folder, words(kind)
         self.answer = None
-        self.setWindowTitle(NEW_TITLE.format(noun=self.w["noun"]).capitalize().replace("new", "New"))
+        title = DUP_TITLE if start is not None else NEW_TITLE
+        self.setWindowTitle(title.format(noun=self.w["noun"]).capitalize().replace("new", "New"))
         v = QVBoxLayout(self)
         v.addWidget(QLabel(NAME))
         self.name = QLineEdit()
         self.name.setPlaceholderText(NAME_HINT)
+        if start is not None:
+            self.name.setText(start)
+            self.name.selectAll()
         v.addWidget(self.name)
         self.where = QLabel("")
         self.where.setWordWrap(True)
@@ -276,9 +364,9 @@ class NameWindow(QDialog):
             self.accept()
 
 
-def ask_name(parent, kind, folder):
-    """Show the small window; the name chosen, or None."""
-    box = NameWindow(kind, folder, parent)
+def ask_name(parent, kind, folder, start=None):
+    """Show the small window (`start`: Duplicate's, the original's name); the name chosen, or None."""
+    box = NameWindow(kind, folder, parent, start)
     box.exec()
     return box.answer
 

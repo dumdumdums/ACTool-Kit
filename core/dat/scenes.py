@@ -305,6 +305,7 @@ class Builder:
                 scene.batches.append((p.index, key, meshes.pack(floats), len(floats) // meshes.FLOATS_PER_VERTEX))
             scene.parts.append((p.index, p.gfx_id, surfs, p.triangles))
         scene.centre, scene.radius = meshes.bounds(parts)
+        scene.box = meshes.box(parts)
         if "effects" in req and req.get("setup"):
             key = scene.effects_key = (req["setup"], req.get("placement", 0))
             if tuple(req["effects"] or ()) != key:
@@ -579,6 +580,7 @@ class Scene:
         self.looks = {}           # look key -> meshes.Look
         self.missing = []         # (part index, model id not in the dat)
         self.centre, self.radius = (0.0, 0.0, 0.0), 1.0
+        self.box = None           # (low, high) corners round every part, None for no mesh
         self.default_script = 0   # a Setup's default PhysicsScript (0x33...), 0 for none
         self.default_tables = (0, 0, 0)   # its default MotionTable, SoundTable and PhysicsScriptTable, 0 for none
         self.effects = None       # core.dat.particles.Gathered, when read for this request

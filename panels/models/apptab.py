@@ -27,7 +27,13 @@ a default of 0 leaves the weenie's own, said in the line. Nothing else: the look
 (`tailor.Note.properties`), which carry another template's rows only for a template opened, and opening
 one forgets the weenie. The weenie's tab closed since, it warns and
 asks (`ask_reopen`): Yes opens it again and puts the look on it there (`send_look_reopen`), No puts it
-on nothing. The status bar and Activity say what happened in one line. A tab not opened from a weenie
+on nothing. Then the weenie is saved too, through its tab's own Save (`core.handoff.send_save_weenie`): at once when the look's edit
+is its only one; when its tab had other edits not saved, asked first: "Save the
+weenie" with all its edits, or "Leave it unsaved" with the look on it. A save refused or failed (a
+problem that stops it, a WCID question answered "Go back") leaves the look saved and on the weenie
+unsaved, the line saying why. A weenie opened again still being read saves itself once the look is on
+it (`save_after`). A look the weenie already wears saves nothing. The status bar and Activity say what
+happened in one line. A tab not opened from a weenie
 saves as before (`quick_save`). "Back to my view" goes back to the weenie tab the look came from while
 it is open. Its Textures and Colours are the
 cleaner ones (`cleaner.py`, through `texture_class` and `wear_class`). Here the panel's parts are
@@ -46,7 +52,11 @@ taken out of its own layout and placed in the frame's panes:
 - **The middle**: a row with "← Back to my view", "Clothing mod" and "Make base weenie" (item 25 of his
   Dec 7 walkthrough: a copy of the first Base ACE weenie with the Setup shown, written into the current
   project at once under its next free WCID and opened as a weenie tab, `make_base_weenie`,
-  `core/weenie/baseweenie.py`; nothing of the look built here goes on it), the look's name and ClothingBase
+  `core/weenie/baseweenie.py`; nothing of the look built here goes on it), on a look sent from a weenie
+  "Put this model on <weenie>": the Setup shown and its own
+  MotionTable, SoundTable and PhysicsEffectTable, as Save takes them for a switched model (`_with_tables`),
+  set on that weenie's tab as an edit, one Undo step there, no file written and the weenie not saved;
+  greyed for a body wearing an item; its tab closed since, asked as Save asks; the look's name and ClothingBase
   id at the right (the Templates heading's Name and ClothingBase); then the panel's centre - the base in 3D
   with its row of tools under it, the parts, the picked part's surfaces, "Put this part back",
   "Textures" and the swaps - and the panel's status line. The line of what is loaded goes to the
@@ -99,8 +109,9 @@ BACK = "← Back to my view"
 BACK_TIP = "The tab you came from, with your panes as you left them"
 # Save on a look sent from a weenie: saved, then put on that weenie
 SAVE_ON = "Save, and put on {who}"
-SAVE_ON_TIP = ("Save the look into the mod's folder (live on the server at once) and put it on {who}, the "
-               "weenie you pressed \"Edit appearance\" on: set on its tab as an edit, not saved there")
+SAVE_ON_TIP = ("Save the look into the mod's folder (live on the server at once), put it on {who}, the "
+               "weenie you pressed \"Edit appearance\" on, and save {who} too - asked first when its tab has "
+               "other edits not saved")
 PUT_SAVED = "Saved 0x{cid:08X} and put on {who} - the weenie is not saved."
 PUT_PLAIN = "Put on {who}: the look needed no ClothingBase of its own, so no file was written - the weenie is not saved."
 PUT_HAD = "Saved 0x{cid:08X}; {who} already wears it - nothing changed on the weenie."
@@ -113,6 +124,15 @@ PUT_KEPT = "; {names} kept (the model has none of its own)"
 # own defaults in the order `core.dat.scenes.Scene.default_tables` keeps them
 SETUP_TABLES = (("MotionTable", 2), ("SoundTable", 3), ("PhysicsEffectTable", 22))
 PUT_REFUSED = "{saved}; not put on {who}: {why}"
+# the weenie saved too, after the look is put on it: what ends the line
+WEENIE_SAVED = " - the weenie is saved too."
+WEENIE_KEPT = " - the weenie is not saved: it had other edits not saved, and you left it unsaved."
+WEENIE_NOT_SAVED = " - the weenie is not saved: {why}."
+WEENIE_WHY = "its Save did not go ahead"     # its Save stopped with nothing said on its line
+ASK_SAVE_TITLE = "Save {who} too?"
+ASK_SAVE = ("{line}\n\n{who} already had other edits not saved before the look went on it.\n\nSave {who} now, "
+            "with all its edits? Or leave it unsaved, the look on it as an edit?")
+ASK_SAVE_YES, ASK_SAVE_NO = "Save the weenie", "Leave it unsaved"
 REOPEN_TITLE = "Put the look on {who}?"
 REOPEN_ASK = ("{saved}\n\nThe tab of {who}, the weenie you started on, was closed since you pressed "
               "\"Edit appearance\".\n\nOpen {who} again and put the look on it? It is set there as an edit, "
@@ -120,7 +140,8 @@ REOPEN_ASK = ("{saved}\n\nThe tab of {who}, the weenie you started on, was close
 REOPEN_NO = "{saved}; not put on {who}: its tab was closed."
 REOPEN_NO_FILE = "{saved}; not put on {who}: its tab was closed, and it has no file to open again."
 REOPENED = "{saved}; {who} opened again and the look put on it - the weenie is not saved."
-REOPEN_READING = "{saved}; {who} opened again: the look goes on it once it is read - the weenie is not saved."
+REOPEN_READING = ("{saved}; {who} opened again: the look goes on it once it is read{words}, and the weenie is "
+                  "saved then.")
 WORDS_SAVED = "Saved 0x{cid:08X}"
 WORDS_PLAIN = "No file was needed"
 READ_ONLY = ("Not saved: {who} is open read-only, so it cannot take the look. Save it as a template on the "
@@ -134,6 +155,24 @@ LOOK_NONE = "No look named yet"
 # a copy of the first Base ACE weenie with the shown Setup, written into the project at once
 # (`core.weenie.baseweenie`), then opened as a weenie tab
 BASE_WEENIE = "Make base weenie"
+# the model shown put on the weenie it came from: its Setup and the Setup's own MotionTable, SoundTable and PhysicsEffectTable (`_with_tables`), as an
+# edit on that weenie's tab, one Undo step there; nothing of the look, no file written
+PUT_MODEL = "Put this model on {who}"
+PUT_MODEL_TIP = ("Set Setup 0x{setup:08X} on {who}, with the model's own MotionTable, SoundTable and "
+                 "PhysicsEffectTable, as an edit on its tab (one Undo step there). Nothing of the look goes "
+                 "on it and nothing is saved: Save saves it")
+PUT_MODEL_WEAR = ("A body wearing an item is shown: pick a Setup in the Base library to put on {who} "
+                  "(\"All Setups (by id)\")")
+PUT_MODEL_WAIT = "The model is still being read"
+PUT_MODEL_DONE = "Put Setup 0x{setup:08X} on {who}{words} - the weenie is not saved."
+PUT_MODEL_HAD = "{who} already has Setup 0x{setup:08X}: nothing changed on the weenie."
+PUT_MODEL_NOT = "Not put on {who}: {why}"
+MODEL_REOPEN_TITLE = "Put the model on {who}?"
+MODEL_REOPEN_ASK = ("The tab of {who}, the weenie you started on, was closed since you pressed \"Edit "
+                    "appearance\".\n\nOpen {who} again and put Setup 0x{setup:08X} on it? It is set there as "
+                    "an edit, not saved.")
+MODEL_REOPEN_NO = "Not put on {who}: its tab was closed."
+MODEL_REOPENED = "{who} opened again and Setup 0x{setup:08X} put on it{words} - the weenie is not saved."
 BASE_MADE = "{made}. {opened}"
 TAB_K = K + "tab."                    # its own splitters: the panel's are laid out otherwise
 PARTS_BAR = "partsBar"                # the splitter between the body diagram and the picked part's detail
@@ -177,6 +216,7 @@ class AppearanceTab(ModelsPanel):
         self.closed = False
         self.ask_reopen = lambda title, text: ask_warned(self, title, text)    # a test answers for him
         self.ask_base_check = lambda title, text: ask_anyway(self, title, text)  # a test answers for him
+        self.ask_save_weenie = lambda title, text: ask_save(self, title, text)   # a test answers for him
         self._base_kinds = {}         # a Base ACE WCID -> its kind, or (None, why it cannot be read)
         self.save_on = FileRow(SAVE_ON.format(who="the weenie"), self, lambda: self.save_to_weenie())
         self._lay_out()
@@ -304,7 +344,10 @@ class AppearanceTab(ModelsPanel):
         head.setContentsMargins(0, 0, 0, 0)
         self.base_b = QPushButton(BASE_WEENIE)
         self.base_b.clicked.connect(lambda _c=False: self.make_base_weenie())
-        for w in (self.back_b, self.use_mod, self.one_body, self.base_b):
+        self.put_model_b = QPushButton(PUT_MODEL.format(who="the weenie"))
+        self.put_model_b.clicked.connect(lambda _c=False: self.put_model())
+        self.put_model_b.hide()       # only for a look sent from a weenie (`_put_model_lights`)
+        for w in (self.back_b, self.use_mod, self.one_body, self.base_b, self.put_model_b):
             head.addWidget(w)
         head.addWidget(self.look_line, 1)
         v.addLayout(head)
@@ -496,23 +539,116 @@ class AppearanceTab(ModelsPanel):
             if not self.ask_reopen(REOPEN_TITLE.format(who=who), REOPEN_ASK.format(saved=saved + ".", who=who)):
                 return self._say_line(REOPEN_NO.format(saved=saved, who=who))
             path = src.get("file")
-            got = handoff.send_look_reopen(path, look) if path and handoff is not None else None
+            # still being read, the tab saves itself once the look is on it (`save_after`)
+            got = handoff.send_look_reopen(path, dict(look, save_after=True)) if path and handoff is not None else None
             if not got or got.get("tab") is None:
                 return self._say_line(REOPEN_NO_FILE.format(saved=saved, who=who) if not path else
                                       PUT_REFUSED.format(saved=saved, who=who, why=(got or {}).get("said", "")))
             if self.source is not None and self.source.get("wcid") == src.get("wcid"):
                 self.source["tab"] = got["tab"]       # Back to my view, and the next Save, go to it now
-            words = REOPEN_READING if got.get("waiting") else REOPENED
-            return self._say_line(_with_words(words.format(saved=saved, who=who), setup_words))
+            if got.get("waiting"):
+                return self._say_line(REOPEN_READING.format(saved=saved, who=who, words=setup_words))
+            line = _with_words(REOPENED.format(saved=saved, who=who), setup_words)
+            if str(got.get("said", "")).startswith("Set "):
+                line = self._then_save(got["tab"], who, line, got.get("unsaved"))
+            return self._say_line(line)
         said = handoff.send_look_to(there["tab"], look)
         if said.startswith("Set "):
             line = _with_words(PUT_SAVED.format(cid=cid, who=who) if cid else PUT_PLAIN.format(who=who),
                                setup_words)
+            line = self._then_save(there["tab"], who, line, there.get("unsaved"))
         elif "already" in said:
             line = PUT_HAD.format(cid=cid, who=who) if cid else PUT_HAD_PLAIN.format(who=who)
         else:
             line = PUT_REFUSED.format(saved=saved, who=who, why=said)
         return self._say_line(line)
+
+    def _then_save(self, tab, who, line, unsaved):
+        """The look on the weenie's tab: the weenie saved too, through that tab's own Save
+        (`core.handoff.send_save_weenie`). When the
+        tab had other edits not saved (`unsaved`) he is asked first: save it with all its edits, or leave
+        it unsaved with the look on it. A save refused or failed leaves the look on it unsaved,
+        the line saying why. `line` ends " - the weenie is not saved."; the line as it ends now."""
+        lead = line[:-len(NOT_SAVED)] if line.endswith(NOT_SAVED) else line.rstrip(".")
+        if unsaved and not self.ask_save_weenie(ASK_SAVE_TITLE.format(who=who),
+                                                ASK_SAVE.format(line=lead + ".", who=who)):
+            return lead + WEENIE_KEPT
+        handoff = self.services.get("handoff")
+        got = handoff.send_save_weenie(tab) if handoff is not None else {"saved": False, "said": ""}
+        if got["saved"]:
+            return lead + WEENIE_SAVED
+        why = (got.get("said") or "").strip()
+        why = why[len("Not saved: "):] if why.startswith("Not saved: ") else why
+        return lead + WEENIE_NOT_SAVED.format(why=why.rstrip(".") or WEENIE_WHY)
+
+    # ---- the model shown put on the weenie it came from ------------
+    def _model_offer(self):
+        """(the Setup shown and its default tables, the button's tip) or (None, why it is greyed)."""
+        who = self.source["name"] if self.source is not None else "the weenie"
+        t = self.target
+        if t is not None and t[0] == "wear":
+            return None, PUT_MODEL_WEAR.format(who=who)
+        if t is None or t[0] != "setup":
+            return None, "Nothing is shown to put on it: pick a Setup in the Base library first"
+        tables = self._setup_tables()
+        if tables is None:
+            return None, PUT_MODEL_WAIT
+        return tables, PUT_MODEL_TIP.format(setup=t[1], who=who)
+
+    def _put_model_lights(self):
+        """"Put this model on <weenie>": shown only on a look sent from a weenie, lit with
+        what it would set, or greyed with why not."""
+        b = getattr(self, "put_model_b", None)
+        if b is None or self.closed:
+            return
+        src = self.source
+        if src is None or not src.get("wcid"):
+            b.hide()
+            return
+        tables, words = self._model_offer()
+        b.setText(PUT_MODEL.format(who=src["name"]))
+        b.setEnabled(tables is not None)
+        b.setToolTip(words)
+        b.show()
+
+    def put_model(self):
+        """"Put this model on <weenie>": the Setup shown, with its own MotionTable, SoundTable
+        and PhysicsEffectTable as Save takes them for a switched model (`_with_tables`), set on the weenie he
+        pressed "Edit appearance" on, as an edit on its tab, one Undo step there. Nothing of the look, no
+        file written, the weenie not saved. Its tab closed since: asked whether to open it again, as Save
+        asks. Says what it did in one line."""
+        src = self.source
+        if src is None or not src.get("wcid"):
+            return self._say_line("No weenie to put the model on: press \"Edit appearance\" on a weenie's tab")
+        who = src["name"]
+        tables, why = self._model_offer()
+        if tables is None:
+            self._put_model_lights()
+            return self._say_line(PUT_MODEL_NOT.format(who=who, why=why))
+        setup = tables[0]
+        handoff = self.services.get("handoff")
+        there = self._started()
+        had = src.get("setup") if there is None else there.get("setup")
+        rows, words = self._with_tables([("weenie_properties_d_i_d", 1, setup)], tables, setup, had)
+        look = {"name": who, "source": "the Appearance editor", "rows": rows}
+        if there is None:
+            title = MODEL_REOPEN_TITLE.format(who=who)
+            if not self.ask_reopen(title, MODEL_REOPEN_ASK.format(who=who, setup=setup)):
+                return self._say_line(MODEL_REOPEN_NO.format(who=who))
+            path = src.get("file")
+            got = handoff.send_look_reopen(path, look) if path and handoff is not None else None
+            if not got or got.get("tab") is None:
+                return self._say_line(PUT_MODEL_NOT.format(who=who, why=(got or {}).get("said") or
+                                                           "its tab was closed, and it has no file to open again"))
+            if self.source is not None and self.source.get("wcid") == src.get("wcid"):
+                self.source.update(tab=got["tab"])      # its next press and Save go to it
+            return self._say_line(MODEL_REOPENED.format(who=who, setup=setup, words=words))
+        said = handoff.send_look_to(there["tab"], look)
+        if said.startswith("Set "):
+            return self._say_line(PUT_MODEL_DONE.format(who=who, setup=setup, words=words))
+        if "already" in said:
+            return self._say_line(PUT_MODEL_HAD.format(who=who, setup=setup))
+        return self._say_line(PUT_MODEL_NOT.format(who=who, why=said))
 
     def _say_line(self, text):
         """One line: the tab's status line, the Templates heading's, and the window's status bar (and so
@@ -565,6 +701,7 @@ class AppearanceTab(ModelsPanel):
     def _view_words(self):
         super()._view_words()         # every scene shown and every look sent comes through here
         self._base_lights()
+        self._put_model_lights()
 
     def _shelf_ready(self, got):
         if got.get("library") != "project":
@@ -827,6 +964,17 @@ def ask_warned(parent, title, text):
     box = prompts.warning_box(parent, title, text, QMessageBox.Yes | QMessageBox.No)
     box.setDefaultButton(QMessageBox.No)
     return box.exec() == QMessageBox.Yes
+
+
+def ask_save(parent, title, text):
+    """Save the weenie too, or leave it unsaved (`_then_save`): a warning, the default "Leave it unsaved"
+    (`core.prompts.warning_box`). True to save."""
+    box = prompts.warning_box(parent, title, text)
+    yes = box.addButton(ASK_SAVE_YES, QMessageBox.AcceptRole)
+    no = box.addButton(ASK_SAVE_NO, QMessageBox.RejectRole)
+    box.setDefaultButton(no)
+    box.exec()
+    return box.clickedButton() is yes
 
 
 def build(services, tab_id, opener=None):

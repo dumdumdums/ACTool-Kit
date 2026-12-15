@@ -2,9 +2,10 @@
 
 Two tabs, because they answer two different questions.
 
-  Reference  what actions exist and how each line is written. This is what the
-             dropdowns used to tell you, and it is built from the same tables the
-             parser uses so it cannot drift from what compiles.
+  Reference  what actions, blocks and named words (Delay, Extent...) exist, what
+             each does, and how each line is written. This is what the dropdowns
+             used to tell you, and it is built from the same tables the parser
+             uses so it cannot drift from what compiles (`core.weenie.emotedocs`).
   Snippets   `.es` files you keep in a folder, to paste from.
 
 Everything here inserts at the cursor rather than replacing the editor: a library
@@ -195,9 +196,9 @@ class EmoteLibrary(QTabWidget):
     def load_reference(self):
         rows = []
         for kind, name, line in emotedocs.entries():
-            describe = (emotedocs.describe_category if kind == "category"
-                        else emotedocs.describe_action)
-            label = f"{name}" if kind == "action" else f"{name}  (block)"
+            describe = {"category": emotedocs.describe_category,
+                        "word": emotedocs.describe_word}.get(kind, emotedocs.describe_action)
+            label = {"action": name, "word": f"{name}  (word)"}.get(kind, f"{name}  (block)")
             rows.append((label, (lambda n=name, d=describe: d(n)), line + "\n"))
         self.reference.set_rows(rows)
         return len(rows)

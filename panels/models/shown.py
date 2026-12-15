@@ -16,6 +16,14 @@ dresses a body is shown worn instead, on the base's body when it has a look for 
 first it fits, the parts it puts on marked; its ground Setup is under "All Setups (by id)".
 The donor shown is dropped the moment another is asked for, so nothing is taken from one
 no longer shown, and one that cannot be drawn says so and offers no parts.
+
+**A player for size**: "Show a player for size" over the view stands the human
+male player body (`PLAYER_SETUP`, Base ACE's 1 Clay's Setup) beside the model, drawn by the view
+(core.view3d `set_beside`: to its side, on the same ground, facing the same way, the camera taking
+both in). Its Scene is built on the worker as any Setup's, bare and in its rest pose, once per dat
+(`show_player`), and kept; ticking it again only hands the view what is kept. It is a reference only:
+nothing of it is in the swaps, a template, a ClothingBase, a weenie or the unsaved look, and it is
+never picked. With no dat, or a dat without that Setup, the box is greyed and its tip says why.
 """
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon, QImage, QPixmap
@@ -23,7 +31,8 @@ from core import settings
 from core.dat import slots
 from core.dat.scenes import Scene
 from core.weenie import appearance as looks
-from .common import BASE, DONOR, FX_KINDS, K, NEEDS_DAT, NO_EDITS, THUMB
+from .common import (BASE, DONOR, FX_KINDS, K, NEEDS_DAT, NO_EDITS, PLAYER, PLAYER_NO_DAT, PLAYER_NOT_IN_DAT,
+                     PLAYER_SETUP, PLAYER_TIP, THUMB)
 
 
 class Shown:
@@ -81,6 +90,9 @@ class Shown:
     def _scene(self, scene):
         if scene.view == DONOR:
             self._donor_scene(scene)
+            return
+        if scene.view == PLAYER:
+            self._player_scene(scene)
             return
         if scene.number != self.number:
             return
@@ -192,6 +204,58 @@ class Shown:
         settings.save_value(K + "highres", bool(on))
         self._ask()
         self._ask_donor()
+        if self.player_scene is not None:
+            self.player_scene = None          # read again in the pictures now asked for
+            self.show_player()
+
+    # ---- a player for size -----------------------------------
+    def _player_state(self):
+        """Grey "Show a player for size" with why when there is no dat or no player body in it;
+        a dat read drops the body kept from the one before, and shows this one's if ticked."""
+        index = self.index
+        if index is None:
+            why = PLAYER_NO_DAT
+        elif PLAYER_SETUP not in index["setups"]:
+            why = PLAYER_NOT_IN_DAT
+        else:
+            why = ""
+        self.player_box.setEnabled(not why)
+        self.player_box.setToolTip(why or PLAYER_TIP)
+        self.player_scene = None
+        self.view.set_beside(None)
+        self.show_player()
+
+    def _player_toggled(self, on):
+        settings.save_value(K + "playersize", bool(on))
+        self.show_player()
+
+    def show_player(self):
+        """The player body beside the model when the box is ticked (and may be), else nothing.
+        Its Scene is asked of the worker once per dat and kept."""
+        if not (self.player_box.isChecked() and self.player_box.isEnabled()):
+            self.view.set_beside(None)
+            return
+        if self.player_scene is not None:
+            self.view.set_beside(self.player_scene)
+            return
+        self.player_number += 1
+        self.want.emit({"view": PLAYER, "number": self.player_number, "setup": PLAYER_SETUP,
+                        "highres": self.high.isChecked(), "dat": self.dat_path})
+
+    def _player_failed(self, number, why):
+        """The player body would not draw from this dat: the box greyed, its tip saying why."""
+        if number != self.player_number:
+            return
+        self.player_box.setEnabled(False)
+        self.player_box.setToolTip(f"{PLAYER_NOT_IN_DAT} ({why})")
+        self.view.set_beside(None)
+
+    def _player_scene(self, scene):
+        if scene.number != self.player_number or scene.request.get("dat") != self.dat_path:
+            return                            # overtaken, or of a dat no longer read
+        self.player_scene = scene
+        if self.player_box.isChecked() and self.player_box.isEnabled():
+            self.view.set_beside(scene)
 
     def _pose(self, *_a):
         if self._filling or self.pose.currentData() is None:

@@ -14,6 +14,19 @@ ICON = 48
 THUMB = 96
 ROW = QSize(10, ICON + 4)
 BASE, DONOR = "base", "donor"
+PLAYER = "player"                 # the player body shown beside the base for size (`Shown.show_player`)
+# The human male player body stood beside the model for size: the
+# Setup (PropertyDataId 1) of Base ACE's weenie 1 "Clay", class `human`, the human male as Make base
+# weenie takes it (panels/models/CLAUDE.md, "Decided"). Read from the toolkit's own Base ACE library
+# (core.baselib; ACE-World-16PY 8bcf8f5, "Database/3-Core/9 WeenieDefaults/SQL/Creature/Human/
+# 00001 Clay.sql": `VALUES (1,   1, 0x02000001) /* Setup */`).
+PLAYER_SETUP = 0x02000001
+PLAYER_BOX = "Show a player for size"
+PLAYER_TIP = ("Stand the human male player body (Setup 0x02000001, Base ACE's 1 Clay) beside the model, "
+              "at its true size, feet on the same ground and facing the same way. Only to judge size: "
+              "it is never part of the look and nothing of it is saved")
+PLAYER_NO_DAT = "Needs the client dat to draw the player body: set it in Folders ▸ Client portal dat"
+PLAYER_NOT_IN_DAT = "This dat has no player body to draw: Setup 0x02000001 is not in it, or would not read"
 THUMB_ROLE = Qt.UserRole + 1          # the id whose thumbnail a row shows
 
 # the libraries a list shows, in the order offered; the raw lists by

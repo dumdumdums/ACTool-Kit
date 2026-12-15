@@ -8,7 +8,8 @@ Encounters panel's script pane beside the Build page's boxes. A panel may import
 own: the Weenie panel its Load/Save buttons, its library and its applying as you
 type; the Encounters panel its heading, its applying as he pauses and its draft.
 
-* `ScriptEditor` - the text (monospaced, unwrapped, tabs four spaces) over the
+* `ScriptEditor` - the text (monospaced, unwrapped, tabs four spaces, coloured by
+  `core.scriptcolour`, which is character formatting and never an edit) over the
   list of what is wrong with it: syntax errors first, each with its line (a
   click goes there), then what the emote rules (`core.weenie.emoterules`) make
   of a script that compiles. `show_text` puts text in without counting as an
@@ -37,7 +38,7 @@ from PySide6.QtGui import QColor, QTextCursor
 from PySide6.QtWidgets import (QListWidget, QListWidgetItem, QPlainTextEdit, QSplitter, QStackedWidget,
                                QVBoxLayout, QWidget)
 
-from core import safewrite, settings, theme
+from core import safewrite, scriptcolour, settings, theme
 from core.weenie.emoterules import check as check_emotes
 from core.weenie.emotescript import INDENT, parse, tabs_to_spaces
 
@@ -187,6 +188,7 @@ class ScriptEditor(QWidget):
         self.editor.setTabStopDistance(4 * self.editor.fontMetrics().horizontalAdvance(" "))
         self.editor.textChanged.connect(self._changed)
         self.editor.setMinimumSize(40, 40)
+        scriptcolour.attach(self.editor)
 
         self.problems = QListWidget()
         self.problems.setAlternatingRowColors(True)

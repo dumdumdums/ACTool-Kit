@@ -190,7 +190,8 @@ from .worker import Shelf, Worker
 from .common import (ALL_MODELS, ALL_SETUPS, ANIMATED, BASE, BASE_KEY, BASE_LIBRARIES, CANNOT_NAME, CREATURES,
                      DONOR_LIBRARIES, DONOR_SHARES, DONOR_VIEW_LEAST, Elided, GEAR, ICON, K, KIND_KEY, mod_file_ids,
                      MORE, NO_EDITS, NO_PROJECT, NO_TABLE, NO_TABLE_ALONE, NOTHING_CHANGED, OBJECTS, OWN_TABLE,
-                     PICK_PROJECT, PLAY_RATE, PROJECT, PROJECT_KEY, QUICK_SAVE, ROW, THUMB, WEENIE_LIBRARIES)
+                     PICK_PROJECT, PLAY_RATE, PLAYER, PLAYER_BOX, PLAYER_SETUP, PROJECT, PROJECT_KEY, QUICK_SAVE, ROW,
+                     THUMB, WEENIE_LIBRARIES)
 from .lists import FavouriteTools, id_list, Ids
 from .libraries import Libraries
 from .playing import Playing
@@ -444,6 +445,7 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         self.worker.scene_ready.connect(self._scene)
         self.worker.failed.connect(self._failed)
         self.worker.donor_failed.connect(self._donor_failed)
+        self.worker.player_failed.connect(self._player_failed)
         self.want_animation.connect(self.worker.animation)
         self.worker.animation_ready.connect(self._animation)
         self.want_effect.connect(self.worker.effect)
@@ -630,11 +632,19 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
                                     "model alone")
         self.effects_box.setChecked(settings.load_value(K + "effects", True, cast=bool))
         self.effects_box.toggled.connect(self._effects_toggled)
+        # the human male player body beside the model, for size: off to start,
+        # remembered; greyed, saying why, until a dat with that body is read (`Shown._player_state`)
+        self.player_box = QCheckBox(PLAYER_BOX)
+        self.player_box.setChecked(settings.load_value(K + "playersize", False, cast=bool))
+        self.player_box.toggled.connect(self._player_toggled)
+        self.player_scene = None          # the player body's Scene, read once per dat (`show_player`)
+        self.player_number = 0            # the newest asked for: an older answer is dropped
+        self._player_state()
         self.pose_label = QLabel("Pose:")
         self.pose_label.setVisible(False)     # shown only for a Setup with several poses
         self.pose.setVisible(False)
         for w in (self.pose_label, self.pose, reset_view, reset_all, self.high, self.highlight,
-                  self.effects_box):
+                  self.effects_box, self.player_box):
             row.addWidget(w)
         self.parts = PartMap(self.icon_of, fit=self.fit_parts)
         self.parts.picked.connect(self.pick_part)
@@ -936,6 +946,7 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         self.thumb_dir = index["thumbs"]
         self.thumbs, self.icons, self.asked = {}, {}, set()
         self.wear.set_index(index.get("bodies", []), index.get("clothing", {}))
+        self._player_state()              # another dat: its own player body, read again if ticked
         self._show_mod(index.get("mod") or self.mod)
         if self.pending_wear is not None:
             self.wear_item(self.pending_wear)

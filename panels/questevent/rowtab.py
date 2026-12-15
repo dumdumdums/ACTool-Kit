@@ -38,6 +38,10 @@ opening the template's file as a tab.
 box is one step. Modified is whether the row differs from its file (a new row always is), so undoing
 back to it clears Modified.
 
+**Edit ▸ Duplicate**: the Explorer's Duplicate from the tab (`duplicate`): the New
+window filled from the row as its file holds it, the copy written beside the file and opened as its tab;
+greyed on a new row with no file and on a read-only one. No key.
+
 The tab stays on the project it opened on (the file's, else the current one when made): its Source
 line, Used by and Save's folder are that project's, whatever the picker says later.
 
@@ -87,6 +91,7 @@ SAVE_TIP = "Write this {noun} to {file}"
 SAVE_AS_TIP = "Write this {noun} into a file you choose; this tab then holds that file"
 RELOAD_TIP = "Read this {noun} again from {file}"
 RELOAD_NEW = "A new {noun} has no file to read again"
+DUP_NO_FILE = "Duplicate starts from this {noun}'s file: save it first"
 TEMPLATE_WORDS = "Save as template…"
 TEMPLATE_TIP = "Write a copy of this {noun} into your templates folder. The one open is not changed."
 TEMPLATES_WORDS, TEMPLATES_TITLE = "{Noun} templates…", "{Noun} templates"
@@ -193,6 +198,7 @@ class RowTab(QWidget):
         self._templates_win = None
         # every question a suite can reach is an attribute it replaces
         self.ask_yes = lambda text: QMessageBox.question(self, self.w["tab"], text) == QMessageBox.Yes
+        self.ask_dup = lambda folder, start: QR.ask_name(self, self.kind, folder, start)   # Duplicate's window
         self.pick_save = lambda suggested: QFileDialog.getSaveFileName(
             self, SAVE_AS_WORDS.format(noun=self.noun), suggested, "SQL (*.sql)")[0]
         self.confirm_reload = None        # `core.fileact.may_reload`'s stand-in, for a suite
@@ -703,6 +709,7 @@ class RowTab(QWidget):
                                  tip=TEMPLATES_TIP.format(noun=n))
         self.undo_row = row("Undo", self.undo)
         self.redo_row = row("Redo", self.redo)
+        self.dup_row = row(QR.DUPLICATE, self.duplicate)
         self.discard_row = row(fileact.DISCARD, self.discard)
         self._light_rows()
 
@@ -724,6 +731,10 @@ class RowTab(QWidget):
         can = h.redo_words() is not None
         self.redo_row.setEnabled(can)
         self.redo_row.setToolTip(REDO_TIP.format(words=h.redo_words()) if can else NO_REDO)
+        has = bool(self.path) and not self.read_only
+        self.dup_row.setEnabled(has)
+        self.dup_row.setToolTip(self._ro_save() if self.read_only else
+                                (QR.DUPLICATE_TIP if has else DUP_NO_FILE).format(noun=n))
         self.discard_row.setEnabled(bool(self.path) and self.dirty)
         self.discard_row.setToolTip(NO_DISCARD_NEW.format(noun=n) if not self.path else
                                     DISCARD_TIP.format(noun=n) if self.dirty else NO_DISCARD.format(noun=n))
@@ -739,7 +750,38 @@ class RowTab(QWidget):
 
     def edit_rows(self):
         self._light_rows()
-        return [(self.undo_row, "undo"), (self.redo_row, "redo"), None, self.discard_row]
+        return [(self.undo_row, "undo"), (self.redo_row, "redo"), self.dup_row, None, self.discard_row]
+
+    def duplicate(self):
+        """Edit ▸ Duplicate: the Explorer's Duplicate from this tab - the name asked in
+        the New window filled from the row as its file holds it, the copy written beside the file
+        (`core.questrows.write_copy`) and opened as its tab; this tab's changes not saved are not in it.
+        The copy's path, or None with the line saying why."""
+        if self.read_only or not self.path:
+            self.tell(self._ro_save() if self.read_only else DUP_NO_FILE.format(noun=self.noun) + ".")
+            return None
+        try:
+            start = QR.read_row(self.path, self.kind).name
+        except Exception as exc:   # noqa: BLE001 - said, nothing made
+            self.tell(QR.DUP_FAILED.format(why=f"{os.path.basename(self.path)} could not be read ({exc})"))
+            return None
+        folder = os.path.dirname(self.path)
+        name = self.ask_dup(folder, start)
+        if not name:
+            self.tell(QR.DUP_NONE)
+            return None
+        try:
+            new = QR.write_copy(self.path, self.kind, name)
+        except Exception as exc:   # noqa: BLE001 - said, nothing made
+            self.tell(QR.DUP_FAILED.format(why=getattr(exc, "strerror", None) or exc))
+            return None
+        if self.projects is not None:
+            self.projects.wrote(new)              # the one door every save goes through
+        if self.opener is not None:
+            self.opener(new)
+        self.tell(QR.DUP_DONE.format(file=os.path.basename(new), folder=pathsay.said(folder),
+                                     old=os.path.basename(self.path)))
+        return new
 
     # ---- Undo and Redo -------------------------------------------------------------------------
     def _restore(self, got, words):

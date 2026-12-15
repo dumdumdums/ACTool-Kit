@@ -146,13 +146,21 @@ def motion(rest, now):
             0.0, 0.0, 0.0, 1.0)
 
 
-def bounds(parts):
-    """(centre, radius) around every part, or a unit sphere at the origin."""
+def box(parts):
+    """(low, high) corners of the box round every part, or None when no part has a mesh."""
     boxes = [(p.low, p.high) for p in parts if p.low is not None]
     if not boxes:
+        return None
+    return (tuple(min(b[0][i] for b in boxes) for i in range(3)),
+            tuple(max(b[1][i] for b in boxes) for i in range(3)))
+
+
+def bounds(parts):
+    """(centre, radius) around every part, or a unit sphere at the origin."""
+    got = box(parts)
+    if got is None:
         return (0.0, 0.0, 0.0), 1.0
-    lo = [min(b[0][i] for b in boxes) for i in range(3)]
-    hi = [max(b[1][i] for b in boxes) for i in range(3)]
+    lo, hi = got
     centre = tuple((lo[i] + hi[i]) / 2 for i in range(3))
     radius = max(math.dist(lo, hi) / 2, 1e-3)
     return centre, radius

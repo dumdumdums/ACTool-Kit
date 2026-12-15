@@ -60,6 +60,7 @@ class FrameEs:
         start = unsaved.mark() if unsaved is not None else 0
         folder = self.es_folder
         actions = {"new": lambda _p: self.open_new_tab(),
+                   "duplicate": lambda p: folder.duplicate(p, self),
                    "rename": lambda p: folder.rename(p, self),
                    "delete": lambda p: folder.delete(p, self),
                    "wrote": lambda _p: folder.touched()}

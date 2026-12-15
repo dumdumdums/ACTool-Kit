@@ -38,9 +38,11 @@ one there), and the tab then holds that copy, editable; the file it came from is
 File and Edit are laid out as a weenie tab's (`core/filemenu.py`, a panel's own layout): New ▸
 (+ New's rows), Open a file…, Reload from disk, Save EmoteScript file, Save EmoteScript file
 as…, Save everything not saved, Export ▸ (greyed: nothing in it yet). Edit: Undo, Redo,
-Rename…, Delete, Discard changes…; Duplicate is left out. Rename…
-and Delete are the Explorer's own (`core.esfiles.EsFolder`), handed in by the window; neither is
-given a key, so Delete in the box stays the box's.
+Duplicate, Rename…, Delete, Discard changes…. Duplicate, Rename… and Delete are
+the Explorer's own (`core.esfiles.EsFolder`), handed in by the window; none is given a key, so Delete
+in the box stays the box's (and Ctrl+D stays as it was, as on a weenie tab: mine). Duplicate copies
+the file as saved, so it is lit with changes not saved, and greyed read-only (from the Library: Make
+project copy is its copy) or with no file on disk.
 """
 import codecs
 import os
@@ -59,7 +61,7 @@ NEW_WORDS, OPEN_WORDS, EXPORT_WORDS = "New ▸", "Open a file…", "Export ▸"
 SAVE_WORDS, SAVE_AS_WORDS = "Save EmoteScript file", "Save EmoteScript file as…"
 SAVE_ALL_WORDS = "Save everything not saved"
 UNDO_WORDS, REDO_WORDS = "Undo", "Redo"
-RENAME_WORDS, DELETE_WORDS = "Rename…", "Delete"
+RENAME_WORDS, DELETE_WORDS, DUPLICATE_WORDS = "Rename…", "Delete", "Duplicate"
 NEW_TIP = "New: a weenie, an EmoteScript file or a project (+ New's rows)"
 OPEN_TIP = "Open an EmoteScript file as a tab of its own"
 RELOAD_TIP = "Read this file again from disk"
@@ -70,6 +72,8 @@ SAVE_AS_TIP = "Write the text to another file you choose; this tab then holds th
 EXPORT_TIP = "Export ▸ has nothing in it yet: File ▸ Save EmoteScript file as… writes a copy"
 RENAME_TIP = "A new name for this file (refused while it has changes not saved)"
 RENAME_UNSAVED = "Rename… waits for this file's changes: save them, or Edit ▸ Discard changes…, first"
+DUPLICATE_TIP = "A copy of this file as saved, under a new name: written beside it, opened as a tab"
+DUPLICATE_GONE = "Duplicate copies the file on disk, and {file} is not there"
 DELETE_TIP = "Move this file to the bin, after one question (refused while it has changes not saved)"
 DELETE_UNSAVED = "Delete waits for this file's changes: save them, or Edit ▸ Discard changes…, first"
 DISCARD_TIP = "Put the text back as the file holds it; the file is not touched"
@@ -131,7 +135,7 @@ class EsTab(QWidget):
         self.tab_id = tab_id
         self.path = os.path.normpath(path)
         self.opener = opener              # (path): the window opens that file's tab, or shows it
-        self.actions = actions or {}      # "new", "rename", "delete": the window's, with this path
+        self.actions = actions or {}      # "new", "duplicate", "rename", "delete": the window's, with this path
         self.closed = False
         self.refused = ""
         self.read_only = library is not None    # from the Library: nothing written until copied
@@ -376,12 +380,13 @@ class EsTab(QWidget):
         self.export_row = row(EXPORT_WORDS, tip=EXPORT_TIP, enabled=False)
         self.undo_row = row(UNDO_WORDS, self.undo, NO_UNDO, enabled=False)
         self.redo_row = row(REDO_WORDS, self.redo, NO_REDO, enabled=False)
+        self.dup_row = row(DUPLICATE_WORDS, lambda: self._act("duplicate"), DUPLICATE_TIP)
         self.rename_row = row(RENAME_WORDS, lambda: self._act("rename"), RENAME_TIP)
         self.delete_row = row(DELETE_WORDS, lambda: self._act("delete"), DELETE_TIP)
         self.discard_row = row(fileact.DISCARD, self.discard_changes, DISCARD_TIP, enabled=False)
 
     def _act(self, what):
-        if self.read_only and what in ("rename", "delete"):
+        if self.read_only and what in ("rename", "delete", "duplicate"):
             return self._said(READ_ONLY.format(whose=self.whose))
         fn = self.actions.get(what)
         return fn(self.path) if fn is not None else None
@@ -402,14 +407,19 @@ class EsTab(QWidget):
                 self.export_row]
 
     def edit_rows(self):
-        """Undo, Redo, Rename…, Delete, Discard changes… (Rename… and Delete wait for a save)."""
+        """Undo, Redo, Duplicate, Rename…, Delete, Discard changes… (Rename… and Delete wait for a
+        save; Duplicate copies the file as saved)."""
         self._lights()
+        there = os.path.isfile(self.path)
+        self.dup_row.setEnabled(there and bool(self.actions.get("duplicate")) and not self.read_only)
+        self.dup_row.setToolTip(READ_ONLY.format(whose=self.whose) if self.read_only else DUPLICATE_TIP if there
+                                else DUPLICATE_GONE.format(file=os.path.basename(self.path)))
         for r, tip, busy in ((self.rename_row, RENAME_TIP, RENAME_UNSAVED), (self.delete_row, DELETE_TIP, DELETE_UNSAVED)):
             r.setEnabled(not self._modified and r is not None and bool(self.actions) and not self.read_only)
             r.setToolTip(READ_ONLY.format(whose=self.whose) if self.read_only else busy if self._modified else tip)
         self.discard_row.setEnabled(self._modified)
         self.discard_row.setToolTip(DISCARD_TIP if self._modified else DISCARD_CLEAN)
-        return [(self.undo_row, "undo"), (self.redo_row, "redo"), self.rename_row, self.delete_row,
+        return [(self.undo_row, "undo"), (self.redo_row, "redo"), self.dup_row, self.rename_row, self.delete_row,
                 self.discard_row]
 
     def _say_source(self):

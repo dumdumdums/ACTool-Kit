@@ -54,7 +54,7 @@ from core.dat import (clothing, dress, effectlib, meshes, modellib, modelnames, 
 from core.dat.container import DatError
 from core.dat.scenes import Builder
 from core.weenie import appearance
-from .common import DONOR
+from .common import DONOR, PLAYER
 
 
 
@@ -85,6 +85,7 @@ class Worker(QObject, Builder):
     effect_ready = Signal(object)     # an effect picked in the effect libraries: Worker.effect
     failed = Signal(str)
     donor_failed = Signal(int, str)   # a donor asked for (its number) that cannot be drawn, and why
+    player_failed = Signal(int, str)  # the player body for size (its number) that cannot be drawn, and why
 
     def __init__(self):
         QObject.__init__(self)
@@ -281,6 +282,8 @@ class Worker(QObject, Builder):
         got = self.build(req)
         if isinstance(got, str) and req.get("view") == DONOR:
             self.donor_failed.emit(req["number"], got)
+        elif isinstance(got, str) and req.get("view") == PLAYER:
+            self.player_failed.emit(req["number"], got)
         elif isinstance(got, str):
             self.failed.emit(got)
         else:

@@ -580,10 +580,17 @@ class WeenieTab(WeeniePanel, Undoing, NpcHeadings, GenHeadings, IconHeadings, Ba
         return state
 
     def _look_now_read(self):
+        """The look kept while it was read put on it now; with "save_after" (the Appearance editor's Save;
+       ) then saved with its own Save: a tab just
+        read holds no edits of its own (a crash copy is put back only by its own button), so the look's
+        edit is its only one."""
         waiting, self._look_waiting = getattr(self, "_look_waiting", None), None
         if waiting is not None and not self.closed and self.weenie is not None:
             waiting.pop("when_read", None)
-            self.apply_look(waiting)
+            save_after = waiting.pop("save_after", False)
+            said = self.apply_look(waiting)
+            if save_after and said.startswith("Set "):
+                self.save_current()
 
     # ---- the Emotes tab's Outline (piece 3) -----------------------------------------
     def _may_show_view(self, name):
