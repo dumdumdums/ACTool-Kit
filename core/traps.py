@@ -356,7 +356,8 @@ def edge_problems(spec, geo):
            if any(not (0.0 <= p < geo.edge) for p in (geo.x + x0, geo.y + y0, geo.x + x1, geo.y + y1))]
     if not bad:
         return []
-    return [Problem(ASDRAWN, f"{len(bad)} of {len(lines)} shot line(s) cross the landblock's edge "
+    return [Problem(ASDRAWN, f"{len(bad)} of {len(lines)} {'shot line' if len(lines) == 1 else 'shot lines'} "
+                             f"{'crosses' if len(bad) == 1 else 'cross'} the landblock's edge "
                     f"({geo.edge:g} m): a shot is not carried across, and the thing is made on the next "
                     f"landblock or not at all.")]
 

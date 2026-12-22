@@ -13,16 +13,42 @@ named by its own rule rather than always ".sql". `listing` is that walk, done
 once the same way for `core/questrows.py`, `core/esfiles.py`,
 `core/landblock/landblockfolder.py` and `core/server/serverfolders.py`, each of
 which keeps only its own `keep` rule.
+
+**A blank placeholder's own ending** (`PLACEHOLDER`, ".placeholder", note 44: "can you
+create one that the toolkit reads but the ace server does not?", and "a"): the Plan's Make writes a
+blank placeholder as `<WCID> <Name>.placeholder`, the stub's text unchanged, and the weenie tab's first
+save of it writes the `.sql` (`panels/weenie/saving.py`). ACE's import commands take only
+`<prefix>*.sql` (ACEmulator/ACE @ 7aab12b, `Source/ACE.Server/Command/Handlers/
+DeveloperContentCommands.cs` 221-228 and 296-301, `di.GetFiles($"{prefix}*.sql", options)`, and the
+same at 330, 358, 386, 414, 442, 470), so the server does not take one in by accident. The ending
+does not end in, or begin with, "sql". Only the readers of a project's weenies
+ask for it (`sql_files(..., placeholders=True)`: the project scan, `core/projects.py`); every other
+reader of a folder of `.sql` files is left as it was.
 """
 import os
 
+PLACEHOLDER = ".placeholder"
 
-def sql_files(folder, recursive=True):
-    """Every .sql file under a folder, in a stable order, skipping dot-folders."""
+
+def is_placeholder(path):
+    """Whether `path` is a blank placeholder's file: its name ends ".placeholder", in any case."""
+    return str(path).lower().endswith(PLACEHOLDER)
+
+
+def is_weenie_file(path):
+    """Whether `path` may hold a project's weenie: a `.sql`, or a blank placeholder's file."""
+    low = str(path).lower()
+    return low.endswith(".sql") or low.endswith(PLACEHOLDER)
+
+
+def sql_files(folder, recursive=True, placeholders=False):
+    """Every .sql file under a folder, in a stable order, skipping dot-folders; with
+    `placeholders`, every blank placeholder's file too (`PLACEHOLDER`)."""
+    keep = is_weenie_file if placeholders else (lambda name: name.lower().endswith(".sql"))
     for dirpath, dirs, names in os.walk(folder):
         dirs[:] = [d for d in sorted(dirs) if not d.startswith(".")]
         for name in sorted(names):
-            if name.lower().endswith(".sql"):
+            if keep(name):
                 yield os.path.join(dirpath, name)
         if not recursive:
             break

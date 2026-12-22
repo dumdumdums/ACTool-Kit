@@ -301,7 +301,7 @@ class Libraries:
                 return f"Reading the weenies of the project {name}…"
             if not self.library_keys[PROJECT]:
                 return (f"The project {name} has no weenie with a Setup or a ClothingBase in its folders "
-                        "(set in the Project panel).")
+                        "(set on the Project tab).")
             return ""
         if lib in (CREATURES, GEAR, OBJECTS):
             if lib not in self.library_keys:

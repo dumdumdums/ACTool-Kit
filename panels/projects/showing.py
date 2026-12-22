@@ -9,6 +9,7 @@ says how the panel works).
 import os
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QListWidgetItem, QTreeWidgetItem
+from core.counting import counted
 from core import projects as pj
 from core.pathsay import said as native
 from core.problems import NOTE, WARNING, Problem
@@ -209,7 +210,7 @@ class Showing:
             return ""
         nxt = survey.next_treasure_id(name)
         ranges = ", ".join(f"{r.first:,} to {r.last:,}" + (f" ({r.note})" if r.note else "")
-                           + (f", {len(r.bands)} band(s)" if r.bands else "")
+                           + (f", {counted(len(r.bands), 'band')}" if r.bands else "")
                            for r in project.treasure_ranges)
         return (f'Treasure types of "{project.name}": {ranges}. Next free: '
                 + ("none, they are full" if nxt is None else f"{nxt}"))

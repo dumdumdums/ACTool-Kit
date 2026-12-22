@@ -7,7 +7,7 @@ from core import panes as P
 
 # the tools that are panels today, in the Tools menu
 TOOL_PANELS = ("models", "icons", "batch")
-ICONS = ("Content", "Library", "Search", "GitHub")
+ICONS = ("Home", "Plan", "Content", "Library", "Search", "GitHub")
 NO_GITHUB_TIP = "GitHub for projects is not available in this window"   # no `github` service (a suite's)
 GITHUB_ICON_TIP = ("GitHub: keep a project on GitHub, and Base ACE updates, in this pane; click again to fold "
                    "it")
@@ -37,6 +37,16 @@ PREVIEW_NOT = "{path} opens on a double click: one click does not preview it"
 # content in the same left pane (step 13); Search and GitHub, greyed today, will too: a click on another
 # button switches what it shows, a click on the lit one folds it (`Frame.icon_clicked`)
 ICON_PANES = {"Content": P.CONTENT, "Library": P.CONTENT, "Search": P.CONTENT, "GitHub": P.CONTENT}
+# the icon bar's buttons that open a tab in the middle and leave the left pane as it is ("Home and Plan",
+# piece 2, "q1 a"): Plan opens the current project's plan, the panel of this id opened whole
+# (`shell/window.py`, `WHOLE_PANELS`). Above Content; Home first, above Plan (piece 7), opening the
+# Home tab the same way
+ICON_TABS = {"Home": "home", "Plan": "plan"}
+PLAN_TIP = "Plan: lay out the weenies the current project needs, in a tab"
+NO_PLAN_TIP = "Plan is not installed in this window"
+HOME_TIP = "Home: start a project, plan it, and see at a glance where it is, in a tab"
+NO_HOME_TIP = "Home is not installed in this window"
+ICON_TAB_TIPS = {"Home": (HOME_TIP, NO_HOME_TIP), "Plan": (PLAN_TIP, NO_PLAN_TIP)}
 NEW_TIP = ("New: a weenie, an NPC, a quest, a quest row, an event, a scripted fight, a pattern of hot spots, a "
            "treasure table; the others come in later steps of the new window. Ctrl+N opens the same "
            "list as a tab, New")
@@ -53,24 +63,30 @@ NEW_LATER = (
 NEW_FOLDER = ("Folder\u2026", "Folder\u2026 comes in a later step of the new window; today Project \u25b8 "
                                "Project folders \u25b8 New Folder for current project\u2026 makes one")
 NOT_MADE = "No weenie made."
-# + New ▸ Scripted fight… (step 6, piece 1 and Dec 2): an empty box or a saved encounter, then a tab
+# + New ▸ Scripted fight… (step 6, piece 1 and Dec 2): an empty box or a saved encounter, then a tab;
+# and a third answer, From its parts: a form in the new tab (`fightform.py`)
 NEW_FIGHT, FIGHT_OWNER = "Scripted fight\u2026", "encounters"
-NEW_FIGHT_TIP = "A new scripted fight: an empty box to build from, or a saved encounter made again, in a tab of its own"
-FIGHT_EMPTY, FIGHT_SAVED = "empty", "saved"
+NEW_FIGHT_TIP = ("A new scripted fight: an empty box to build from, a saved encounter made again, a form of its "
+                 "parts, or a fight file copied under a new name, in a tab of its own")
+FIGHT_EMPTY, FIGHT_SAVED, FIGHT_PARTS = "empty", "saved", "parts"
+# a fourth answer
+FIGHT_FILE, FIGHT_FILE_WORDS = "fightfile", "From a fight file\u2026"
 FIGHT_ASK = "Start the new scripted fight from:"
-FIGHT_EMPTY_WORDS, FIGHT_SAVED_WORDS = "An empty box", "A saved encounter\u2026"
+FIGHT_EMPTY_WORDS, FIGHT_SAVED_WORDS, FIGHT_PARTS_WORDS = "An empty box", "A saved encounter\u2026", "From its parts"
 FIGHT_NOT_MADE = "No scripted fight started."
-# + New ▸ Quest… (step 6, piece 3 and Dec 2): the New quest window (`core/questnew.py`), then a
-# Quest tab, Encounters' middle part "Quest"; its New NPC… is + New ▸ NPC…
+# + New ▸ Quest… (step 6, piece 3, of the New quest window: "skipped all together"): an empty Quest tab
+# at once, Encounters' middle part "Quest", its NPC, kind and name picked on its cards
 NEW_QUEST, QUEST_OWNER, QUEST_PART = "Quest\u2026", "encounters", "Quest"
-NEW_QUEST_TIP = "A new quest: the NPC who gives it, its kind and its name, then a Quest tab"
-NO_QUEST_TIP = "Quest\u2026 needs the Encounters panel, which is not here"
-QUEST_NOT_MADE = "No quest started."
-QUEST_NPC_WINDOW = "No NPC made, so no quest was started."
-QUEST_NPC_CANCELLED = "No NPC was made, so no quest was started."
-QUEST_NPC_CLOSED = "The new NPC's tab was closed without saving it, so no quest was started."
-QUEST_NONE_WAITING = "No new quest was waiting for an NPC."
-QUEST_OPENED = "a Quest tab is open with the NPC just made"
+NEW_QUEST_TIP = "A new quest in a Quest tab: pick its NPC, kind and name on its cards"
+NO_QUEST_TIP = "Quest\u2026 needs Encounters, which is not here"
+QUEST_NO_PROJECT = "Pick a project first: a quest is written into the current project's folders."
+# a Quest tab's New… on a role card (`Frame.new_weenie_for`): the New weenie window's line, by role and kinds
+FOR_ROLE = {"item": "the item to bring", "reward": "the reward item", "creature": "a creature for the quest",
+            "dropper": "a creature that drops the item"}
+FOR_KINDS = {("Items",): " Only items are listed.", ("Creatures",): " Only creatures are listed."}
+FOR_NOTE = "Making {role} for {quest}: once made it is picked there.{kinds}"
+FOR_NOT_MADE = "No weenie was made, so nothing was picked for the quest."
+FOR_NOT_OPENED = "The weenie was not made, so nothing was picked for the quest: {why}"
 # + New ▸ Quest row… (step 7, piece 1): a name only (`core.questrows.ask_name`), then a Quest row
 # tab, the Quests/Events SQL Editor's middle part "Quest row"
 NEW_ROW, ROW_OWNER, ROW_PART = "Quest row\u2026", "questevent", "Quest row"
@@ -86,13 +102,13 @@ EVENT_NOT_MADE = "No event started."
 # (`core/treasurenew.py`), then a Treasure table tab, the Treasure tables panel's middle part
 NEW_TREASURE, TREASURE_OWNER, TREASURE_PART = "Treasure table\u2026", "treasure", "Treasure table"
 NEW_TREASURE_TIP = "A new treasure table: a wielded table or a death row, empty or a copy, then a Treasure table tab"
-NO_TREASURE_TIP = "Treasure table\u2026 needs the Treasure tables panel, which cannot open in this window"
+NO_TREASURE_TIP = "Treasure table\u2026 needs the Treasure table tab, which cannot open in this window"
 TREASURE_NOT_MADE = "No treasure table started."
 # + New ▸ Recipe… (step 9, piece 1 and Dec 4): the New recipe window (`core/recipe/recipenew.py`),
 # then a Recipe tab, the Recipes panel's middle part
 NEW_RECIPE, RECIPE_OWNER, RECIPE_PART = "Recipe\u2026", "recipes", "Recipe"
 NEW_RECIPE_TIP = "A new recipe: empty or a copy, its three items and its id, then a Recipe tab"
-NO_RECIPE_TIP = "Recipe\u2026 needs the Recipes panel, which cannot open in this window"
+NO_RECIPE_TIP = "Recipe\u2026 needs the Recipe tab, which cannot open in this window"
 RECIPE_NOT_MADE = "No recipe started."
 # "Use on the open weenie" of a Treasure table tab, through the hand-off (`core.handoff.send_use_on_weenies`; step 8, piece 3)
 USE_OWNERS = ("weenie", "npcs")       # the panels whose tabs are weenies: a weenie's tab, a saved NPC's, a new NPC's
@@ -124,7 +140,7 @@ FIGHT_PART = "Scripted fight"     # the Encounters middle part whose tab "Load t
 NEW_NPC, NPC_OWNER = "NPC\u2026", "npcs"
 NEW_NPC_TIP = "A new NPC: its name, race and male or female, then its own tab"
 NPC_NOT_MADE = "No NPC made."
-NO_NPC_TAB = "The NPC Builder could not open a new NPC's tab"
+NO_NPC_TAB = "A new NPC's tab could not be opened"
 NPC_STARTED = "a new NPC's tab is open for {what}"
 # + New ▸ EmoteScript file…
 NEW_ES = "EmoteScript file\u2026"
@@ -139,7 +155,7 @@ ES_NOT_WRITTEN = "{file} was not made: {why}"
 # Encounter…: the Encounters panel's tab of its own (`core.panes.TOOL`), by its id and title
 NEW_AOE, AOE_OWNER, AOE_TITLE, NEW_AOE_AFTER = "AoE hot spots\u2026", "encounters", "AoE hot spots", NEW_FIGHT
 NEW_AOE_TIP = "A new pattern of hot spots: the AoE hot spots tab, open on a new pattern"
-NO_AOE_TIP = "AoE hot spots\u2026 needs the Encounters panel, which is not here"
+NO_AOE_TIP = "AoE hot spots\u2026 needs Encounters, which is not here"
 NO_AOE_TAB = "The AoE hot spots tab could not be opened"
 NEW_TAB = "new"                      # the New tab's id (Ctrl+N, `shell/newtab.py`)
 NEW_TAB_NO_POP = "The New tab stays in this window: it cannot be popped out"
@@ -157,9 +173,9 @@ OPEN_A_FILE = "Open a file…"
 OPEN_A_FILE_TIP = ("Open a weenie, landblock, recipe, treasure table, quest row, event or EmoteScript file "
                    "from anywhere: the file is read to tell which, and opens as that kind of tab")
 OPENED_AS = "Opened {file} as {kind} tab."
-OPEN_NO_PANEL = "{file} is {kind}, but no panel here opens it: nothing opened."
+OPEN_NO_PANEL = "{file} is {kind}, but nothing here opens it: nothing opened."
 # a panel that failed to load, in the dock's Problems on every tab (step 14, his item 27)
-PANEL_FAILED = "The panel {name} failed to load: {why}"
+PANEL_FAILED = "{name} failed to load: {why}"
 PANEL_FAILED_PLACE = "Panels"
 # last time's unsaved weenie edits, one line at start (step 14, his item 12; `core/weenie/drafts.py`)
 DRAFTS_LINE = "{n} weenie{s} {have} unsaved edits from last time."
@@ -192,10 +208,15 @@ BACK_KEYS, FORWARD_KEYS = "Alt+Left", "Alt+Right"     # and the mouse's back and
 BACK_TIP = f"Back: the tab shown before ({BACK_KEYS}, or the mouse's back button)"
 FORWARD_TIP = f"Forward: the tab shown after ({FORWARD_KEYS}, or the mouse's forward button)"
 TAB_WCID = "{title} \u00b7 {wcid}"      # a tab's title and the WCID it works on
+INSPECTOR_BUTTON = "Inspector"      # the top bar's button for the right pane: a glyph, this is its accessible name
+INSPECTOR_TIP_FOLD = "Inspector: fold it"
+INSPECTOR_TIP_OPEN = "Inspector: show it"
+INSPECTOR_TIP_ALONE = "Inspector: this tab uses the whole middle."
+INSPECTOR_TIP_NONE = "Inspector: this tab has nothing for it."
 MODIFIED = "Modified"
-MODIFIED_ON, MODIFIED_OFF = "●", "○"
-NOTHING_MODIFIED = "Nothing unsaved in the panel shown"
+MODIFIED_ON = "●"             # nothing is drawn there while nothing is unsaved
 SAVE = "Save"
+EXPORT_BUTTON = "Export\u2026"       # the top bar's button where the panel's Save row is an export (the Project tab; friction 23, Dec 19)
 # a tab's own question; the window's keeps "Save all / Discard all"
 TAB_SAVE, TAB_DISCARD, CANCEL = "Save", "Discard", "Cancel"
 DOT = " ●"                      # after a tab's title while its panel holds unsaved work
@@ -203,13 +224,13 @@ RESET_VIEW = "Reset to the default view"
 RESET_VIEW_TIP = "Put every pane back where it starts: Explorer open, Inspector and the bottom dock folded, all pinned"
 DOCK_FIXED = "The bottom dock folds to its strip and is never closed"
 DOCK_PAUSE = 300                      # ms after a tab's last edit before its problems are asked again
-EMPTY = "No panel is open. Pick one under Explorer, or from Tools."
+EMPTY = "Nothing is open. Pick something under Explorer, or from Tools."
 CLOSE_TAB_TIP = "Close this tab"
 TAB_NOT_CLOSED = "Not closed"
 STATE_KEY, PANES_KEY = "window.state", "window.panes"
 # the middle heading's pop-out: the panel shown in a window of its own
 POP_OUT = "▢"
-POP_OUT_TIP = "Pop out: this panel in a window of its own, with its File and Edit menus and Save"
+POP_OUT_TIP = "Pop out: this tab in a window of its own, with its File and Edit menus and Save"
 POPPED_TAB_TIP = "{title} is in a window of its own: click to bring it to the front"
 POPPED_HERE = "{title} is in a window of its own. Its tab brings it to the front; Put back there, or closing that window, brings it back here."
 POPOUT_KEY = "window.popout."         # + the panel's id: a popped-out window's place and size

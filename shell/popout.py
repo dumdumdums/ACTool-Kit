@@ -51,7 +51,7 @@ from core.roomy import scrolling
 from core.sharedpanes import Heading
 
 from . import appicon
-from .frame import SaveBar, lines_sheet, modified_sheet, save_sheet
+from .frame import ModifiedMark, SaveBar, lines_sheet, modified_sheet
 from .window import PanelMenus
 
 WINDOW_TITLE = "{title} - AC Toolkit"
@@ -101,7 +101,7 @@ class PopOut(SaveBar, PanelMenus, QMainWindow):
         f.setBold(True)
         self.name.setFont(f)
         h.addWidget(self.name, 1)
-        self.modified = QLabel()
+        self.modified = ModifiedMark()
         h.addWidget(self.modified)
         self.save_button = QToolButton()
         self.save_button.setObjectName("save")
@@ -147,8 +147,8 @@ class PopOut(SaveBar, PanelMenus, QMainWindow):
     def _restyle(self):
         """Save as the main window's top bar has it, and the lines along the foot the same."""
         c = theme.frame_colours()
-        self.save_button.setStyleSheet(save_sheet(c))
-        self.modified.setStyleSheet(modified_sheet(self.modified.isEnabled(), c))
+        self.save_button.setStyleSheet(self.save_look(c))
+        self.modified.setStyleSheet(modified_sheet(c))
         self.statusBar().setStyleSheet(lines_sheet(c))
         for head in self.heads:
             head.restyle()

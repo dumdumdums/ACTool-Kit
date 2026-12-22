@@ -21,7 +21,8 @@ A panel attaches a menu to a list, table or tree:
 `rows(hit)` gives, each time the menu opens, the rows in order: a button, a QAction
 (a FileRow, a drop-down's row), `(source, role)` to show the key File shows for that
 role ("save" Ctrl+S, "reload" F5; `core.filemenu.ROLE_KEYS`), `Row(source, ...)` for
-the rarer cases, or None for a line. `from_rows(self.file_rows, self.save_as, ...)`
+the rarer cases, a `QMenu` of the panel's own shown as a submenu (the Plan tab's
+"Group ▸", the same menu its Group… button opens, filled as it opens), or None for a line. `from_rows(self.file_rows, self.save_as, ...)`
 picks File's (or Edit's) own rows with their roles, asking the panel's `file_rows()`
 first so their tooltips are what File would show.
 
@@ -31,6 +32,8 @@ What a row shows:
   what it shares with the list clicked). `Row(source, shown=True)` offers a button
   that lives on another page of the same panel and acts on this list too;
 - a row that applies but has nothing to act on now is greyed, with its own tooltip;
+- a row whose button or action is a tick shows ticked as it is (the Plan's "Completed" and "Tested in
+  game", which are the Inspector's own tick boxes; a box partly ticked shows unticked);
 - no rows, no menu: nothing appears where nothing applies.
 
 A right click on a row picks that row first, as a left click does; on a row already
@@ -118,6 +121,8 @@ def applies(row, view):
 def words_of(row):
     if isinstance(row, tuple):
         return row[0]
+    if isinstance(row.source, QMenu):
+        return row.words if row.words is not None else row.source.title()
     return row.words if row.words is not None else row.source.text()
 
 
@@ -161,6 +166,10 @@ def _sync(act):
         return
     act.setEnabled(src.isEnabled())
     act.setToolTip(src.toolTip() or act.words)
+    if isinstance(src, (QAbstractButton, QAction)) and src.isCheckable():     # a tick: shown ticked as it is
+        on = src.checkState() == Qt.Checked if isinstance(src, QAbstractButton) else src.isChecked()
+        act.setCheckable(True)
+        act.setChecked(on)
 
 
 def build(items, parent):
@@ -192,6 +201,10 @@ def build(items, parent):
     for row in shown:
         if row is None:
             menu.addSeparator()
+            continue
+        if not isinstance(row, tuple) and isinstance(row.source, QMenu):    # a submenu: the panel's own
+            act = menu.addMenu(row.source)
+            act.words, act.source, act.role = words_of(row), None, None
             continue
         words, keys = words_of(row), keys_of(row)
         act = menu.addAction(f"{words}\t{keys}" if keys else words)

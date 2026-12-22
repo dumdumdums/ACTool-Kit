@@ -45,6 +45,7 @@ from core.recipe import library
 from core.recipe.offer import next_id
 from core.recipe.sqlread import RecipeError, SqlParseError, parse_file
 from core.recipe.recipewidgets import NameIndex, WcidEdit
+from core.roomy import button_row
 
 TITLE = "New recipe"
 START, COPY_OF, RECIPE_ID = "Start from", "Copy of", "Recipe id"
@@ -315,16 +316,12 @@ class ChooseWindow(QDialog):
         self.said = QLabel("")
         self.said.setWordWrap(True)
         v.addWidget(self.said)
-        row = QHBoxLayout()
-        row.addStretch(1)
         self.ok = QPushButton(OK)
         self.ok.setDefault(True)
         self.ok.clicked.connect(self._done)
         self.cancel = QPushButton(CANCEL)
         self.cancel.clicked.connect(self.reject)
-        row.addWidget(self.ok)
-        row.addWidget(self.cancel)
-        v.addLayout(row)
+        v.addLayout(button_row(self.ok, self.cancel))
         self.reading = reading
         self.set_entries(entries)
         self.search.textChanged.connect(lambda _t: self._fill())
@@ -386,16 +383,12 @@ class FindWindow(QDialog):
         self.box.show_value(wcid or 0)
         self.box.find_button.setChecked(True)
         v.addWidget(self.box)
-        row = QHBoxLayout()
-        row.addStretch(1)
         self.ok = QPushButton(OK)
         self.ok.setDefault(True)
         self.ok.clicked.connect(self._done)
         self.cancel = QPushButton(CANCEL)
         self.cancel.clicked.connect(self.reject)
-        row.addWidget(self.ok)
-        row.addWidget(self.cancel)
-        v.addLayout(row)
+        v.addLayout(button_row(self.ok, self.cancel))
         self.box.changed.connect(lambda _v: self._check())
         self._check()
 
@@ -478,18 +471,14 @@ class NewRecipeWindow(QDialog):
         v.addLayout(ids)
         line = QLabel(OK_LINE)
         v.addWidget(line)
-        row = QHBoxLayout()
         self.why = Elided(10, "")               # why OK is greyed, beside it (no line of its own: no empty space)
         self.why.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        row.addWidget(self.why, 1)
         self.ok = QPushButton(OK)
         self.ok.setDefault(True)
         self.ok.clicked.connect(self._done)
         self.cancel = QPushButton(CANCEL)
         self.cancel.clicked.connect(self.reject)
-        row.addWidget(self.ok)
-        row.addWidget(self.cancel)
-        v.addLayout(row)
+        v.addLayout(button_row(self.ok, self.cancel, beside=self.why))
         self.offered, self.said = None, ""
         self._offer()
         self.stock.arrived.connect(self._stock_in)

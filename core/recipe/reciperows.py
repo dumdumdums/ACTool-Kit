@@ -15,21 +15,25 @@ not begin as a recipe file (`core.recipe.files.looks_like_recipe`) or does not r
 never made: with no recipes folder the top folder reads "(0)" and its line says + New makes it.
 
 **Where the work happens**: the skill is in the file, so every file is read (2,766 recipes in 0.77s,
-`panels/recipes/CLAUDE.md`): on a thread of this object's own, the rows handed back on the window's
+`docs/Recipes.md`): on a thread of this object's own, the rows handed back on the window's
 thread and kept with each folder's modified time, read again when the current project changes, at More
 ▸ Reload from disk, when a save into the folder is told (`Projects.wrote`, through `watch_scans`), or
 when a folder it read has a new modified time. While the first read is going the folder says so.
 
 **A row's right click** is the Quest rows' (`core/questrows.py`, `RowFolder`): Open (bold), Rename…
 (the recipe's tab, its Recipe ID box picked: a new id is saved as the new id's file beside the old) and
-Delete (to the bin after one question, refused while a tab holds its changes).
+Delete (to the bin after one question, refused while a tab holds its changes), and Duplicate: a window "Duplicate recipe" with the recipe id the copy takes, the project's
+next free one as New recipe offers it (`core.recipe.offer.next_id`) with its sentence, changeable, and
+refused with the reason when the id is taken (by a recipe of the project's folder, of any project, or Base
+ACE's); OK opens the copy as a Recipe tab, new and not saved, as New recipe's answer does (`start` "copy"),
+and Save makes the one file, named by the tab's own rules, under the new id. The original is not touched.
 """
 import os
 import threading
 
 from PySide6.QtCore import QCoreApplication, Signal
 
-from core import gcwindow
+from core import dupnumber, gcwindow
 from core import projectfolders as PF
 from core import questrows as QR
 from core.recipe import library
@@ -43,6 +47,10 @@ DELETES = "Deletes a recipe"
 READING = "Reading {name}'s recipes…"
 NO_FOLDER = "No recipes folder in {name} yet: + New ▸ Recipe… makes it with the first one."
 NONE_FOUND = "No recipes in {name}'s recipes folder yet. + New ▸ Recipe… starts one."
+DUP_TIP = "A copy of this {noun} under a new recipe id: opened as a tab, not saved until Save"
+DUP_NONE = "No copy made."
+DUP_FAILED = "No copy made: {why}."
+WHY_TAKEN = "Recipe {n} already exists {where}: pick another id."
 MAX_BYTES = 8_000_000                 # the largest of ACE's is 0.4 MB (recipe 3844's cook book)
 
 
@@ -114,11 +122,14 @@ def listing(folder, stop=lambda: False):
 class RecipeFolder(QR.RowFolder):
     """Explorer ▸ Recipes: the Explorer part, read on a thread, and a row's right click (Quest rows')."""
     owner = OWNER
+    duplicates = True
+    dup_tip = DUP_TIP
     _read = Signal(object, object, object, int)     # (folder, rows, stamps, generation)
 
     def __init__(self, services):
         super().__init__(services)
         self.w = words()
+        self.ask_number = lambda *a: dupnumber.ask_number(None, *a)       # a suite answers for him
         self.title, self.opens = TITLE, TAB
         self.generation = 0
         self._reading = None           # the folder being read
@@ -132,6 +143,51 @@ class RecipeFolder(QR.RowFolder):
 
     def folder(self):
         return folder_of(self.project())
+
+    def _held(self):
+        """{id: where} of the ids a copy may not take: the recipes of this folder (as read, and by their
+        files' names, the original's among them), every project's and Base ACE's."""
+        held = {}
+        for _parts, n, _name, _p in (self.rows() or ()):
+            held.setdefault(n, "in this project's recipes folder")
+        for n in ids_in(self.folder()):
+            held.setdefault(n, "in this project's recipes folder")
+        survey = getattr(self.projects, "survey", None)
+        if survey is not None and hasattr(survey, "recipe_ids"):
+            for n in survey.recipe_ids():
+                held.setdefault(n, "in a project or in Base ACE")
+        return held
+
+    def duplicate(self, path, host):
+        """Duplicate: the recipe id asked in `core/dupnumber.py`'s window, offered as New recipe offers it;
+        the copy opened as a Recipe tab, new and not saved. The tab id, or None with the line saying why."""
+        from core.recipe import recipestock
+        from core.recipe.offer import next_id
+        file = os.path.basename(path)
+        try:
+            rf = parse_file(path)
+            if rf.recipe is None:
+                raise RecipeError("it only deletes a recipe")
+        except (RecipeError, SqlParseError, OSError, UnicodeDecodeError, KeyError, ValueError) as exc:
+            host.say(DUP_FAILED.format(why=f"{file} could not be read ({exc})"))
+            return None
+        stock = recipestock.shared(host.services.get("baseace"))
+        lib = stock.read_now()
+        p = self.project()
+        text, said = next_id(self.projects, p.name if p is not None else None, ids_in(self.folder()), lib)
+        held = self._held()
+        base = {e.id for e in lib.entries} if lib is not None else set()
+
+        def taken(n):
+            where = held.get(n) or ("in Base ACE" if n in base else "")
+            return WHY_TAKEN.format(n=n, where=where) if where else ""
+        rid = self.ask_number("recipe", "Recipe id", f"recipe {rf.recipe_id} ({file})",
+                              int(text) if text.isdigit() else None, said, taken)
+        if rid is None:
+            host.say(DUP_NONE)
+            return None
+        return host.open_item(self.owner, "", new={"start": "copy", "from": path, "id": rid,
+                                                   "project": p.name if p is not None else ""}, part=self.opens)
 
     def touched(self):
         """Read again: the rows in hand are shown until the new read is in (none dropped meanwhile). The

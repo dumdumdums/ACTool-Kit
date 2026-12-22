@@ -356,16 +356,18 @@ from .common import (action_button, BACK_TO_INSTANCES, BASE_ONLY, BASE_SOURCE, B
                      edit_words, EDITING_FIRST, ElideLabel, em, EVERY_LEVEL, FIT_KEYS, GEN_HEADER, GEN_SAVE_ELSEWHERE,
                      GENERATOR, HEIGHT_TIP, HoldsCombo, INCLUDE_BASE, INDOORS_NOTE, INSTANCES, Item, K, keyed,
                      KNOB_RADIUS, KNOB_REACH, LAND_BOX_TIP, LAND_CAPTION, LAND_ROW, LAND_ROW_TEXT, LAND_TIP,
-                     LEGEND_COUNT_ROLE, LEGEND_EM, LEGEND_ICON, LEGEND_LEAST, LEGEND_SHARE, LINK_IT, LINK_NEW,
-                     LINK_ROW, LINKED_LISTED, LOOK_BASE, LOOKING, MADE_HERE, MODES, NEW_GENERATOR_PROMPT, NEW_ROW,
+                     LEGEND_COUNT_ROLE, LEGEND_EM, LEGEND_ICON, LEGEND_LEAST, LEGEND_SHARE, LINK_HERE, LINK_IT, LINK_NEW,
+                     LINK_TO, UNLINK_FROM,
+                     LINK_ROW, LINKED_LISTED, LOOK_BASE, LOOKING, MADE_HERE, MODES, NEW_GENERATOR_PROMPT, NEW_ROW, ONLY_OWN,
                      NO_NAME, NO_RADIUS, NO_WEENIE, NOT_BUILT, NOT_CHECKED_SAID, NOT_WRITTEN, OPEN_FILE_LABEL,
                      open_land_said, PAST_ROW, PAST_TIP, PLACE, PLACE_LABEL_LEAST, PLACE_LABEL_WIDTH, placement_row,
                      PROJECT_TAB, PUT, PUT_LABEL, PUT_TIP, RADIUS_TIP, RAISE_LABEL, CLOSE_RING, CLOSE_WORDS,
                      REACH_EDGE, REACH_FILL, REACH_ROW, HEAR_EDGE, HEAR_ROW, PLATE_ROW, REDO_KEYS, RENAME,
-                     ROAD_COLOUR, ROTATE, ROTATE_KEYS, ROW, SAVE_ANYWAY, SAVE_AS_TIP, SAVE_TIP, SCATTER_FILL,
+                     ROAD_COLOUR, ROTATE, ROTATE_KEYS, ROW, SAVE_ALL, SAVE_ANYWAY, SAVE_AS_TIP, SAVE_TIP, SCATTER_FILL,
                      SCATTER_FIRST, SELECT, SELECT_KEYS, SELECTED_NONE, snap, STAND_FIRST, TEMPLATE_TAB,
                      TEMPLATES_TAB, thing_frame, TITLE_EM, UNDO_KEYS, UNLINK, UP_KEYS, WAY_EXACT, WAY_INSTANCE,
                      WAY_LINK, WAY_RELATIVE, WAY_SCATTER, WAYS, WIRE_BUDGET)
+from .common import WholeLabel
 from .pickers import LinkableAsk, NameModel, NewGenForm, WeeniePicker
 from .mapview import MapView, _path, _shade
 from .maptools import MapTools
@@ -506,9 +508,10 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         # each placed generator's own rows as the landblock loads (`_generator_rows`):
         # [RowCheck], and {check key: Verdict} of those not sent to the worker
         self.row_checks, self.row_local = [], {}
+        self.again_checks = []           # [AgainCheck]: a fight's start's checker made again
         self._row_read = {}              # id(row) -> (row, what `_generator_rows` reads of it)
         self._row_starts = {}            # what a generator makes at first, by its facts and rows
-        self._rows_made = None           # (what they were made from, jobs, row_checks, row_local)
+        self._rows_made = None           # (what they were made from, jobs, row_checks, row_local, again_checks)
         self.folder_names = {}
         self.ghosts = []                  # template rows before they are added: (origin, rot)
         self._writer_lookups = None
@@ -729,7 +732,7 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         self.version_line = QWidget()     # whose version of the landblock is shown
         vh = QHBoxLayout(self.version_line)
         vh.setContentsMargins(0, 0, 0, 0)
-        self.version_label = ElideLabel("")
+        self.version_label = WholeLabel("")
         self.base_look = QToolButton()
         self.base_look.setCheckable(True)
         self.base_look.setText(LOOK_BASE)
@@ -912,7 +915,7 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         return box.toPlainText() if dlg.exec() == QDialog.Accepted else ""
 
     def ask_yes(self, question):
-        return QMessageBox.question(self, "Landblock editor", question) == QMessageBox.Yes
+        return QMessageBox.question(self, prompts.act(question), question) == QMessageBox.Yes
 
     def confirm_new_generator(self, question, plain):
         """The question before a new generator's weenie file is written. `plain`: the
@@ -921,7 +924,7 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         if not plain:
             return self.ask_yes(question)
         swap = prompts.swapped(self, "ask_yes")
-        return prompts.ask(NEW_GENERATOR_PROMPT, self, "Landblock editor", question,
+        return prompts.ask(NEW_GENERATOR_PROMPT, self, "Save a new generator", question,
                            instead=None if swap is None else (lambda: swap(question)))
 
     def ask_drop(self, question, doing):
@@ -932,7 +935,7 @@ class PlacementPanel(MapTools, SidePages, HowPlaced, LandblockShown, LandblockFi
         swap = prompts.swapped(self, "ask_yes")
         if swap is not None:
             return bool(swap(question))
-        got = prompts.ask_unsaved(self, "Landblock editor", [w.split(" (")[0] for w in self.unsaved_work()], doing)
+        got = prompts.ask_unsaved(self, "Unsaved changes", [w.split(" (")[0] for w in self.unsaved_work()], doing)
         if got == prompts.SAVE:
             left = self.save_unsaved()
             if left:

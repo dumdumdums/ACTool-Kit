@@ -188,6 +188,17 @@ def facts_of(raw, wtype, strings=False):
     return facts
 
 
+def type_and_facts(raw):
+    """(WeenieType, facts) of one weenie file's bytes, read as `scan_file` reads a file; None
+    when the bytes define no weenie. For a weenie that is no file (a Base ACE entry,
+    `core.weenie.newweenie.base_kind`)."""
+    m = _WEENIE.search(raw)
+    if not m:
+        return None
+    wtype = int(m.group(3))
+    return wtype, facts_of(raw, wtype)
+
+
 def facts_of_weenie(w):
     """`facts_of` read from a weenie already parsed (`sqlread.parse`) instead of its
     file's bytes: the same bits by the same rules, for a reader that has the parsed
@@ -332,8 +343,10 @@ class Cache:
 
 
 def index_folder(folder, recursive=True, cache=None, on_batch=None,
-                 should_stop=None, batch=1000, entries=None, unread=None, on_unread=None):
-    """[(path, wcid, name)] for a folder.
+                 should_stop=None, batch=1000, entries=None, unread=None, on_unread=None,
+                 placeholders=False):
+    """[(path, wcid, name)] for a folder. `placeholders`: a blank placeholder's file is read too
+    (`core.folderwalk.PLACEHOLDER`; the project scan's, `core.projects.scan_folder`).
 
     `on_batch(rows, done, total)` is called as results arrive, so a caller can show
     them while the rest is still being read. `should_stop()` ends the walk early and
@@ -351,7 +364,7 @@ def index_folder(folder, recursive=True, cache=None, on_batch=None,
     could not be read). With a cache, a file with no weenie is remembered as one
     (`Cache.put_empty`) and not opened again until it changes.
     """
-    files = list(iter_sql_files(folder, recursive))
+    files = list(iter_sql_files(folder, recursive, placeholders))
     total = len(files)
     rows, pending, seen = [], [], set()
     interrupted = False

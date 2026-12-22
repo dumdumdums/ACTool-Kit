@@ -34,8 +34,8 @@ class Window:
         self.for_quest_line = loose(QLabel("", self.for_quest_row))
         self.for_quest_line.setWordWrap(True)
         self.for_quest_line.setStyleSheet("font-weight: bold;")
-        self.for_quest_cancel = QPushButton("Cancel: back to the Quest builder", self.for_quest_row)
-        self.for_quest_cancel.setToolTip("Go back to the Quest builder without an NPC: its quest is as you left "
+        self.for_quest_cancel = QPushButton("Cancel: back to the Quest tab", self.for_quest_row)
+        self.for_quest_cancel.setToolTip("Go back to the Quest tab without an NPC: its quest is as you left "
                                          "it. This NPC stays here, not saved.")
         self.for_quest_cancel.clicked.connect(lambda _c=False: self.cancel_for_quest())
         Beside(self.for_quest_row, self.for_quest_line, self.for_quest_cancel)   # across the panel, the button at its end

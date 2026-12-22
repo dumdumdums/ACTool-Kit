@@ -281,6 +281,29 @@ class FrameLeft:
             return self.open_item(LANDBLOCK_OWNER, got.path)
         return self.open_item(LANDBLOCK_OWNER, "", new={"landblock": lb})
 
+    def ask_landblock(self, own):
+        """Which landblock to open (`core/landblock/landblockpick.py`), `own` the project's own landblock numbers
+        listed first: a number, or None when cancelled. A suite replaces it."""
+        from core.landblock import landblockpick
+        return landblockpick.ask(self, own)
+
+    def choose_landblock(self):
+        """Ask which landblock to open and open it as `_library_landblock` does: the project's own file for it if
+        it has one, else a landblock tab with no file. The tab's id, or None when
+        cancelled or nothing opened."""
+        from core.landblock import landblockfiles
+        from core.landblock.landblockfolder import is_landblock_name
+        projects = self.services.get("projects")
+        p = projects.current_project() if projects is not None and hasattr(projects, "current_project") else None
+        own = set()
+        folder = landblockfiles.folder_of(p) if p is not None else None
+        if folder and os.path.isdir(folder):
+            own = {int(f[:4], 16) for f in os.listdir(folder) if is_landblock_name(f)}
+        lb = self.ask_landblock(sorted(own))
+        if lb is None:
+            return None
+        return self._landblock_tab(int(lb))
+
     def library_copy(self, path):
         """Make project copy on a Library item (`core.handoff.send_copy_library`; a right click on a
         Landblocks item, Dec 8): its landblock tab opened as a double click opens it, and that tab's own

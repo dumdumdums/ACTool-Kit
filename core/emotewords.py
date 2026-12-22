@@ -53,6 +53,7 @@ only when the stat is missing and such a set exists (:440-443), InqYesNo's answe
 through `Confirmation.cs:222`, InqFellowNum and the fellow quests' "no fellowship" sets
 (:483-517, :1430-1459).
 """
+from .counting import counted
 from .enums._generated import ENUMS
 from .weenie.csfmt import enum_get_name
 
@@ -441,11 +442,11 @@ def _words(t, a, n, fields):
     if t == "AwardNoShareXP":
         return f"XP to that player alone: {_num(_amount64(a))}"
     if t == "AwardSkillPoints":
-        return f"{_num(g('amount'))} skill rank(s) in {_enum('Skill', g('stat'))}"
+        return f"{counted(_num(g('amount')), 'skill rank')} in {_enum('Skill', g('stat'))}"
     if t == "AwardSkillXP":
         return f"Skill XP in {_enum('Skill', g('stat'))}: {_num(g('amount'))}"
     if t == "AwardTrainingCredits":
-        return f"{_num(g('amount') or 0)} skill credit(s) to the player"
+        return f"{counted(_num(g('amount') or 0), 'skill credit')} to the player"
     if t == "AwardXP":
         v = _amount64(a)
         if isinstance(v, (int, float)) and v < 0:
@@ -502,8 +503,8 @@ def _words(t, a, n, fields):
     if t == "InqPackSpace":
         k = int(g("amount") if g("amount") is not None else 1)
         if k > 10000:
-            return f"Checks the player has {_num(k - 10000)} free container slot(s)"
-        return f"Checks the player has {_num(k)} free slot(s) in the main pack"
+            return f"Checks the player has {counted(_num(k - 10000), 'free container slot')}"
+        return f"Checks the player has {counted(_num(k), 'free slot')} in the main pack"
     if t == "InqEvent":
         return f"Checks the event {quoted(m)} is running"
     if t == "InqContractsFull":

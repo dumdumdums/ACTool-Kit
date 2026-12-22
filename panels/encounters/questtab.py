@@ -4,8 +4,12 @@ rebuild, piece 3, and his answers of Dec 2 to step 6's list).
 Encounters offers it as its second middle part, "Quest" (`meta.py`, `core.panes.MIDDLE`): a double
 click on a quest in Explorer ▸ Quests (`core/questfolder.py`, whose rows say they open in "Quest")
 opens it as "Quest: <name>", or shows the tab already open on it (the shell finds it by `holds`,
-among the Quest tabs alone); + New ▸ Quest… and File ▸ New's row ask the New quest window
-(`core/questnew.py`) and open a new one with its answer (`new`). A quest template double-clicked in the
+among the Quest tabs alone); + New ▸ Quest… and File ▸ New's row open a new one at once on an empty quest
+(`new["empty"]`, `QuestPage.start_empty`, of the New quest window: "skipped all together"): no NPC,
+no name, Bring me an item, "Quest: (new)" until it has a name, its NPC chosen on its card (Choose… or New NPC…,
+where how it joins an NPC that already has a quest or other emotes is asked), shown unchanged so that closing it
+untouched asks nothing; Save says what it lacks ("Choose the NPC that gives the quest.", "Give the quest a name.")
+and writes nothing until it has both (`QuestPage.lacking`). A quest template double-clicked in the
 Library's Templates ▸ Quest templates opens a new one and does its "Use a copy" (`new["template"]`, his
 "your pick", Dec 5, (c)): the same questions, the quest not saved.
 
@@ -17,16 +21,19 @@ Explorer's Quests folder is the list); its Templates tab is a small window from 
 templates…", until the Library (step 14). The tab reads the project current when it opened and stays
 on it (`QuestPage.pinned`, as a Scripted fight tab does). It registers its unsaved
 work, File and Edit rows under its own tab id, and takes the NPC Builder's answer only when its own
-New NPC… is pressed.
+New NPC… is pressed (File's, or the NPC card's), and a new weenie only when a card's New… is pressed.
 
-**The middle**: a bar with "Place in the Landblock editor…" and "Fit", the placed line under it,
-then the quest as boxes; under them, for an NPC whose quest is not in the builder's format, its two
-lines and "Add this quest to its emotes" and "Replace its quest with one from here…". The page has
+**The middle**: the placed line, then the quest on one page
+(`questform.py`: the name, kind and timer row, the role cards, "What happens, in order" with "Place in
+the Landblock editor…" and "Show as boxes", the steps and the picked step's editor, three folded
+headings, "What it writes"), or with "Show as boxes" the quest as boxes as before; for an NPC whose
+quest is not in the builder's format, its two lines and "Add this quest to its emotes" and "Replace
+its quest with one from here…" under row 3, or under the boxes. The page has
 no status line of its own (step 14): the last step in words is on the window's status bar (`tell_line`).
 "Open weenie" opens the weenie as a weenie tab (the frame lends `weenie_opener`); the NPC's opens its
 weenie tab on Actions and its Emotes on Outline, as on today's page.
 
-**The right pane**: "Quest" (what the NPC says and the quest's settings) and "Its emotes now".
+**The right pane**: "Its emotes now" (the quest itself is the middle's).
 
 **The bottom dock**: "Files to write" (File, What) while the plan writes something (`files_offered`);
 the file picked there is SQL Preview's (`pick_file`), the first until one is picked; a quest row
@@ -53,17 +60,18 @@ from core.encounter import quests as Q
 from core.fileact import FileRow
 from core.problems import ERROR, NOTE, WARNING, Problem
 from core.projects import norm
-from core.questfolder import QUEST_KEY, quest_path
+from core.questfolder import QUEST_KEY, finds, quest_path
 
 from .view import EncountersPanel
 
 TITLE = "Quest: {name}"
-NEW_NAME = "new"
+NEW_NAME = "(new)"
 HEADING = "Quest"
 FILE_COLUMNS = ("File", "What")
 LEVELS = {"error": ERROR, "warning": WARNING, "note": NOTE}
 PLACE = "Quest"
 NEW_WORDS, EXPORT_WORDS = "New ▸", "Export ▸"
+NOTHING_WRITTEN = "Nothing is written until the Error in Problems is mended."
 NEW_TIP = "New: a weenie, an NPC, a quest, a scripted fight, an EmoteScript file or a project (+ New's rows)"
 SAVE_AS = "Save as…"
 SAVE_AS_TIP = ("A quest is written as several files (the NPC, its quest rows and its scripts), so there is no one "
@@ -84,6 +92,7 @@ NO_QUEST = "There is no quest to save."
 NOT_FORMAT = "Nothing to save: this quest is not in the builder's format, so nothing of it is written."
 GOES_OVER = ("Saving the quest {name} also changes {files}, which {are} not the quest's own. Save the quest?")
 NOT_WRITTEN = "Nothing was written."
+LACKS = "Not saved: {lacks}"              # a quest started empty with no NPC or no name
 UNDO_TIP, REDO_TIP = "Undo: take back the last change to the quest", "Redo: make the last change undone again"
 NO_UNDO, NO_REDO = "Nothing to undo: the quest is as it was opened", "Nothing to redo"
 UNDONE, REDONE = "The last change to the quest is undone.", "The last change undone is made again."
@@ -128,9 +137,6 @@ class QuestTab(EncountersPanel):
         q.pinned = name or None
         # the panel's own chrome is not shown: the Quest builder page alone
         self.pages.setCurrentWidget(q)
-        bar = q.buttons["fit"].parentWidget().layout()      # Place in the Landblock editor…, then Fit
-        bar.removeWidget(q.buttons["fit"])
-        bar.addWidget(q.buttons["fit"])
         q.right.removeTab(q.right.indexOf(q.files_page))    # Files to write, SQL Preview, Problems: the dock's
         q.right.setParent(None)                             # the right pane's now (`side`)
         self._build_rows()
@@ -150,6 +156,8 @@ class QuestTab(EncountersPanel):
         mine = [self.path]
         if q.graph is not None and q.reading is not None:
             mine.append(quest_path(q.reading, q.graph))
+            if finds(q.reading, q.graph, path):          # its second NPC's file ("A second NPC")
+                return True
         return any(m and (m == path or norm(m) == norm(path)) for m in mine)
 
     @staticmethod
@@ -239,7 +247,8 @@ class QuestTab(EncountersPanel):
         self.dock_changed.emit()
 
     def _first_show(self):
-        """The project read: the quest double-clicked shown, or the New quest window's quest started."""
+        """The project read: the quest double-clicked shown, an empty quest started (+ New ▸ Quest…), or a template's
+        copy made."""
         q = self.quests
         if self.closed or q.reading is None or q.reading_wait:
             return
@@ -254,9 +263,8 @@ class QuestTab(EncountersPanel):
                 q.open_graph(g)
         elif new and new.get("template"):     # the Library's Templates ▸ Quest templates: Use a copy, as today
             q.use_template(new["template"])
-        elif new:
-            if q.new_quest(npc=new.get("npc"), kind=new.get("kind"), name=new.get("name")) is None:
-                self._new = None
+        elif new and new.get("empty"):       # + New ▸ Quest…
+            q.start_empty()
         fileact.changed(self.services, self.tab_id)
 
     # ---- Undo and Redo -------------------------------------------------------------------------
@@ -316,11 +324,19 @@ class QuestTab(EncountersPanel):
     def go_to_problem(self, _where):
         return False
 
+    def _refused(self):
+        """Whether the quest has changes and its plan is refused: an Error in Problems (friction 17)."""
+        p = self.quests.plan
+        return bool(self.quests.dirty and p is not None and p.refused)
+
     def files_offered(self):
-        return self.quests.dirty and any(c.what != Q.SKIP for c in self._changes())
+        return self._refused() or bool(self.quests.dirty and any(c.what != Q.SKIP for c in self._changes()))
 
     def files_to_write(self):
-        """(rows of File, What, why not): the plan's files, as the page's list has them."""
+        """(rows of File, What, why not): the plan's files, as the page's list has them; while the plan is
+        refused, the one row that says why nothing is written."""
+        if self._refused():
+            return [(NOTHING_WRITTEN, "")], ""
         m = self.quests.files_model
         return [tuple(r) for r in m.rows], ""
 
@@ -355,7 +371,7 @@ class QuestTab(EncountersPanel):
         """The SQL of the file picked in Files to write (the first until one is), or None while the
         quest writes nothing."""
         changes = self._changes()
-        if not self.files_offered():
+        if not self.files_offered() or not changes:
             return None
         at = self.file_at if self.file_at is not None and 0 <= self.file_at < len(changes) else 0
         c = changes[at]
@@ -430,13 +446,16 @@ class QuestTab(EncountersPanel):
         q = self.quests
         g, p = q.graph, q.plan
         self.save_row.setEnabled(g is not None)
-        tip = (NO_QUEST_TIP if g is None else NOT_FORMAT_TIP if not g.editable else UNCHANGED_TIP if not q.dirty
-               else REFUSED_TIP if p is None or p.refused else SAVE_TIP)
+        lacks = q.lacking()
+        tip = (NO_QUEST_TIP if g is None else NOT_FORMAT_TIP if not g.editable else " ".join(lacks) if lacks
+               else UNCHANGED_TIP if not q.dirty else REFUSED_TIP if p is None or p.refused else SAVE_TIP)
         self.save_row.setToolTip(tip)
 
     def _own(self, c, g):
         """Whether a file the plan writes is the quest's own: the NPC's, its copy, a quest row, a script
-        kept from the NPC."""
+        kept from the NPC, and the NPC that finishes it or its copy ("A second NPC")."""
+        if g.finisher and (c.wcid == g.finisher or (c.copy_of is not None and c.copy_of == g.finisher)):
+            return True                              # the NPC that finishes it ("A second NPC")
         return c.wcid is None or c.script or c.wcid == g.npc or (c.copy_of is not None and c.copy_of == g.npc)
 
     def save_quest(self):
@@ -448,6 +467,9 @@ class QuestTab(EncountersPanel):
             return q.say(NO_QUEST) and False
         if not g.editable:
             return q.say(NOT_FORMAT) and False
+        lacks = q.lacking()
+        if lacks:                            # a quest started empty: nothing is written until it has both
+            return q.say(LACKS.format(lacks=" ".join(lacks))) and False
         if not q.dirty:
             return q.say(NOTHING_SAVED) and False
         if p is None or p.refused:
@@ -467,7 +489,7 @@ class QuestTab(EncountersPanel):
         q = self.quests
         if not q.dirty or q.graph is None:
             return []
-        return [f"the quest {q.graph.name or '(no name)'}, not saved"
+        return [f"the quest {q.graph.name or '(no name)'}"
                 + (f" (project {self.project})" if self.project else "")]
 
     def save_unsaved(self):

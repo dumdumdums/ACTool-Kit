@@ -89,6 +89,7 @@ GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT = 0x4000, 0x0100
 GL_DEPTH_TEST, GL_TRIANGLES, GL_FLOAT = 0x0B71, 0x0004, 0x1406
 GL_BLEND, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA = 0x0BE2, 0x0302, 0x0303
 GL_ZERO, GL_ONE = 0, 1
+GL_LESS, GL_LEQUAL = 0x0201, 0x0203
 GL_TEXTURE_2D, GL_ARRAY_BUFFER = 0x0DE1, 0x8892
 
 VERTEX = """#version 120
@@ -230,9 +231,12 @@ class Drawer:
         return t
 
     def draw(self, f, mvp, selected=None, highlight=False, background=(0.16, 0.17, 0.19, 1.0),
-             motion=None, clear=True):
+             motion=None, clear=True, translucency=0.0):
         """`motion`: {part index: QMatrix4x4} moving those parts, or None. `clear` False draws
-        over what is there (what stands beside the model, `GLView.set_beside`)."""
+        over what is there (what stands beside the model, `GLView.set_beside`). `translucency`
+        (0 opaque to 1 not drawn, the weenie's PropertyFloat 76 as ACE sends it) fades the whole
+        model: drawn first into the depth buffer alone, then in colour where it is nearest, blended
+        at 1 - translucency of each surface's own opacity (`GLView.set_translucency`)."""
         # the state this draws with, set every frame: Qt hands a QOpenGLWidget's frame over
         # with blending already on (seen in the linked VM, Dec 1), and whatever blend or
         # depth mask was used last - here, by the particle pass, or by Qt - would otherwise
@@ -246,16 +250,79 @@ class Drawer:
             f.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
         if self.program is None or not self.buffers:
             return
+        fade = min(1.0, max(0.0, 1.0 - translucency))
+        if fade <= 0.0:
+            return                   # 1 is not drawn at all (ACE's PhysicsPart.SetTranslucency: NoDraw)
         f.glEnable(GL_DEPTH_TEST)
         p = self.program
         p.bind()
+        try:
+            if fade < 1.0:
+                self._depth_only(f, p, mvp, motion)
+            self._colour(f, p, mvp, selected, highlight, motion, fade)
+        finally:
+            f.glColorMask(True, True, True, True)
+            f.glDepthFunc(GL_LESS)
+            f.glDepthMask(True)
+            f.glDisable(GL_BLEND)
+            p.release()
+
+    def _depth_only(self, f, p, mvp, motion):
+        """The faded model's first pass: its nearest surfaces into the depth buffer, no colour, so the
+        colour pass blends only those and the model's own far side and inner parts stay hidden, as one
+        faded object rather than a muddle of every face."""
+        f.glColorMask(False, False, False, False)
+        loc = self.loc
+        p.setUniformValue1i(loc["tex"], 0)
+        p.setUniformValue1f(loc["opacity"], 1.0)
+        p.setUniformValue(loc["tint"], QVector4D(0.0, 0.0, 0.0, 0.0))
+        moved = False
+        for part, key, buf, count in self.buffers:
+            if key in self.opacity:
+                continue                   # see-through of its own: hides nothing behind it, as when solid
+            look = self.textures.get(key, (255, 0, 255, 255))
+            self._bind_look(p, look)       # a picture's clear texels are discarded here as in colour
+            m = motion.get(part) if motion else None
+            if m is not moved:
+                p.setUniformValue(loc["mvp"], mvp * m if m is not None else mvp)
+                moved = m
+            self._draw_buffer(f, p, buf, count)
+            if isinstance(look, QOpenGLTexture):
+                look.release()
+        f.glColorMask(True, True, True, True)
+
+    def _bind_look(self, p, look):
+        loc = self.loc
+        if isinstance(look, QOpenGLTexture):
+            look.bind(0)
+            p.setUniformValue1f(loc["use_tex"], 1.0)
+        else:
+            p.setUniformValue1f(loc["use_tex"], 0.0)
+            p.setUniformValue(loc["colour"], QVector4D(*(c / 255 for c in look)))
+
+    @staticmethod
+    def _draw_buffer(f, p, buf, count):
+        buf.bind()
+        p.enableAttributeArray(0)
+        p.enableAttributeArray(1)
+        p.enableAttributeArray(2)
+        p.setAttributeBuffer(0, GL_FLOAT, 0, 3, STRIDE)
+        p.setAttributeBuffer(1, GL_FLOAT, 12, 3, STRIDE)
+        p.setAttributeBuffer(2, GL_FLOAT, 24, 2, STRIDE)
+        f.glDrawArrays(GL_TRIANGLES, 0, count)
+        buf.release()
+
+    def _colour(self, f, p, mvp, selected, highlight, motion, fade):
         loc = self.loc
         p.setUniformValue(loc["mvp"], mvp)
         moved = None
         p.setUniformValue1i(loc["tex"], 0)
         blending = False
+        if fade < 1.0:
+            # the depth pass laid the nearest surfaces: colour only where a fragment is that one
+            f.glDepthFunc(GL_LEQUAL)
         for part, key, buf, count in self.buffers:
-            alpha = self.opacity.get(key, 1.0)
+            alpha = self.opacity.get(key, 1.0) * fade
             if alpha < 1.0 and not blending:
                 blending = True
                 f.glEnable(GL_BLEND)
@@ -265,36 +332,20 @@ class Drawer:
                 f.glDepthMask(False)
             p.setUniformValue1f(loc["opacity"], alpha)
             look = self.textures.get(key, (255, 0, 255, 255))
-            if isinstance(look, QOpenGLTexture):
-                look.bind(0)
-                p.setUniformValue1f(loc["use_tex"], 1.0)
-            else:
-                p.setUniformValue1f(loc["use_tex"], 0.0)
-                p.setUniformValue(loc["colour"], QVector4D(*(c / 255 for c in look)))
+            self._bind_look(p, look)
             m = motion.get(part) if motion else None
             if m is not moved:
                 p.setUniformValue(loc["mvp"], mvp * m if m is not None else mvp)
                 moved = m
             sel = highlight and selected is not None and part == selected
             p.setUniformValue(loc["tint"], QVector4D(1.0, 0.75, 0.2, 0.35 if sel else 0.0))
-            buf.bind()
-            p.enableAttributeArray(0)
-            p.enableAttributeArray(1)
-            p.enableAttributeArray(2)
-            p.setAttributeBuffer(0, GL_FLOAT, 0, 3, STRIDE)
-            p.setAttributeBuffer(1, GL_FLOAT, 12, 3, STRIDE)
-            p.setAttributeBuffer(2, GL_FLOAT, 24, 2, STRIDE)
-            f.glDrawArrays(GL_TRIANGLES, 0, count)
-            buf.release()
+            self._draw_buffer(f, p, buf, count)
             if isinstance(look, QOpenGLTexture):
                 look.release()
-        if blending:
-            # put back both: blending left on carried into the next frame and every model
-            # after, until a particle pass turned it off (a tester's note 2, models drawn
-            # see-through after a helm, on and off)
-            f.glDepthMask(True)
-            f.glDisable(GL_BLEND)
-        p.release()
+        # `draw` puts back blending, the depth mask and the depth test after this, whether it
+        # ended or raised: blending left on carried into the next frame and every model after,
+        # until a particle pass turned it off (a tester's note 2, models drawn see-through
+        # after a helm, on and off)
 
 
 class Sparks:
@@ -624,6 +675,7 @@ class GLView(QOpenGLWidget):
         self.beside_at = (0.0, 0.0, 0.0)   # where its origin is moved to (`beside_offset`)
         self.beside_drawer = Drawer()
         self.beside_pending = False  # set before GL started: uploaded in initializeGL
+        self.translucency = 0.0      # the model faded, 0 opaque to 1 not drawn (`set_translucency`)
 
     # ---- GL ------------------------------------------------------------------
     def initializeGL(self):
@@ -746,14 +798,31 @@ class GLView(QOpenGLWidget):
             view.scale(self.model_scale)
         return proj, view
 
+    def set_translucency(self, value):
+        """Draw the model faded: 0 opaque to 1 not drawn (PropertyFloat 76 Translucency, as ACE
+        sends it), clamped to that. What stands beside it and the particles are not faded."""
+        value = min(1.0, max(0.0, float(value)))
+        if value != self.translucency:
+            self.translucency = value
+            self.update()
+
     def paintGL(self):
         proj, view = self.matrices()
         f = self.context().functions()
-        self.drawer.draw(f, proj * view, self.selected, self.highlight, motion=self.motion)
-        if self.beside is not None and self.scene is not None:
+        beside = self.beside is not None and self.scene is not None
+        if beside:
             moved = QMatrix4x4()
             moved.translate(*self.beside_at)
-            self.beside_drawer.draw(f, proj * view * moved, clear=False)
+        if beside and self.translucency > 0.0:
+            # a faded model blends over what is drawn already: the body beside it goes first
+            self.beside_drawer.draw(f, proj * view * moved)
+            self.drawer.draw(f, proj * view, self.selected, self.highlight, motion=self.motion,
+                             clear=False, translucency=self.translucency)
+        else:
+            self.drawer.draw(f, proj * view, self.selected, self.highlight, motion=self.motion,
+                             translucency=self.translucency)
+            if beside:
+                self.beside_drawer.draw(f, proj * view * moved, clear=False)
         if self.sparks_stopped:
             return
         try:

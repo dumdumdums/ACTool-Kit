@@ -500,7 +500,7 @@ def put_back(effect, undoing):
     where None is missing): one he or another save changed since is left as it is (CHANGED). It is
     written as a save writes it, by the safe write and then in place so the mod hears it
     (`_tell_the_mod`). Undo over a file the save made new leaves it (KEPT): the toolkit deletes
-    nothing in the mod's folder (`panels/models/CLAUDE.md`, "Decided")."""
+    nothing in the mod's folder (`docs/Appearance editor.md`, "Decided")."""
     path = effect["path"]
     expect, put = (effect["after"], effect["before"]) if undoing else (effect["before"], effect["after"])
     try:

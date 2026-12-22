@@ -15,7 +15,15 @@ reads "93"). The type is the number the file's name starts with; a file whose na
 for it (a few kilobytes; 0 when it is not a treasure table). The groups are found, never made: with no
 folder a group reads "(0)" and its line says + New makes it. Listed on screen, kept and listed again as
 the Quest rows are (`core/questrows.py`, `RowFolder`, whose right click it shares: Open, Rename…,
-Delete).
+Delete, and Duplicate, below).
+
+**Duplicate**: a window "Duplicate wielded table" or "Duplicate
+death row" (`core/dupnumber.py`) with the treasure type the copy takes, the next free one as New wielded
+table and New death row offer it (`offer_type`) with its sentence, changeable, and refused with the reason
+when the type is taken: by a table or row of the project's folder, of any project, or one of ACE's own
+(a wielded type is also refused where it is a death type of ACE's, as `treasure_ids` counts it). OK opens
+the copy as a Treasure table tab, new and not saved, as New treasure table's answer does (`start` "copy");
+Save makes the file, "NNNNN Name.sql" under the new type. The original is not touched.
 
 **The type offered** (`offer_type`, moved here from the panel so the New window and the panel give
 the same sentences): as the whole Weenies panel offered a WCID before step 14, the current project's
@@ -26,6 +34,7 @@ no project, or no room, no type and why.
 import os
 import re
 
+from core import dupnumber
 from core import projectfolders as PF
 from core import questrows as QR
 from core.weenie import treasuretables as tt
@@ -36,6 +45,10 @@ TAB = "Treasure table"
 WIELDED, DEATH = "wielded", "death"
 NEW = "Treasure table…"
 MAX_BYTES = 1_000_000
+DUP_TIP = "A copy of this {noun} under a new treasure type: opened as a tab, not saved until Save"
+DUP_NONE = "No copy made."
+DUP_FAILED = "No copy made: {why}."
+WHY_TAKEN = "Treasure type {n} is already a {noun} {where}: pick another type."
 _NUMBER = re.compile(r"\s*(\d+)\s*(.*)\Z", re.S)
 
 
@@ -96,14 +109,61 @@ class TableFolder(QR.RowFolder):
     owner = OWNER
     shelf = SHELF
     listing = staticmethod(listing)
+    duplicates = True
+    dup_tip = DUP_TIP
 
     def __init__(self, services):
         super().__init__(services)
         self.w = words(self.kind)
         self.title, self.opens = self.w["title"], self.w["tab"]
+        self.ask_number = lambda *a: dupnumber.ask_number(None, *a)       # a suite answers for him
 
     def folder(self):
         return folder_of(self.project(), self.kind)
+
+    def _held(self):
+        """{type: where} of the types a copy may not take, for this kind: the folder's rows as read (the
+        original's among them), every project's files, and ACE's own tables."""
+        held = {}
+        for _parts, t, _name, _p in (self.rows() or ()):
+            held.setdefault(t, f"in this project's {self.w['title'].lower()} folder")
+        survey = getattr(self.projects, "survey", None)
+        if survey is not None:
+            if self.kind == DEATH:
+                got = set(survey.death_ids()) | tt.ace_death_types()
+            else:
+                got = set(survey.treasure_ids())
+            for t in got:
+                held.setdefault(t, "in a project or in ACE's own tables")
+        return held
+
+    def duplicate(self, path, host):
+        """Duplicate: the treasure type asked in `core/dupnumber.py`'s window, offered as the New window
+        offers it; the copy opened as a Treasure table tab, new and not saved. The tab id, or None with the
+        line saying why."""
+        file = os.path.basename(path)
+        try:
+            tables, _nl = tt.read_file(path)
+            table = tables[0]
+            if table.kind != self.kind:
+                raise tt.TreasureError(f"it holds a {table.kind} table, not a {self.w['noun']}")
+        except Exception as exc:   # noqa: BLE001 - said, nothing made
+            host.say(DUP_FAILED.format(why=f"{file} could not be read ({exc})"))
+            return None
+        own = table.treasure_type
+        offer, said = offer_type(self.projects, self.kind)
+        held = self._held()
+
+        def taken(n):
+            return WHY_TAKEN.format(n=n, where=held[n], noun=self.w["noun"]) if n in held else ""
+        t = self.ask_number(self.w["noun"], "Treasure type", f"{self.w['noun']} {own} ({file})", offer, said, taken)
+        if t is None:
+            host.say(DUP_NONE)
+            return None
+        p = self.project()
+        return host.open_item(self.owner, "", new={"kind": self.kind, "start": "copy", "from": path, "type": t,
+                                                   "said": said if t == offer else "",
+                                                   "project": p.name if p is not None else ""}, part=self.opens)
 
 
 class WieldedFolder(TableFolder):
@@ -142,12 +202,13 @@ def offer_type(projects, kind):
         return got, range_said(projects, project, got)
     got = projects.next_id(kind) if hasattr(projects, "next_id") else None
     if got is None:
-        return None, f"No type is offered: the Project panel has no next unused {kind} type to give."
+        return None, f"No type is offered: there is no next unused {kind} type to give."
     if kind == "death":
         return got, (f"Type {got} is the next unused death type, past every one ACE's own death "
                      "tables and a project's files hold (death types have no ranges).")
-    return got, (f"Type {got} is the next unused wielded type ({project.name} has no treasure type "
-                 "range: the Projects tab's Ranges, Numbers: Treasure types, Add a range… gives it one).")
+    return got, (f"Type {got} is the next unused wielded type ({project.name} has no treasure type range: on the "
+                 f"Project tab, under Ranges, choose Treasure types and press Add a range… to give it "
+                 "one).")
 
 
 NO_TYPE_BOX = " The Treasure type box shows 0: type one before saving."
@@ -185,5 +246,5 @@ def type_line(projects, project_name, kind, t):
     held = [r for n, r in projects.treasure_range_of(t) if n == project.name]
     if held:
         return f"Type {t} is in {project.name}'s treasure type range {held[0].text()}."
-    return (f"Type {t}. {project.name} has no treasure type range: the Projects tab's Ranges, "
-            "Numbers: Treasure types, Add a range… gives it one.")
+    return (f"Type {t}. {project.name} has no treasure type range: on the Project tab, under Ranges, choose Treasure "
+            f"types and press Add a range… to give it one.")

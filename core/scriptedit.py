@@ -38,6 +38,7 @@ from PySide6.QtGui import QColor, QTextCursor
 from PySide6.QtWidgets import (QListWidget, QListWidgetItem, QPlainTextEdit, QSplitter, QStackedWidget,
                                QVBoxLayout, QWidget)
 
+from .counting import counted
 from core import safewrite, scriptcolour, settings, theme
 from core.weenie.emoterules import check as check_emotes
 from core.weenie.emotescript import INDENT, parse, tabs_to_spaces
@@ -83,7 +84,7 @@ def refusal(script):
     """Why this compiled script may not be applied, in words; None when it may."""
     if not script.errors:
         return None
-    return f"{len(script.errors)} problem(s) - nothing applied. First: {script.errors[0]}"
+    return f"{counted(len(script.errors), 'problem')} - nothing applied. First: {script.errors[0]}"
 
 
 class ScriptBox(QPlainTextEdit):

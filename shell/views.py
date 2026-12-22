@@ -31,11 +31,13 @@ import copy
 import json
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, Qt, QTimer
-from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox,
+from PySide6.QtWidgets import (QDialog, QLabel, QLineEdit, QMenu, QMessageBox,
                                QPushButton, QVBoxLayout)
 
 from core import panes as P
+from core import windowfit
 from core import settings
+from core.roomy import button_row
 
 VIEWS_KEY = "window.views"           # his saved views, one JSON string
 VIEW_ON_KEY = "window.view_on"       # the view ticked when he quit, ticked again at the start
@@ -107,17 +109,14 @@ class ViewNameWindow(QDialog):
         self.why = QLabel("")
         self.why.setWordWrap(True)
         v.addWidget(self.why)
-        row = QHBoxLayout()
-        row.addStretch(1)
         self.cancel = QPushButton(CANCEL)
         self.cancel.clicked.connect(self.reject)
         self.ok = QPushButton(RENAME_BUTTON if old else SAVE_BUTTON)
         self.ok.setDefault(True)
         self.ok.clicked.connect(self._done)
-        row.addWidget(self.cancel)
-        row.addWidget(self.ok)
-        v.addLayout(row)
+        v.addLayout(button_row(self.ok, self.cancel))
         self.name.textChanged.connect(lambda _t: self._check())
+        windowfit.keep_room(self)
         self.resize(440, self.sizeHint().height())
         self._check()
 

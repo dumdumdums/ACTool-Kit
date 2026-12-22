@@ -584,7 +584,7 @@ class NpcActionTab:
         row = QWidget(form)
         f = Flow(row, gap=4)
         self.copy_kill = QPushButton("Copy", row)
-        self.copy_kill.setToolTip("Copy the value to paste on each creature, in the Weenie panel. If a creature "
+        self.copy_kill.setToolTip("Copy the value to paste on each creature, on its weenie tab. If a creature "
                                   "already has a KillQuest, KillQuest2 (49) or KillQuest3 (50) counts the same.")
         self.copy_kill.clicked.connect(self.copy_kill_quest)
         f.addWidget(self.copy_kill)
@@ -969,8 +969,8 @@ class NpcActionTab:
         """The line under a kill or boss quest's settings, its counter or flag as written."""
         from core import npcparts as NP
         if kind == NP.BOSS:
-            return (f"The boss itself must mark the player when it dies, with the mark {counter}. Encounters' Quest "
-                    "builder puts it on the boss for you. The NPC Builder does not write to the boss.")
+            return (f"The boss itself must mark the player when it dies, with the mark {counter}. The Quest tab puts "
+                    f"it on the boss for you. The NPC tab does not write to the boss.")
         return D.creature_line("", counter)
 
     def _copy_counter(self, counter):
@@ -1068,8 +1068,8 @@ class NpcActionTab:
         flag = D.flag_of(d) if d.get("wide") else D.boss_flag_name(name)
         self.boss_line.setText(
             f"The boss itself must mark the player when it dies, with the mark {flag}: only the player who lands "
-            "the last blow is marked. Encounters' Quest builder puts it on the boss for you (add the boss as a box "
-            "there). The NPC Builder does not write to the boss." if flag else
+            "the last blow is marked. The Quest tab puts it on the boss for you (add the boss as a box "
+            "there). The NPC tab does not write to the boss." if flag else
             "Give the quest a name: the boss marks the player who kills it with a mark made from it.")
         self.boss_line.setToolTip(self.boss_line.text())
         self.copy_boss.setEnabled(bool(flag))

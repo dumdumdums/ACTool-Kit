@@ -100,7 +100,7 @@ def _from_library(out, kind, roots, stop):
         out.said[kind] = (f"Base ACE has no {word}s to show: " + (
             "no Base ACE folder is set and the built-in library is missing" if not roots else
             f"the Base ACE folder holds no {word} files and the built-in library is missing")
-            + ". Set a folder in Folders \u25b8 Base ACE folder.")
+            + ". Set a folder in Folders \u25b8 Other folders (optional) \u25b8 Base ACE folder.")
         return
     seen, rows = set(), []
     paths = lib.paths(LIBRARY_KIND[kind])

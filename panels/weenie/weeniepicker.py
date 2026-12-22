@@ -15,9 +15,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog,
                                QHBoxLayout, QLabel, QLineEdit, QListView,
                                QPushButton, QVBoxLayout)
 
+from core.counting import counted
 from core import theme
 from core.search import Haystack
-from core.theme import DIM
 
 
 class WeeniePicker(QDialog):
@@ -51,8 +51,7 @@ class WeeniePicker(QDialog):
         theme.mono(self.list)
         self.list.doubleClicked.connect(lambda _i: self.use_current())
 
-        self.status = QLabel("")
-        self.status.setStyleSheet(f"color: {DIM};")
+        self.status = theme.secondary(QLabel(""))
         add = QPushButton("Add folder…")
         add.setToolTip("Read another folder of yours into the library")
         add.clicked.connect(lambda _c=False: self.add_folder())
@@ -168,7 +167,7 @@ class WeeniePicker(QDialog):
         got = self.library.add_folder(folder)
         self.reload()
         self.status.setText(
-            f"Added {got[0]:,} name(s) from {os.path.basename(folder.rstrip(os.sep))}"
+            f"Added {counted(got[0], 'name')} from {os.path.basename(folder.rstrip(os.sep))}"
             if got[1] else "No weenies in that folder")
         return got
 

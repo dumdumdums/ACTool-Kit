@@ -43,12 +43,11 @@ placeholders' record) and read again by the next draft: an entry that is off is
 in no file, so it cannot be read back from them; one that is on always can.
 """
 import copy
-import json
 import os
 from dataclasses import dataclass, field, replace
 
+from .. import keptfile
 from .. import settings
-from .. import safewrite
 from ..propmeta import ENUMS
 from . import canvas as cv
 from . import draft as D
@@ -175,6 +174,8 @@ STEPS = {
     "death stop event": Step("death_stop_event", "When it dies, stop an event", ("event",)),
     "death generate": Step("death_generate", "When it dies, spawn its own rows"),
     "death activate": Step("death_activate", "When it dies, activate what it is linked to"),
+    # a weenie hidden with Visibility that has a line: shown, drawn tiny (`unseen.py`)
+    "show lines": Step("show_lines", tm.U.MENU),
 }
 
 
@@ -223,7 +224,7 @@ def _full_menu(kind):
             Item("Stopgap (event timer)", "stopgap",
                  tip="Stopgap (event timer): stops events after a time, ends with its event")]),
         Item("Starts or stops an AoE", "aoe",
-             tip="Starts or stops a pattern of the AoE Hot Spots Generators page when it hears a signal: a deaths "
+             tip="Starts or stops a pattern of the AoE hot spots tab when it hears a signal: a deaths "
                  "counter's, a creature's death, or any other"),
         Item("Keeps a place clear", sub=[
             Item("Removes summons", "summon remover",
@@ -546,6 +547,8 @@ def signal_menu(d, enc, wcid, kind):
         dies.append(Item("Activate what it is linked to (a door, or the generator that made it)",
                          "death activate"))
         menu.append(Item("When it dies…", sub=dies))
+    if d is not None and tm.U.mendable(d, wcid):              # what it says reaches no player while it is hidden
+        menu.append(Item(tm.U.MENU, "show lines", tip=tm.U.SHOW_TIP))
     menu.append(Item("When these die, send… (click the boxes)", "counter"))
     menu += counter_rows(d, wcid)
     events = [Item("On hearing a signal, start an event", "hear start event"),
@@ -600,8 +603,8 @@ def idle_findings(d):
     for w in sorted(idle_counters(d)):
         out.append(wiring.Finding(
             wiring.NOTE, wiring.COUNTS_NOTHING,
-            f"{d.label(w)} is a deaths counter that counts nothing yet, so it never sends its signal. On the "
-            f"Build page, its box's Signal menu, \"{tm.COUNT_THESE}\", ticks the creatures whose deaths it "
+            f"{d.label(w)} is a deaths counter that counts nothing yet, so it never sends its signal. On the Scripted "
+            f"fight tab, its box's Signal menu, \"{tm.COUNT_THESE}\", ticks the creatures whose deaths it "
             f"counts.", [w], [p for p in [d.path_of(w)] if p], "the encounter builder's own record"))
     return out
 
@@ -672,14 +675,7 @@ def _file():
 
 
 def _read():
-    try:
-        with open(_file(), encoding="utf-8") as fh:
-            data = json.load(fh)
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict) or data.get("version") != VERSION:
-        return {}
-    return data.get("projects") or {}
+    return keptfile.read(_file(), VERSION)
 
 
 def load_off(project):
@@ -696,17 +692,16 @@ def load_off(project):
 
 
 def save_off(project, off):
-    """Keep what is switched off for the project (called as a draft is written)."""
-    projects = _read()
+    """Keep what is switched off for the project (called as a draft is written). OSError when it
+    cannot be: the file could not be written, or the one there does not read (`core/keptfile.py`)."""
+    projects = keptfile.read_to_save(_file(), VERSION)
     rows = [{"wcid": e.wcid, "category": e.category, "quest": e.quest, "action": copy.deepcopy(e.action)}
             for wcid in sorted(off) for e in off[wcid]]
     if rows:
         projects[project] = rows
     else:
         projects.pop(project, None)
-    os.makedirs(os.path.dirname(_file()), exist_ok=True)
-    with open(_file(), "w", encoding="utf-8") as fh:
-        json.dump({"version": VERSION, "projects": projects}, fh, indent=1)
+    keptfile.write(_file(), VERSION, projects)
 
 
 # ---- which template made each weenie, kept for the project ---------------------------
@@ -714,15 +709,12 @@ def save_off(project, off):
 NODES_FILE = "encounter nodes.json"
 
 
+def _nodes_file():
+    return os.path.join(settings.data_dir(), NODES_FILE)
+
+
 def _nodes():
-    try:
-        with open(os.path.join(settings.data_dir(), NODES_FILE), encoding="utf-8") as fh:
-            data = json.load(fh)
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict) or data.get("version") != VERSION:
-        return {}
-    return data.get("projects") or {}
+    return keptfile.read(_nodes_file(), VERSION)
 
 
 def load_made(project):
@@ -741,12 +733,10 @@ def load_made(project):
 
 
 def save_made(project, made):
-    """Keep the records for the project (called as a draft is written)."""
-    projects = _nodes()
+    """Keep the records for the project (called as a draft is written). OSError as `save_off`."""
+    projects = keptfile.read_to_save(_nodes_file(), VERSION)
     if made:
         projects[project] = {str(k): copy.deepcopy(v) for k, v in sorted(made.items())}
     else:
         projects.pop(project, None)
-    path = os.path.join(settings.data_dir(), NODES_FILE)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    safewrite.write_text(path, json.dumps({"version": VERSION, "projects": projects}, indent=1))
+    keptfile.write(_nodes_file(), VERSION, projects)

@@ -48,8 +48,9 @@ def next_id(projects, name, scanned_ids, lib):
             above = f"one past ACE's highest ({top})"
         else:                         # the folder read has a higher one, or ACE's are not read yet
             above = "one past the highest in use" + (f" ({int(text) - 1})" if text else "")
-        id_note = (f"No recipe id range in this project, so the id is {above}. Give "
-                   "the project its own in Project ▸ Recipes ▸ Recipe id ranges.")
+        id_note = (f"No recipe id range in this project, so the id is {above}. To give the project its own: on the "
+                   f"Project tab, under Ranges, choose Recipe ids and press Add a "
+                   "range….")
         return text, id_note
     taken = set(scanned_ids or ())
     if lib is not None:

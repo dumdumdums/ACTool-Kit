@@ -14,6 +14,7 @@ from PySide6.QtGui import QAction
 from core import filemenu as F
 from core import panes as P
 from core import esfiles as ES
+from core import recentweenies
 from core.server import serverfolders as SV
 from core.services import ServiceError, hand
 
@@ -138,6 +139,7 @@ class FrameItems:
             tid = self.find_item_tab(owner, path, part) if path else self.find_base_tab(owner, base)
         if tid is not None:
             self.show_tab(tid)
+            self._note_recent(owner, self.part_tabs.get(tid, (None, None))[1])
             return tid
         spec = next((s for s in self.specs if s.id == owner), None)
         part = P.part_of(spec, P.MIDDLE, part) if spec is not None else None
@@ -192,7 +194,25 @@ class FrameItems:
         if saved_as is not None:
             saved_as.connect(lambda p, t=tid: QTimer.singleShot(0, lambda: self._npc_saved(t, p)))
         self.show_tab(tid)
+        self._note_recent(owner, w)
         return tid
+
+    def _note_recent(self, owner, w):
+        """A weenie tab opened or shown: its weenie put first in the Home tab's "Opened recently"
+        (`core.recentweenies`), now if it is read, else once its read is shown (it reads on a thread)."""
+        if owner != WEENIE_OWNER or w is None:
+            return
+
+        def now():
+            wee = getattr(w, "weenie", None)
+            if wee is None or getattr(w, "_noted", False):
+                return getattr(w, "_noted", False)
+            w._noted = True
+            recentweenies.note(wee.class_id, wee.name, getattr(w, "path", "") or "")
+            return True
+        w._noted = False
+        if not now() and hasattr(w, "dock_changed"):
+            w.dock_changed.connect(now)
 
     def _explorer_tool(self, owner):
         """The title of the tab of its own a folder of that panel's opens its files in (`tool`: Clothing mods,

@@ -11,6 +11,7 @@ import os
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QAction, QDesktopServices
 
+from .counting import counted
 from . import prompts
 from .pathsay import said
 
@@ -107,8 +108,8 @@ def project_rows(services, path, say, have=(), show_folder=None):
 
             def mark(on=on):
                 changed = projects.mark_reference_files([path], on)
-                say(f"{changed} file(s) marked as reference: they raise no problem and take no number."
-                    if on else f"{changed} file(s) are no longer reference.")
+                say(f"{counted(changed, 'file')} marked as reference: no problem raised and no number taken."
+                    if on else f"{counted(changed, 'file is', 'files are')} no longer reference.")
             rows.append(_action(
                 MARK_REFERENCE if on else UNMARK_REFERENCE,
                 "The file is kept to look at: it raises no problem and takes no WCID" if on
@@ -141,7 +142,7 @@ def table_meant_row(services, path, say, after=None):
 
     def mark():
         changed = projects.mark_tables_meant([path], on)
-        say(f"{changed} stock treasure table(s) "
+        say(f"{counted(changed, 'stock treasure table')} "
             + ("marked as edited on purpose: no longer a problem." if on else "listed as a problem again."))
         if after is not None:
             after()

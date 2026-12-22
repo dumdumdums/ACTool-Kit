@@ -7,6 +7,7 @@ A part of `ProjectsPanel` (its methods), split out of `view.py` (`view.py`'s doc
 says how the panel works).
 """
 from PySide6.QtWidgets import QDialog
+from core.counting import counted
 from core import projects as pj
 from core import projectsql as psql
 
@@ -45,7 +46,7 @@ class OtherRanges:
         except pj.ProjectError as err:
             return self._refused(err)
         self._treasure_changed([])
-        self.say(f"{len(kept)} band(s) in treasure types "
+        self.say(f"{counted(len(kept), 'band')} in treasure types "
                  f"{self.projects.registry.get(name).treasure_ranges[index].text()}."
                  if kept else "The treasure type range has no bands now.")
 

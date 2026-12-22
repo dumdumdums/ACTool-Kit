@@ -58,7 +58,8 @@ WAYS = ((WAY_INSTANCE, "A landblock instance",
          "One thing, always there, exactly where you click."),
         (WAY_LINK, "A linkable generator",
          "A generator standing on the landblock; each thing you place is linked to it and "
-         "comes back after it dies."),
+         "comes back after it dies. Or a door, a switch or a pressure plate placed here: each "
+         "thing you place is linked under it, and its Activate works it."),
         (WAY_SCATTER, "A scatter generator",
          "Things appear somewhere inside an area, a different place each time."),
         (WAY_EXACT, "An exact placement generator",
@@ -115,7 +116,7 @@ LAND_ROW_TEXT = "Open land"        # ... and the View window's tick: one state (
 LAND_BOX_TIP = ("Draw this landblock's open land - its ground, water, roads and trees - under a "
                 "dungeon's floor plan. Off, Fit frames the floor plan alone. A landblock with no "
                 "dungeon shows its ground whatever this says.")
-LAND_NOTE = "{n:,} thing{s} {are} on this landblock's open land: tick View \u25b8 Open land"
+LAND_NOTE = "{n:,} thing{s} {are} on this landblock's open land: tick Open land in the map's View"
 CAPTION_EM = 19                    # a generator's name beside its square, cut past this many digit widths of the map's font
 CAPTION_MOST = 60                  # captions drawn at once, the largest squares first
 CAPTION_PAD = 3                    # pixels round a caption's words
@@ -219,6 +220,9 @@ NEW_ROW = "new"          # "How a weenie is placed"'s last row under the exact a
 LINK_ALL = "Show all of Base ACE's"      # the linkable picker's tick: the whole list, not the short one
 LINK_LABEL, LINK_NEW = "A linkable generator…", "newlink"   # the linkable way's "A new one…": stand one, then link what is placed
 UNLINK, LINK_IT = "Unlink from its generator", "Link to the linkable generator chosen"
+# a door, a switch or a pressure plate placed here as a link's parent: the same gesture and words, the kind named in place of "generator"
+UNLINK_FROM, LINK_TO = "Unlink from its {kind}", "Link to the {kind} chosen"
+LINK_HERE = "Link what is placed to this one"   # the map's right click on a thing: choose it as the parent
 LINK_ROW = "link:"                     # a generator list row's data: LINK_ROW and the generator instance's GUID
 # File's rows: Ctrl+S, the window's own key, is Save landblock on the Landblock page
 SAVE_LANDBLOCK, SAVE_LANDBLOCK_AS = "Save landblock", "Save landblock as\u2026"
@@ -230,6 +234,8 @@ MAKE_COPY_TIP = ("Write this landblock into project {name}'s landblocks folder a
                  "(File \u25b8 Save landblock's writer); a file the project already has for it is asked about first")
 MAKE_COPY_NO_PROJECT = "Pick a project in the Project menu first: a project copy is written into its landblocks folder"
 INCLUDE_BASE, SAVE_ANYWAY = "include", "anyway"  # what is done with base ACE's left-out rows
+SAVE_ALL, ONLY_OWN = "all", "own"   # Save of a new file holding Base ACE's rows: all of them, or the project's alone
+SAVE_ALL_WORDS, ONLY_OWN_WORDS = "Save all", "Only the project's own"
 OPEN_FILE_LABEL = "Open a landblock file…"
 LOOK_BASE, BACK_TO = "Base ACE's original", "Back to {}'s version"
 
@@ -245,6 +251,18 @@ class RowCheck:
     def __init__(self, guid, gen_wcid, idx, row):
         self.guid, self.gen_wcid, self.idx, self.row = guid, gen_wcid, idx, row
         self.keys, self.copies, self.quiet = [], None, False
+
+class AgainCheck:
+    """A Scripted fight's start made by a placed generator's row, its checker made
+    again (`_start_again`): the placed generator's GUID and WCID, the start's WCID,
+    the check's key, and whether the checker is made `above` the start (`up` m) or
+    at it."""
+    __slots__ = ("guid", "gen_wcid", "start_wcid", "key", "above", "up")
+
+    def __init__(self, guid, gen_wcid, start_wcid, key, above, up):
+        self.guid, self.gen_wcid, self.start_wcid, self.key = guid, gen_wcid, start_wcid, key
+        self.above, self.up = above, up
+
 
 def colour_for(wcid):
     """A colour of its own for each WCID, the same every time."""
@@ -518,6 +536,19 @@ class Item(QAction):
 def _metres(v):
     """A height as written: up to six places, none trailing."""
     return f"{v:.6f}".rstrip("0").rstrip(".")
+
+
+class WholeLabel(QLabel):
+    """A line of words that goes on to the next line where it does not fit, read whole; its words never set how narrow the page can be. The tooltip holds them too."""
+
+    def __init__(self, text=""):
+        super().__init__(text)
+        self.setWordWrap(True)
+        self.setMinimumWidth(40)
+
+    def setText(self, text):
+        self.setToolTip(text)
+        super().setText(text)
 
 
 class ElideLabel(QLabel):

@@ -701,7 +701,7 @@ def where_to(projects):
     if not project.folders or not project.ranges:
         need = " and ".join(w for w, have in (("a folder", project.folders), ("a WCID range", project.ranges))
                             if not have)
-        return None, None, f"Project {project.name} needs {need}: give it one in the Project panel."
+        return None, None, f"Project {project.name} needs {need}: give it one on the Project tab."
     return project, projectfolders.folder_for(project, projectfolders.WEENIES, NPCS), ""
 
 
@@ -795,7 +795,7 @@ def save_new(projects, make, lookups=None, taken=(), plans=None, wcid=None):
     if project is None:
         raise NpcError(why)
     if folder is None:
-        raise NpcError(f"Project {project.name} has no folder yet: assign one in the Project panel.")
+        raise NpcError(f"Project {project.name} has no folder yet: assign one on the Project tab.")
     if hasattr(projects, "reread"):
         projects.reread(project.name)
     taken = set(taken)

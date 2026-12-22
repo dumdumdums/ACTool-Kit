@@ -34,7 +34,8 @@ a double click on a row is read from the mouse's own event (`eventFilter`).
   reader thread (`view._Reader.shelve`); a window open before they arrive says
   so and fills when they do (`set_base`).
 * `FormPopup`: a template's questions as a short form (`templates.Param`): a
-  name, a signal or an event (completed from the folder's own), counts, and a
+  name, a signal or an event (a `PickLine`: this fight's own names first, each with who
+  sends or starts it, then the project's; typing allowed), counts, and a
   choice of a few shown as buttons one under another with a short line under
   them (`RadioChoice`, as the deaths counter's "After sending").
 * `SavedList`: the saved encounters (`core.encounter.saved`), to pick one to
@@ -48,25 +49,28 @@ a double click on a row is read from the mouse's own event (`eventFilter`).
   signal or event is already the project's (a weenie name may stay the same).
 * `FreshBox`: a drop-down filled again just before it opens.
 """
-from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtGui import QAction, QColor, QKeyEvent, QPalette
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QCompleter, QDialog,
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QColor, QKeyEvent, QPalette, QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication, QCheckBox, QComboBox, QCompleter, QDialog,
                                QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton, QRadioButton, QSpinBox,
                                QStackedWidget, QStyle, QTableView, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
                                QWidgetAction)
 
+from core.counting import counted
 from core import projects as PROJ
 from core import rightclick
 from core import settings
 from core import weenielist as wl
+from core.encounter import fightsignals as fs
 from core.encounter import links as lk
 from core.encounter import saved as sv
-from core.roomy import enable_row, loose, narrow, scrolling
+from core.roomy import button_row, enable_row, loose, narrow, scrolling
 from core.windowfit import centre_on
 
 ALWAYS = "always"           # a chance of -1, as a generator row's spin box shows it
 ROWS = 12                   # hits in sight without scrolling
+NAMES_HINT, NAMES_TIP = "name, name", "Names, separated by commas"
 ADD_KEY = "panel.encounters.add."      # the group and each kind's library last used
 
 
@@ -186,8 +190,11 @@ class AddWindow(QDialog):
     (or from a search opened on its own). The group and each kind's library last
     used are remembered."""
 
-    def __init__(self, enc, box_kind=None, search=None, title="", parent=None, folders=None, new=(), base=None):
+    def __init__(self, enc, box_kind=None, search=None, title="", parent=None, folders=None, new=(), base=None,
+                 make=True, planned=None):
         super().__init__(parent)
+        self.planned = planned                      # {WCID: library}: the Plan's kinds (`weenielist.Shelf`)
+        self.make = make                            # the list ends with "Make a placeholder named …"
         self.enc, self.folders, self.new, self.base = enc, folders, set(new or ()), base
         self.alone = search is not None             # a search on its own: no groups, no Back
         self.result_value = None
@@ -235,13 +242,11 @@ class AddWindow(QDialog):
         self.explain.setWordWrap(True)
         self.explain.setMinimumHeight(self.explain.fontMetrics().lineSpacing() * 2 + 4)
         col.addWidget(self.explain)
-        bar = QHBoxLayout()
-        bar.addStretch(1)
         self.choose_button = QPushButton("Choose")
         self.choose_button.setAutoDefault(False)
         self.choose_button.clicked.connect(self.choose)
-        bar.addWidget(self.choose_button)
-        col.addLayout(bar)
+        self.cancel_button = self._cancel()
+        col.addLayout(button_row(self.choose_button, self.cancel_button))
         self.pages.addWidget(rows_page)
         # the page of the weenie list
         list_page = QWidget()
@@ -309,6 +314,8 @@ class AddWindow(QDialog):
         self.use_button.setAutoDefault(False)
         self.use_button.clicked.connect(self.take)
         bar.addWidget(self.use_button)
+        self.list_cancel = self._cancel()
+        bar.addWidget(self.list_cancel)
         col.addLayout(bar)
         self.pages.addWidget(list_page)
         self.resize(720, 480)
@@ -318,6 +325,13 @@ class AddWindow(QDialog):
             last = settings.load_value(ADD_KEY + "group", "") or ""
             at = next((i for i, g in enumerate(self.groups) if g.label == last), 0)
             self.show_group(at)
+
+    def _cancel(self):
+        """Cancel, last on either page: the window shut with nothing added. (Esc goes back a page first.)"""
+        b = QPushButton("Cancel")
+        b.setAutoDefault(False)
+        b.clicked.connect(lambda _c=False: QDialog.reject(self))
+        return b
 
     # ---- the groups ---------------------------------------------------------------
     def show_group(self, at, take_one=False):
@@ -441,7 +455,8 @@ class AddWindow(QDialog):
                                                else "") + "."
         else:
             if self.shelf is None and self.base is not None:
-                self.shelf = wl.Shelf(wl.folder_rows(self.enc, self.folders or (), self.new), self.base)
+                self.shelf = wl.Shelf(wl.folder_rows(self.enc, self.folders or (), self.new), self.base,
+                                     self.planned)
             lib = wl.library_of(self.library.currentText())
             found = self.shelf.find(text, lib) if self.shelf is not None else []
             shown = [(w, n, wl.ONE.get(k, k), src) for w, n, k, src in found]
@@ -454,7 +469,7 @@ class AddWindow(QDialog):
                     other = len(self.shelf.find(text, wl.ALL))
                     if other:
                         said = f"None in {lib}; {other:,} in All."
-            if text and not text.isdigit():
+            if self.make and text and not text.isdigit():
                 shown.append(("new", f"Make a placeholder named \"{text}\"", f"Placeholder {self.kind}",
                               "made for this project"))
                 values.append(("placeholder", text))
@@ -546,10 +561,12 @@ def run_add(parent, enc, box_kind, pos, folders=None, new=(), base=None, keep=No
             keep(None)
 
 
-def run_picker(parent, enc, kind, title, pos, folders=None, new=(), base=None, keep=None, counted=True):
+def run_picker(parent, enc, kind, title, pos, folders=None, new=(), base=None, keep=None, counted=True,
+               make=True, planned=None):
     """The weenie list on its own: ("wcid", wcid, count), ("placeholder", name,
     count), or None. `counted` False: no "How many" (the count given back is 1)."""
-    dlg = AddWindow(enc, search=kind, title=title, parent=parent, folders=folders, new=new, base=base)
+    dlg = AddWindow(enc, search=kind, title=title, parent=parent, folders=folders, new=new, base=base,
+                    make=make, planned=planned)
     if not counted:
         dlg.count_label.hide()
         dlg.count.hide()
@@ -598,6 +615,128 @@ class RadioChoice(QWidget):
                 b.setChecked(True)
 
 
+class _Named(QStandardItem):
+    """A row of a `PickLine`: shown with its words, given back (and typed over) as the bare name."""
+
+    def __init__(self, name, shown):
+        super().__init__(shown)
+        self.bare = name
+
+    def data(self, role=Qt.UserRole + 1):
+        return self.bare if role == Qt.EditRole else super().data(role)
+
+
+DIVIDER_INK = "#808080"
+
+
+class _ClickThrough(QObject):
+    """On a `PickLine`'s list of suggestions: a click outside it closes it **and** does what it was aimed at,
+    when that is a button. The cause is QCompleter's own filter on
+    its list, which on every platform hides the list on a press outside it and swallows the press. This filter
+    is put on after it, so it runs first: the list is hidden as before, and an enabled button under the press
+    (Add, OK, Cancel, × …) is clicked. A press on anything else only closes the list, as before."""
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.MouseButtonPress and not obj.rect().contains(ev.position().toPoint()):
+            at = ev.globalPosition().toPoint()
+            obj.hide()
+            w = QApplication.widgetAt(at)
+            if isinstance(w, QAbstractButton) and w.isEnabled():
+                QTimer.singleShot(0, w.click)
+            return True
+        return False
+
+
+class _Divider(QStandardItem):
+    """The row between a `PickLine`'s two groups: "Elsewhere in the project", greyed and in italics, never
+    picked and never offered as a completion (its edit text is empty). Not Qt's own separator: the toolkit's
+    style (Fusion, on every platform, `core.theme`) draws that in an editable drop-down as one pixel of
+    #d9d9d9 on the list's white, about 1.4:1, which on Windows screen at 3x could not be made out.
+    Its words are `DIVIDER_INK`, not the style's disabled grey (#bebebe on white, 1.9:1): 3.9:1 on Light's
+    white and 4.9:1 on Night's #0f0a18."""
+
+    def __init__(self, words):
+        super().__init__(words)
+        self.setFlags(Qt.NoItemFlags)
+        self.setToolTip(words)
+        self.setForeground(QColor(DIVIDER_INK))
+        font = self.font()
+        font.setItalic(True)
+        self.setFont(font)
+
+    def data(self, role=Qt.UserRole + 1):
+        return "" if role == Qt.EditRole else super().data(role)
+
+
+class PickLine(QComboBox):
+    """A field asking a signal or an event: an editable drop-down. This fight's own
+    names first, each "Name · sent by …" (`own`: [(name, words[, tip])]), then under a row reading
+    "Elsewhere in the project" (`_Divider`, greyed; it cannot be picked) the project's others (`rest`);
+    typing stays allowed. Read and set as a line is (`text`,
+    `setText`, `textChanged`), and what it gives is the bare name: picking a row puts only its
+    name in the line."""
+
+    textChanged = Signal(str)
+
+    def __init__(self, value, own=(), rest=(), parent=None):
+        super().__init__(parent)
+        self.setEditable(True)
+        self.setInsertPolicy(QComboBox.NoInsert)
+        narrow(self, 14)
+        model = QStandardItemModel(self)
+        for name, words, *tip in own:
+            item = _Named(name, f"{name} \u00b7 {words}" if words else name)
+            item.setToolTip(tip[0] if tip else (words or name))
+            model.appendRow(item)
+        if own and rest:
+            model.appendRow(_Divider(fs.DIVIDER))
+        for name in rest:
+            model.appendRow(_Named(name, name))
+        self.own = len(own)
+        self.setModel(model)
+        comp = self.completer()
+        comp.setCompletionMode(QCompleter.PopupCompletion)
+        comp.setCaseSensitivity(Qt.CaseInsensitive)
+        self.click_through = _ClickThrough(self)
+        comp.popup().installEventFilter(self.click_through)       # after QCompleter's own, so it runs first
+        self.view().setTextElideMode(Qt.ElideNone)
+        self.setEditText(value)
+        self.lineEdit().textChanged.connect(self.textChanged)
+
+    def showPopup(self):
+        wide = self.view().sizeHintForColumn(0) + 24
+        self.view().setMinimumWidth(min(max(wide, self.width()), 720))
+        super().showPopup()
+
+    def text(self):
+        return self.currentText()
+
+    def setText(self, text):
+        self.setEditText(text)
+
+    def names(self):
+        """[(shown, bare name)] of every row, the divider left out (a test reads it)."""
+        m = self.model()
+        return [(m.item(i).text(), m.item(i).data(Qt.EditRole)) for i in range(m.rowCount())
+                if isinstance(m.item(i), _Named)]
+
+
+class _DoubleClickSelects(QObject):
+    """A double click in a number field selects the whole value, so typing replaces it. Qt selects
+    one word, and a word stops at the point or the minus sign: "0.500" took "500", "-1" took "1"."""
+
+    def __init__(self, spin):
+        super().__init__(spin)
+        self.spin = spin
+        spin.lineEdit().installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.MouseButtonDblClick:
+            self.spin.selectAll()
+            return True
+        return False
+
+
 class FormPopup(QDialog):
     """A template's few questions. With `explain` (the template's, fn(values) ->
     (sentence, tooltip)), a line under them says in plain words what will happen
@@ -630,7 +769,7 @@ class FormPopup(QDialog):
         col.addLayout(form)
         for prm in self.params:
             w = self._field(prm, defaults.get(prm.key, prm.default), names)
-            w.setToolTip(prm.tip)
+            w.setToolTip("\n".join(t for t in (NAMES_TIP if prm.kind == "events" else "", prm.tip) if t))
             self.fields[prm.key] = w
             form.addRow(prm.label, w)
             if prm.note and prm.kind != "radio":      # one line under the field (a radio's is its own)
@@ -661,23 +800,25 @@ class FormPopup(QDialog):
         self.setMinimumWidth(320)
 
     def _field(self, prm, value, names):
-        if prm.kind in ("text", "signal", "event", "events"):
+        if prm.kind in ("signal", "event"):            # a pick list: this fight's own first, then the project's
+            own = list(names.get(prm.kind + " own") or ())
+            mine = {n for n, *_ in own}
+            rest = [n for n in (names.get(prm.kind) or ()) if n not in mine]
+            w = PickLine(str(value or ""), own, rest)
+        elif prm.kind in ("text", "events"):
             w = QLineEdit(", ".join(value) if isinstance(value, (list, tuple)) else str(value or ""))
-            known = names.get("event" if prm.kind == "events" else prm.kind)
-            if known and prm.kind != "events":
-                comp = QCompleter(list(known), w)
-                comp.setCaseSensitivity(Qt.CaseInsensitive)
-                w.setCompleter(comp)
             if prm.kind == "events":
-                w.setPlaceholderText("names, separated by commas")
+                w.setPlaceholderText(NAMES_HINT)
         elif prm.kind == "number":
             w = QSpinBox()
             w.setRange(-1, 100000)
             w.setValue(int(value))
+            _DoubleClickSelects(w)
         elif prm.kind == "count":                         # 1 upward: a count of things
             w = QSpinBox()
             w.setRange(1, 100000)
             w.setValue(max(int(value), 1))
+            _DoubleClickSelects(w)
         elif prm.kind in ("decimal", "chance"):
             w = QDoubleSpinBox()
             w.setRange(-1, 86400)
@@ -685,6 +826,7 @@ class FormPopup(QDialog):
             if prm.kind == "chance":                      # -1 is shown as the word; typing a number still works
                 w.setSpecialValueText(ALWAYS)
             w.setValue(float(value))
+            _DoubleClickSelects(w)
         elif prm.kind == "check":
             w = QCheckBox()
             w.setChecked(bool(value))
@@ -702,7 +844,7 @@ class FormPopup(QDialog):
                 w.setItemData(w.count() - 1, f"{name}: {words}", Qt.ToolTipRole)
             if not found:
                 w.addItem("(none in this project yet)", "")
-                w.setItemData(0, "Make a pattern on the AoE Hot Spots Generators page and write its files: it is "
+                w.setItemData(0, "Make a pattern on the AoE hot spots tab and write its files: it is "
                                  "listed here then. Added now, the block is flagged until a pattern is picked.",
                               Qt.ToolTipRole)
             at = w.findData(str(value)) if value else -1
@@ -776,7 +918,6 @@ class SavedList(QDialog):
         self.note = QLabel("")
         self.note.setWordWrap(True)
         col.addWidget(self.note)
-        bar = QHBoxLayout()
         self.buttons = {}
         for key, label, slot in (("use", "Use", self.use), ("rename", "Rename…", self.rename),
                                  ("delete", "Delete", self.delete), ("close", "Close", self.reject)):
@@ -784,9 +925,8 @@ class SavedList(QDialog):
                 continue
             b = QPushButton(label)
             b.clicked.connect(lambda _=False, s=slot: s())
-            bar.addWidget(b)
             self.buttons[key] = b
-        col.addLayout(bar)
+        col.addLayout(button_row(*self.buttons.values()))
         # a right click on a saved encounter: Use (when picking), Rename… and Delete, as their
         # buttons (core/rightclick.py)
         rightclick.attach(self.list, lambda hit: [self.buttons[k] for k in ("use", "rename", "delete")
@@ -806,7 +946,7 @@ class SavedList(QDialog):
         if items:
             at = next((i for i, r in enumerate(self.rows) if r[1] == select), 0)
             self.list.setCurrentItem(items[at])
-        self.note.setText("" if items else "Nothing is saved yet: \"Save this encounter…\" on the Build page "
+        self.note.setText("" if items else "Nothing is saved yet: \"Save this encounter…\" on the Scripted fight tab "
                                            "saves the tree shown.")
         return self.rows
 
@@ -896,8 +1036,9 @@ class NamesForm(QDialog):
         col = QVBoxLayout(self)
         asked = prepared.asked
         made = len(prepared.made_by)
-        head = QLabel(f"{made} node(s) were made by a template and are made again by it. "
-                      + (f"{len(asked)} other node(s): say what each holds - each starts as it was saved, "
+        head = QLabel(f"{counted(made, 'node was made by a template and is', 'nodes were made by a template and are')} "
+                      f"made again by it. "
+                      + (f"{counted(len(asked), 'other node')}: say what each holds - each starts as it was saved, "
                          f"so Make with nothing changed makes the encounter as it was." if asked else
                          "No other node to ask about."))
         head.setWordWrap(True)
@@ -919,7 +1060,8 @@ class NamesForm(QDialog):
             self.boxes[a.old] = box
         col.addWidget(self.nodes, 1)
         self.nodes.setVisible(bool(asked))      # after it has its parent: before, it is a window
-        note = QLabel(f"{len(prepared.weenies)} weenie(s) are made under new WCIDs of the project. Change "
+        note = QLabel(f"{counted(len(prepared.weenies), 'weenie is', 'weenies are')} made under new WCIDs of the "
+                      f"project. Change "
                       f"their names - weenie and class names, signals, quest marks and events - by finding "
                       f"and replacing text (\"Room1\" by \"Room2\"), each pair in turn:")
         note.setWordWrap(True)

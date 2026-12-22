@@ -9,12 +9,12 @@ What it understood is shown rather than described: the numbers go back on screen
 in the same shape they arrived, so a misread is visible before it reaches the file.
 """
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPlainTextEdit,
+from PySide6.QtWidgets import (QDialog, QLabel, QPlainTextEdit,
                                QPushButton, QVBoxLayout)
 
 from core import theme
-from core.theme import DIM
 from core.weenie import locparse
+from core.roomy import button_row
 
 
 class LocPaste(QDialog):
@@ -33,9 +33,8 @@ class LocPaste(QDialog):
             "-0.866025 0.000000 0.000000 -0.500000")
         self.box.textChanged.connect(self._reread)
 
-        self.reading = QLabel("")
+        self.reading = theme.secondary(QLabel(""))
         self.reading.setWordWrap(True)
-        self.reading.setStyleSheet(f"color: {DIM};")
 
         self.selected = selected
         self.use = QPushButton("Add position")
@@ -43,10 +42,7 @@ class LocPaste(QDialog):
         close = QPushButton("Close")
         close.clicked.connect(self.reject)
 
-        bar = QHBoxLayout()
-        bar.addStretch(1)
-        bar.addWidget(self.use)
-        bar.addWidget(close)
+        bar = button_row(self.use, close)
 
         lay = QVBoxLayout(self)
         lay.addWidget(QLabel(

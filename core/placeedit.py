@@ -1196,16 +1196,27 @@ class Building:
         return out
 
     # -- writing --
-    def instances_sql(self, names=None):
-        """The landblock's instance rows, as LandblockInstanceWriter writes them."""
+    def base_kept(self, base_rows):
+        """The rows here that are Base ACE's own as its file has them (`base_rows`): the same GUID and WCID in
+        the same cell, place and turn. One moved or turned here, or read from another file with another place
+        (a file opened), is the project's, not Base ACE's. In the order they stand here."""
+        cols = ("obj_Cell_Id",) + POSITION + ANGLES
+        theirs = {_pair(r): tuple(r.value(c) for c in cols) for r in base_rows}
+        return [it for it in self.items if theirs.get(_pair(it)) == tuple(it.value(c) for c in cols)]
+
+    def instances_sql(self, names=None, leave_out=()):
+        """The landblock's instance rows, as LandblockInstanceWriter writes them. `leave_out`, GUIDs of rows
+        not written (Save's "Only the project's own", 6a), their links with them."""
         names = names or {}
         out = [f"DELETE FROM `landblock_instance` WHERE `landblock` = 0x{self.landblock:04X};",
                ""]
-        rows = sorted(self.items, key=lambda it: it.value("guid", 0))
+        gone = set(leave_out)
+        rows = sorted((it for it in self.items if it.value("guid") not in gone), key=lambda it: it.value("guid", 0))
         wcid_of = {it.value("guid"): it.value("weenie_Class_Id") for it in rows}
         under = {}                      # parent GUID -> its links, found once (not per row)
         for ln in self.links:
-            under.setdefault(ln.value("parent_GUID"), []).append(ln)
+            if ln.value("child_GUID") not in gone:
+                under.setdefault(ln.value("parent_GUID"), []).append(ln)
         for n, it in enumerate(rows):
             if n:
                 out.append("")

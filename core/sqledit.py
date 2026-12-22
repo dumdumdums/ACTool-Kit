@@ -55,8 +55,9 @@ from PySide6.QtGui import QFontDatabase, QTextCursor
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QSizePolicy, QStackedWidget,
                                QVBoxLayout, QWidget)
 
+from .counting import counted
 from core import sqlcolour
-from core.roomy import Flow
+from core.roomy import Flow, loose
 from core.weenie.sqlread import SqlParseError, parse, say_place
 
 WAIT = 300          # ms after the last key before the text is read
@@ -139,6 +140,7 @@ class SqlEditor(QWidget):
             bar = QHBoxLayout()
             bar.addWidget(self.rebuild)
             bar.addWidget(self.goto_b)
+            loose(self.status).setWordWrap(True)      # its sentence never sets how wide the tab is
             bar.addWidget(self.status, 1)
             lay.addLayout(bar)
         self.compact = compact
@@ -359,7 +361,7 @@ class SqlEditor(QWidget):
         said = f"{READS} - {self.on_weenie}"
         if weenie.warnings:
             first = weenie.warnings[0]
-            said += f"   ({len(weenie.warnings)} thing(s) ACE's tables do not have, the first: {first})"
+            said += f"   ({counted(len(weenie.warnings), 'thing')} ACE's tables do not have, the first: {first})"
         self.say(said)
         self.applied.emit()
         return True

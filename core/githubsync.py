@@ -8,7 +8,8 @@ files differ from the repo without fetching them. No Qt in this module: the wind
 and the threads are `core/githubwindows.py`'s, the menu the Project panel's.
 
 **What goes up.** Every file under the project's root (`core.projectfolders.root_of`),
-at its path below the root, `/` between parts; and three kinds of file that live
+at its path below the root, `/` between parts (a scripted fight's `Fights` folder, beside `sql`, is not under the
+root of a project whose folders are all inside `sql`: `outside_folders` names it in "Not sent"); and three kinds of file that live
 elsewhere on the user's machine:
 
 * `AC Toolkit project.json` at the top of the repo (`PROJECT_FILE`, the name mine): what
@@ -134,8 +135,9 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from .counting import counted
 from . import projects as P
-from . import projectfolders, safewrite, settings
+from . import keptfile, projectfolders, safewrite, settings
 from . import github
 from .github import GitHubError, HttpError
 
@@ -196,7 +198,7 @@ NOT_SENT_LINK = "{path} is a link to somewhere else: left out"
 UNREADABLE = "{name} in the repo could not be read: {why}."
 CHANGED_SINCE = "{path} changed while the files were being fetched: nothing more was written."
 # a file from a repo that is not written (`path_refusal`, `look_inside`, `Place`); the words mine
-REFUSED_FILES = ("Nothing was written: {count} file(s) from the repo cannot be written inside the project's "
+REFUSED_FILES = ("Nothing was written: {files} from the repo cannot be written inside the project's "
                  "folder, and nothing from a repo is ever written anywhere else.")
 REFUSED_ONE = "{path} was not written: {why}."
 WHY_PATH = "its path in the repo leads out of the project's folder"
@@ -286,21 +288,16 @@ def _state_path():
 
 
 def _read_state():
-    try:
-        with open(_state_path(), encoding="utf-8") as fh:
-            blob = json.load(fh)
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(blob, dict) or blob.get("version") != STATE_VERSION:
-        return {}
-    got = blob.get("projects")
-    return got if isinstance(got, dict) else {}
+    return keptfile.read(_state_path(), STATE_VERSION)
+
+
+def _state_to_save():
+    """The same to change and write back: OSError when the file there does not read (`core/keptfile.py`)."""
+    return keptfile.read_to_save(_state_path(), STATE_VERSION)
 
 
 def _write_state(projects):
-    os.makedirs(os.path.dirname(_state_path()), exist_ok=True)
-    safewrite.write_text(_state_path(), json.dumps({"version": STATE_VERSION, "projects": projects},
-                                                   indent=1), "utf-8", "\n")
+    keptfile.write(_state_path(), STATE_VERSION, projects)
 
 
 def _key_in(projects, name):
@@ -321,7 +318,7 @@ def link_of(name):
 
 
 def keep_link(name, link):
-    projects = _read_state()
+    projects = _state_to_save()
     key = _key_in(projects, name)
     if key is not None:
         projects.pop(key)
@@ -330,8 +327,8 @@ def keep_link(name, link):
 
 
 def rename_link(old, new):
-    """The project was renamed: its repo goes with it."""
-    projects = _read_state()
+    """The project was renamed: its repo goes with it. OSError when that cannot be kept."""
+    projects = _state_to_save()
     key = _key_in(projects, old)
     if key is None:
         return
@@ -340,7 +337,7 @@ def rename_link(old, new):
 
 
 def drop_link(name):
-    projects = _read_state()
+    projects = _state_to_save()
     key = _key_in(projects, name)
     if key is not None:
         projects.pop(key)
@@ -506,7 +503,8 @@ def read_project_file(data):
 def apply_project_file(registry, name, root, pf, parts=None):
     """Take a project file for the project: its ranges and marks (or `parts`, the same
     after his answers about conflicting ranges), its To place list, its placeholders
-    (their paths made this machine's)."""
+    (their paths made this machine's). OSError, all it could take taken, when its To place
+    list could not be kept or the project list could not be saved."""
     from . import toplace
     from .encounter import stubs
     registry.set_parts(name, parts if parts is not None else pf.parts)
@@ -516,7 +514,11 @@ def apply_project_file(registry, name, root, pf, parts=None):
             groups.append(toplace.from_blob(b))
         except ValueError:
             continue
-    toplace.save(name, groups)
+    refused = None
+    try:
+        toplace.save(name, groups)
+    except OSError as err:
+        refused = err                      # the rest is still taken; said by the caller
     entries = []
     for e in pf.placeholders:
         rel = e["path"]
@@ -524,20 +526,22 @@ def apply_project_file(registry, name, root, pf, parts=None):
             continue
         entries.append(dict(e, path=os.path.join(root, *rel.split("/"))))
     stubs.keep_all(name, entries)
+    if refused is not None:
+        raise refused
 
 
 def summary(pf):
     """The project file in a few words: what it sets."""
     p = pf.parts
-    bits = [f"{len(p.ranges)} WCID range(s)"]
+    bits = [f"{counted(len(p.ranges), 'WCID range')}"]
     if p.recipe_ranges:
-        bits.append(f"{len(p.recipe_ranges)} recipe id range(s)")
+        bits.append(f"{counted(len(p.recipe_ranges), 'recipe id range')}")
     if p.treasure_ranges:
-        bits.append(f"{len(p.treasure_ranges)} treasure type range(s)")
+        bits.append(f"{counted(len(p.treasure_ranges), 'treasure type range')}")
     if pf.to_place:
-        bits.append(f"{len(pf.to_place)} To place list(s)")
+        bits.append(f"{counted(len(pf.to_place), 'To place list')}")
     if pf.placeholders:
-        bits.append(f"{len(pf.placeholders)} placeholder(s)")
+        bits.append(f"{counted(len(pf.placeholders), 'placeholder')}")
     return ", ".join(bits)
 
 
@@ -761,7 +765,7 @@ def refused_text(refused, most=10):
     lines = [f"{p}: {why}" for p, why in refused[:most]]
     if len(refused) > most:
         lines.append(f"and {len(refused) - most} more")
-    return REFUSED_FILES.format(count=len(refused)) + "\n" + "\n".join(lines)
+    return REFUSED_FILES.format(files=counted(len(refused), "file")) + "\n" + "\n".join(lines)
 
 
 class Place:
@@ -1163,7 +1167,8 @@ def sources_for(projects=None, mod_folder=""):
 
 def outside_folders(project, root):
     """The folders assigned to the project that are not the root nor inside it, and so
-    are not sent (the `doublecheck` folder, which the root ignores, is not named)."""
+    are not sent (the `doublecheck` folder, which the root ignores, is not named), and the project's `Fights`
+    folder, when it holds files and lies outside the root (beside `sql`, in a project whose folders are all inside it)."""
     top = os.path.normcase(os.path.abspath(root))
     out = []
     for f in getattr(project, "folders", ()):
@@ -1172,6 +1177,12 @@ def outside_folders(project, root):
             continue
         if path != top and not path.startswith(top.rstrip(os.sep) + os.sep):
             out.append(f)
+    fights = projectfolders.folder_for(project, projectfolders.FIGHTS) if getattr(project, "folders", None) else None
+    if fights and os.path.isdir(fights) and not any(os.path.normcase(os.path.abspath(f)) == os.path.normcase(
+            os.path.abspath(fights)) for f in out):                    # the fight files' folder, beside `sql` (K214)
+        path = os.path.normcase(os.path.abspath(fights))
+        if path != top and not path.startswith(top.rstrip(os.sep) + os.sep) and os.listdir(fights):
+            out.append(fights)
     return out
 
 

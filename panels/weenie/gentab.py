@@ -7,14 +7,16 @@ of ACE; this tab shows what they say and keeps saying it as rows are edited.
 """
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QLabel,
-                               QListWidget, QListWidgetItem, QPushButton,
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox,
+                               QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
                                QSplitter, QStyledItemDelegate, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
+from core.counting import counted
 from core import rightclick, settings
 from core.theme import DIM
 
+from .common import commit_open
 from .weeniepicker import pick_into
 from core.flagpicker import FlagEdit, put as put_flags
 from core.flags import is_flag_enum, read as read_flags
@@ -164,8 +166,8 @@ class GeneratorTab(QWidget):
         self.pick = QPushButton("Weenie library…")
         self.pick.setToolTip("Find what this profile should spawn, by name")
         self.pick.clicked.connect(
-            lambda _c=False: pick_into(self, "weenie_Class_Id",
-                                       "What does it spawn?"))
+            lambda _c=False: (self.commit_open(),
+                              pick_into(self, "weenie_Class_Id", "What does it spawn?")))
         self.remove_b = rm
         # a right click on a profile: Remove selected, and the Weenie library on what it
         # spawns (its WCID or its name), as their buttons (core/rightclick.py)
@@ -278,7 +280,7 @@ class GeneratorTab(QWidget):
         n = len(self.rows())
         errs = sum(1 for f in found if f.level == ERROR)
         warns = sum(1 for f in found if f.level == WARNING)
-        bits = [f"{n} profile(s)"]
+        bits = [f"{counted(n, 'profile')}"]
         if errs:
             bits.append(f"{errs} that will not work")
         if warns:
@@ -322,10 +324,18 @@ class GeneratorTab(QWidget):
         self.panel._touch()
         self.refresh()
 
+    def commit_open(self):
+        """A cell editor still open is committed and closed. Clicking a button leaves the
+        editor open and its text unapplied, and every action below fills the table again,
+        which threw the typed value away. Called first by each of them, never from `refresh` (the commit ends
+        in a refresh)."""
+        commit_open(self.table)
+
     def add_row(self):
         w = self.panel.weenie
         if w is None:
             return False
+        self.commit_open()
         rows = w.tables.setdefault(TABLE, [])
         rows.append(dict(NEW_ROW, object_Id=w.class_id))
         self.panel._touch()
@@ -347,6 +357,7 @@ class GeneratorTab(QWidget):
         w = self.panel.weenie
         if w is None:
             return False
+        self.commit_open()
         picked = sorted({i.row() for i in self.table.selectedItems()}, reverse=True)
         if not picked:
             return False

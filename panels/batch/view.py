@@ -64,6 +64,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFile
                                QPushButton, QSpinBox, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
+from core.counting import counted
 from core import places as places_mod
 from core import gcwindow
 from core import projectfolders
@@ -589,7 +590,8 @@ class BatchPanel(QWidget):
         return batch.Lookup(who_has=who, stock_name=pr.stock_name if pr else None,
                             project=owner.name if owner else "",
                             ranges=list(owner.ranges) if owner else [],
-                            other_range=other, in_folder=in_folder, class_names=classes)
+                            other_range=other, in_folder=in_folder, class_names=classes,
+                            planned=pr.planned_by if pr else None)
 
     def refresh(self):
         self.timer.stop()
@@ -679,7 +681,7 @@ class BatchPanel(QWidget):
             more = f" and {len(plan.overwrites) - 5} more" if len(plan.overwrites) > 5 else ""
             if not self.confirm("Replace files?",
                                 f"{len(plan.overwrites)} of these files already exist: "
-                                f"{names}{more}. Replace them?"):
+                                f"{names}{more}. Replace them? What they hold now is lost."):
                 self.status.setText("Nothing written: the files that exist were not to be "
                                     "replaced.")
                 return []
@@ -716,7 +718,7 @@ class BatchPanel(QWidget):
                                 f"{type(exc).__name__}: {exc}")
         else:
             es_said = emotefiles.said(es_done)
-            self.status.setText(f"Wrote {len(done)} weenie file(s) into {self.folder}"
+            self.status.setText(f"Wrote {counted(len(done), 'weenie file')} into {self.folder}"
                                 + (f"; {es_said}" if es_said else ""))
         self.written = done
         if done and len(done) == len(plan.rows):

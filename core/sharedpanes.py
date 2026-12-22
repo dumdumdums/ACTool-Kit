@@ -119,6 +119,27 @@ def pin_icon(colour, pinned=True, size=PIN_SIZE, ratio=2.0):
     return QIcon(pm)
 
 
+def inspector_icon(colour, size=PIN_SIZE + 2, ratio=2.0):
+    """A panel at the window's right edge in this colour: an outline with its right third filled
+    (the top bar's Inspector button)."""
+    pm = QPixmap(int(size * ratio), int(size * ratio))
+    pm.setDevicePixelRatio(ratio)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    pen = QPen(QColor(colour), 2)
+    p.scale(size / 24, size / 24)
+    pen.setJoinStyle(Qt.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.NoBrush)
+    p.drawRoundedRect(3, 4, 18, 16, 2, 2)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(colour))
+    p.drawRect(15, 5, 5, 14)
+    p.end()
+    return QIcon(pm)
+
+
 def warning_pixmap(colour, size, ratio=2.0):
     """The question windows' warning sign in this colour: a triangle outline with its "!", no fill, the pin's stroke (2 on
     the 24 grid), `size` pixels square, drawn at `ratio` times that so it is crisp on a
@@ -156,6 +177,36 @@ def info_pixmap(colour, size=INFO_SIZE, ratio=2.0):
     p.drawEllipse(QRectF(2.5, 2.5, 19, 19))
     for d in INFO_PATHS:
         p.drawPath(_svg_path(d))
+    p.end()
+    return pm
+
+
+def eye_pixmap(colour, size=INFO_SIZE, seen=True, ratio=2.0):
+    """The Plan's Seen: an eye's outline and its pupil in this colour, the pushpin's
+    stroke (2 on the 24 grid), `size` pixels square; `seen` False strikes it through, corner to corner
+    (players cannot see the weenie). the shape."""
+    pm = QPixmap(int(size * ratio), int(size * ratio))
+    pm.setDevicePixelRatio(ratio)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    unit = size / 24
+    p.scale(unit, unit)
+    pen = QPen(QColor(colour), 2)
+    pen.setCapStyle(Qt.RoundCap)
+    pen.setJoinStyle(Qt.RoundJoin)
+    p.setPen(pen)
+    eye = QPainterPath()
+    eye.moveTo(2, 12)
+    eye.cubicTo(5, 6, 9, 5, 12, 5)
+    eye.cubicTo(15, 5, 19, 6, 22, 12)
+    eye.cubicTo(19, 18, 15, 19, 12, 19)
+    eye.cubicTo(9, 19, 5, 18, 2, 12)
+    eye.closeSubpath()
+    p.drawPath(eye)
+    p.drawEllipse(QRectF(9, 9, 6, 6))
+    if not seen:
+        p.drawLine(4, 3, 20, 21)
     p.end()
     return pm
 

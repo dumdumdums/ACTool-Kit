@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QLineEdit, QMessageBox, QVBoxLayout)
 
 from core import projectfolders
+from core import windowfit
 from core.projects import KINDS as PROJECT_KINDS, shown as kind_shown
 from core.weenie.identity import filename_for
 from core.weenie.newweenie import ask_anyway
@@ -164,6 +165,7 @@ def ask_kind(parent, guess, label_now, wcid_for=None, keep=None, stock=None, pro
             name_file()
         v.addWidget(hint)
     v.addWidget(buttons)
+    windowfit.keep_room(box)
     box.kinds, box.tick, box.wcid, box.hint, box.said = kinds, tick, wcid, hint, said      # for a picture of it
     box.keep, box.file_line, box.why_line = keep_box, file_line, why_line
     if getattr(parent, "look_at_question", None) is not None:

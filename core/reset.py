@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 
 from PySide6.QtCore import QSettings
 
+from .counting import counted
 from . import places, settings
 
 BACKUPS = os.path.join("ACToolkit", "backups")
@@ -165,7 +166,7 @@ def run(p):
         except OSError as err:
             raise ResetError(f"{path} could not be moved into the backup ({err.strerror or err}). The "
                              f"settings are untouched; what was moved is in {into}.") from err
-    done.append(f"{len(p.data):,} data item(s) moved to {into}")
+    done.append(f"{counted(len(p.data), 'data item')} moved to {into}")
     left = 0
     for path in p.cache:
         try:
@@ -175,7 +176,7 @@ def run(p):
                 os.remove(path)
         except OSError:
             left += 1                 # a cache that would not go is rebuilt or ignored anyway
-    done.append(f"{len(p.cache) - left:,} cache item(s) deleted" + (f", {left:,} left" if left else ""))
+    done.append(f"{counted(len(p.cache) - left, 'cache item')} deleted" + (f", {left:,} left" if left else ""))
     store.clear()
     store.sync()
     done.append("settings cleared")

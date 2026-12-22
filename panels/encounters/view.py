@@ -37,9 +37,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit,
                                QProgressBar, QPushButton, QStyle, QTableView, QVBoxLayout, QWidget)
 
+from core.counting import counted
 from core.fileact import RELOAD, FileRow
 from core import gcwindow
-from core import baseace as baseace_mod, places as places_mod, projectfolders, rightclick, settings, sqlcolour, weenielist
+from core import baseace as baseace_mod, places as places_mod, projectfolders, prompts
+from core import rightclick, settings, sqlcolour, weenielist
 from core import librarytree
 from core import projects as pj
 from core.encounter import canvas as cv
@@ -296,6 +298,7 @@ class EncountersPanel(QWidget):
         self._telling = None                # while this panel tells of its own save: which page wrote it
         self.stale = False                  # a folder read here changed since (`_folder_told`)
         self._since = {}                    # norm(folder) -> `told` when the read began, for a folder with no scan then
+        self.saved_line = ""                # what the last write said, kept before the counts of the read after it
         self.follow_due = False             # the current project changed and its folders are not read yet (`follow_project`)
         self.following = False              # the read under way is the new project's (the Build page's label says so)
         self._restart = False               # the read under way is for a project no longer current: drop it, read again
@@ -313,7 +316,7 @@ class EncountersPanel(QWidget):
         self.buttons = {}
         for key, label, tip, slot in (
                 ("folder", OPEN_FOLDER, "Read every weenie and event file under a folder", self.choose_folder),
-                ("again", RELOAD, "Read the same folders again, and the Quest builder's project with them",
+                ("again", RELOAD, "Read the same folders again, and the Quest tab's project with them",
                  self.read_again)):
             self.buttons[key] = FileRow(label, self, slot, tip=tip, section="open")
         self.progress = QProgressBar()
@@ -371,16 +374,16 @@ class EncountersPanel(QWidget):
         return path or None
 
     def ask_yes(self, question):
-        return QMessageBox.question(self, "Encounters", question) == QMessageBox.Yes
+        return QMessageBox.question(self, prompts.act(question), question) == QMessageBox.Yes
 
     def ask_text(self, title, default=""):
-        text, ok = QInputDialog.getText(self, "Encounters", title, text=default)
+        text, ok = QInputDialog.getText(self, "Give it a name", title, text=default)
         return text.strip() if ok and text.strip() else None
 
     def ask_clash(self, question):
         """A new weenie's WCID is taken since: "write" as it is, "renumber" (the draft's clashing
         weenies take the next free numbers, rows and all), or None for Cancel."""
-        m = QMessageBox(QMessageBox.Question, "Encounters", question, parent=self)
+        m = QMessageBox(QMessageBox.Question, "Write the files", question, parent=self)
         re = m.addButton("Renumber the draft", QMessageBox.AcceptRole)
         w = m.addButton("Write as it is", QMessageBox.DestructiveRole)
         m.addButton(QMessageBox.Cancel)
@@ -392,7 +395,7 @@ class EncountersPanel(QWidget):
     def ask_place_save(self, question, save_words):
         """Before "Place in the Landblock editor…" with work not written: True to write it
         first (`save_words` on the button), False for Cancel."""
-        m = QMessageBox(QMessageBox.Question, "Encounters", question, parent=self)
+        m = QMessageBox(QMessageBox.Question, "Place in the Landblock editor", question, parent=self)
         yes = m.addButton(save_words, QMessageBox.AcceptRole)
         m.setDefaultButton(yes)
         m.addButton(QMessageBox.Cancel)
@@ -403,7 +406,7 @@ class EncountersPanel(QWidget):
         """A right click's lever would replace what the Test levers form holds: "add"
         (`add` is the Add button's words, or None when adding means nothing),
         "replace" (`replace`, its button's words), or None for Cancel."""
-        m = QMessageBox(QMessageBox.Question, "Encounters", question, parent=self)
+        m = QMessageBox(QMessageBox.Question, "Set a test lever", question, parent=self)
         a = m.addButton(add, QMessageBox.AcceptRole) if add else None
         r = m.addButton(replace, QMessageBox.DestructiveRole)
         c = m.addButton(QMessageBox.Cancel)
@@ -472,8 +475,8 @@ class EncountersPanel(QWidget):
         inside a folder read here, the lists follow - the folders read again now if the panel
         is shown, else when it is next shown, and never over a draft (its lists follow once it
         is written or discarded); the Quest builder reads its project again the same way."""
-        if self._telling == "all":
-            return                          # its own read before writing: nothing new to follow
+        if self._telling == "all" or getattr(self, "closed", False):
+            return                          # its own read before writing, or a Quest tab closed: nothing to follow
         if self._telling != "quests":
             self.quests.folder_told(scan)
         if self._telling == "build" or not any(_overlaps(scan.folder, f) for f in self.folders):
@@ -727,14 +730,20 @@ class EncountersPanel(QWidget):
         self._fill_signals()
         self._fill_events()
         c = em.counts(enc)
-        bad = sum(1 for f in self.findings if f.level != wiring.NOTE)
-        self.say(f"{c['weenies']:,} weenies, {c['generators']:,} generators in {c['roots']:,} "
-                 f"tree(s), {c['signals']:,} signals, {c['events']:,} events; "
-                 + (f"{bad:,} problem(s) to look at." if bad else "no problems found.")
-                 + (f" {len(enc.unread):,} weenie file(s) could not be read (see the Problems tab)." if enc.unread else "")
-                 + (f" {len(enc.others):,} file(s) are not weenie files ({others_said(enc.others)}), left alone."
+        def n(count, word):
+            return f"{count:,} {word}{'' if count == 1 else 's'}"
+        # how many problems there are is the bottom dock's to say: two counts of two
+        # things on one screen read as one of them being wrong
+        kept, self.saved_line = self.saved_line, ""
+        self.say((kept + " " if kept else "") + f"{n(c['weenies'], 'weenie')}, {n(c['generators'], 'generator')} in "
+                 f"{n(c['roots'], 'tree')}, {n(c['signals'], 'signal')}, {n(c['events'], 'event')}."
+                 + (f" {counted(len(enc.unread), 'weenie file')} could not be read "
+                    f"(see Problems, at the bottom)." if enc.unread else "")
+                 + (f" {counted(len(enc.others), 'file is', 'files are')} not weenie files "
+                    f"({others_said(enc.others)}), left alone."
                     if enc.others else "")
-                 + (f" {len(enc.landblocks):,} landblock file(s), read by the Landblock editor{names_said(enc.landblocks)}."
+                 + (f" {counted(len(enc.landblocks), 'landblock file')}, read by the Landblock "
+                    f"editor{names_said(enc.landblocks)}."
                     if enc.landblocks else "")
                  + ("" if enc.complete else " Reading was stopped part-way."))
         self._problems_title()
@@ -833,7 +842,10 @@ class EncountersPanel(QWidget):
         self.pages.setCurrentWidget(self.builder)
 
     def after_write(self, text):
-        """The draft was written: read the folders again, as they are now."""
+        """The draft was written: read the folders again, as they are now. What it says ("Saved
+        <name>: N files written under <folder>.") stays on the status line; the folder's counts,
+        shown when the read ends, come after it and do not replace it."""
+        self.saved_line = text
         if self.follow_due:                 # the project changed under the draft: its folders, not the draft's
             self.catch_up()
         else:
@@ -893,7 +905,7 @@ class EncountersPanel(QWidget):
         have = next((why for n, why in passed if key(n) == key(name)), None)
         act.setEnabled(have is None)
         act.setToolTip(have if have is not None else
-                       f"Show the Test levers page set to make a lever that will "
+                       f"Show Test levers set to make a lever that will "
                        f"{lv.KIND_LABEL[action].lower()} \"{name}\". Nothing is written until "
                        f"File \u25b8 {LEVERS_WRITE}.")
         return [act]
@@ -920,21 +932,21 @@ class EncountersPanel(QWidget):
             names, action = [name], (cur if source == TYPED and fits else plain)
         else:
             if lost:
-                q = (f"The Test levers page is set for {source} "
+                q = (f"Test levers is set for {source} "
                      f"(\"{lv.KIND_LABEL.get(cur, '')}\").\n\nReplace that with a lever for \"{name}\"?")
                 add, replace = None, "Replace it"
             elif fits:
-                q = (f"The Test levers page holds names typed already: {', '.join(typed)}.\n\n"
+                q = (f"Test levers holds names typed already: {', '.join(typed)}.\n\n"
                      f"Add \"{name}\" to them, or replace them with it?")
                 add, replace = f"Add \"{name}\"", "Replace them"
             else:
-                q = (f"The Test levers page holds names typed already, for a lever that will "
+                q = (f"Test levers holds names typed already, for a lever that will "
                      f"{lv.KIND_LABEL.get(cur, '').lower()}: {', '.join(typed)}.\n\n"
                      f"Replace them with a lever for \"{name}\"?")
                 add, replace = None, "Replace them"
             answer = self.ask_lever_fill(q, add, replace)
             if answer is None:
-                self.say("Nothing was changed on the Test levers page.")
+                self.say("Nothing was changed in Test levers.")
                 return False
             if answer == "add":
                 names = typed if any(key(n) == key(name) for n in typed) else typed + [name]
@@ -1074,14 +1086,14 @@ class EncountersPanel(QWidget):
         if d is not None and not d.empty and d.changes():
             if not self.builder.write():
                 out.append("the draft was not written: " + (self.builder.words.toPlainText().strip()
-                                                            or "see the Build page"))
+                                                            or "see the Scripted fight tab"))
         pane = self.builder.script
         if pane.dirty and pane.wcid is not None:
-            out.append(f"script typed for {pane.label or pane.wcid} not applied: Apply it on the "
-                       "Build page")
+            out.append(f"script typed for {pane.label or pane.wcid} not applied: Apply it on the Scripted fight "
+                       "tab")
         sql = self.builder.sqlpane
         if sql.dirty and sql.wcid is not None:
-            out.append(f"SQL typed for {sql.label or sql.wcid} not applied: mend it on the Build page's SQL tab")
+            out.append(f"SQL typed for {sql.label or sql.wcid} not applied: mend it on the Scripted fight tab")
         return out
 
     def discard_unsaved(self):
@@ -1106,7 +1118,8 @@ class EncountersPanel(QWidget):
         self.lkind = narrow(QComboBox(), 10)
         form.addRow("When used, it will", self.lkind)
         self.lnames = QLineEdit()
-        self.lnames.setPlaceholderText("Signal or event names, separated by commas")
+        self.lnames.setPlaceholderText("name, name")
+        self.lnames.setToolTip("Signal or event names, separated by commas")
         form.addRow("Names", self.lnames)
         self.lstart = QLineEdit()
         self.lstart.setPlaceholderText("First WCID")
@@ -1303,11 +1316,12 @@ class EncountersPanel(QWidget):
         rows += [("", "", f"Skipped: {why}") for _n, why in passed]
         self.lmodel.set_rows(rows, list(range(len(levers))) + [None] * len(passed))
         made = sum(1 for x in levers if x.before is None)
-        note = f"{made} lever(s) to write" + (", 1 to update" if made < len(levers) else "") + \
+        note = f"{counted(made, 'lever')} to write" + (", 1 to update" if made < len(levers) else "") + \
             (f", {len(passed)} skipped (listed below)" if passed else "") + "."
         if unsaved:
-            note += (f" {len(unsaved)} signal(s) are sent only by the unsaved draft, so nothing sends "
-                     f"them until it is written: {', '.join(sorted(unsaved)[:5])}.")
+            note += (f" {counted(len(unsaved), 'signal is', 'signals are')} sent only by the unsaved draft, so nothing "
+                     f"sends {'it' if len(unsaved) == 1 else 'them'} until that is "
+                     f"written: {', '.join(sorted(unsaved)[:5])}.")
         if skipped:
             note += " Numbers passed over: " + "; ".join(f"{w} ({why})" for w, why in skipped[:5])
             if len(skipped) > 5:
@@ -1375,7 +1389,7 @@ class EncountersPanel(QWidget):
                 self._lever_extra = [p for p in self._lever_extra if p.wcid != got.wcid] + [got]
         self.tell_saved(written)
         self._forget_plan()
-        text = f"Wrote {len(written)} lever file(s) into {folder}."
+        text = f"Wrote {counted(len(written), 'lever file')} into {folder}."
         if skipped:
             text += " Not written: " + "; ".join(f"{os.path.basename(p)} ({why})" for p, why in skipped)
         self.lnote.setText(text)

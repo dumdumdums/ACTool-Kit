@@ -3,18 +3,35 @@ file written with its EmoteScript copy, and the Project panel told.
 
 A part of `WeeniePanel` (its methods, unchanged), split out of `view.py` with no
 change in behaviour (`view.py`'s docstring says how the panel works).
+
+**A blank placeholder's first save**: a file ending `.placeholder` (the
+Plan's Make, `core/planmake.py`; `core.folderwalk.PLACEHOLDER`) opens as any weenie, and the first Save
+of it edited writes the weenie's `.sql` beside it, "<WCID> <Name>.sql" in the same folder (the
+Placeholders folder, where a save over a stub left it before), and moves the placeholder's file to the
+bin, as a Save on a changed Name moves a file (`_save_renamed`): the `.sql` is written first, so a write
+that fails leaves the placeholder as it was and nothing is binned; a bin that fails deletes it, so the
+two never stand side by side holding one WCID. A `.sql` of that name already there
+is never written over: not saved, said. Opened and saved with nothing changed, it is left as it is.
 """
 import copy
 import os
 
-from core import emotefiles, projectfolders, templateproject
+from core.counting import counted
+from core import emotefiles, projectfolders, saveasks, templateproject
+from core.encounter import stubs
+from core.folderwalk import is_placeholder
 from core.pathsay import said as path_said
 from core.projects import check_wcid, norm, unread_folders
 from core.weenie.identity import filename_for, split_class_name, suggest_class_name, wcid_in_filename
+from core.weenie import backslash
 from core.weenie.drafts import stamp
 
 from . import holding
 from .common import STRING_TABLE, TEMPLATE_TYPE
+
+
+PLACEHOLDER_KEPT = "Nothing changed: {file} is still a placeholder the server does not take in"
+PLACEHOLDER_SAVED = ": no longer a placeholder, so the server can take it in"
 
 
 class Saving:
@@ -90,6 +107,9 @@ class Saving:
             return False
         if not was and not self.dirty:
             return True                       # typed and put back: the file is left as it is
+        if not self.dirty and is_placeholder(self.path):
+            self.status.setText(PLACEHOLDER_KEPT.format(file=os.path.basename(self.path)))
+            return True                       # nothing edited: still a placeholder (module docstring)
         if self._sql_blocks():
             return False
         target = self._renamed_to()
@@ -107,6 +127,8 @@ class Saving:
         name."""
         w, was = self.weenie, self.path
         target = os.path.join(os.path.dirname(was), filename_for(w.class_id, w.name))
+        if is_placeholder(was):
+            return target                 # a blank placeholder's first save writes its .sql (module docstring)
         if w.class_id != self._saved_wcid:
             return target
         if (w.name or "") == self._saved_name or self._key(target) == self._key(was):
@@ -124,8 +146,9 @@ class Saving:
         renumbered = new != old
         was = self.path
         same = self._key(target) == self._key(was)
+        placeholder = is_placeholder(was)
         if not same and os.path.exists(target):
-            if renumbered:
+            if renumbered or placeholder:
                 self.status.setText(f"Not saved: {os.path.basename(target)} is already there - "
                                     "File \u25b8 Save weenie as… to choose another name")
                 return False
@@ -161,14 +184,33 @@ class Saving:
                 self._told(was)
                 es_gone = self._es_left(was)
                 binned = True
+            elif placeholder and self._drop_placeholder(was):
+                gone = f"; {os.path.basename(was)} could not be moved to the bin, so it was deleted"
             else:
                 gone = (f"; the old file {was} could not be moved to the bin and was kept: "
                         f"both files now hold {new}")
         self._sync_header()
+        if placeholder and not os.path.exists(was):
+            stubs.moved(was, target)               # the toolkit's record of it: filled in, at its .sql
+        plan_said = ""
+        if renumbered and hasattr(self.projects, "carry_plan"):
+            plan_said = self.projects.carry_plan(target, old, new)     # the project's plan row follows its weenie
         self.status.setText((f"Renumbered {old} → {new}: saved as {os.path.basename(target)}" if renumbered
                              else f"Saved as {os.path.basename(target)}")
                             + (f", {os.path.basename(was)} moved to the bin" if binned else "")
-                            + self._es_said + es_gone + gone + self._gate_text())
+                            + (PLACEHOLDER_SAVED if placeholder and not os.path.exists(was) else "")
+                            + self._es_said + es_gone + gone + (f"; {plan_said}" if plan_said else "")
+                            + self._gate_text())
+        return True
+
+    def _drop_placeholder(self, path):
+        """Delete a blank placeholder's file whose `.sql` was just written, when the bin would not take it:
+        True when it is gone."""
+        try:
+            os.remove(path)
+        except OSError:
+            return False
+        self._told(path)
         return True
 
     def _es_left(self, sql_path):
@@ -187,6 +229,9 @@ class Saving:
     def _put_file(self, weenie, path):
         """Write `weenie` to `path`, safely, with its EmoteScript copy (`emotefiles.write_pair`,
         through core/safewrite.py): None, or why not."""
+        held = backslash.of_weenie(weenie)
+        if held:                               # a text no file can hold: Problems lists it too
+            return "Not saved: " + ". ".join(held)
         try:
             text = self.writer.write(weenie)
         except Exception as exc:
@@ -240,7 +285,22 @@ class Saving:
                     file=os.path.basename(path), where=over[1])):
                 self.status.setText(f"Not saved: {os.path.basename(path)} was left as it was saved there")
                 return True
-        return False
+            return False
+        # changed by something else: another program, Git, another panel
+        ask = getattr(self, "ask_disk_changed", None)
+        if ask is None or getattr(self, "npc", None) is not None or not saveasks.changed(path, self._source):
+            return False
+        got = ask(path)
+        if got == saveasks.OVER:
+            self._source = stamp(path)         # answered once for this Save
+            return False
+        if got == saveasks.RELOAD:
+            self._read_again()                 # his answer: the changes here go, the file is read again
+            words = saveasks.NOT_SAVED_RELOAD
+        else:
+            words = saveasks.NOT_SAVED_CHANGED
+        self.status.setText(words.format(file=os.path.basename(path)))
+        return True
 
     def _write(self, quiet=False):
         """Write the open weenie to its file; the list's row follows the file. A file saved
@@ -262,7 +322,7 @@ class Saving:
         self.dirty = False
         self.save.setEnabled(False)
         if not quiet:
-            note = (f"  ({self.writer.unrendered} comment(s) kept as-is)"
+            note = (f"  ({counted(self.writer.unrendered, 'comment')} kept as-is)"
                     if self.writer.unrendered else "")
             self.status.setText(f"Saved {os.path.basename(self.path)}{self._es_said}{note}"
                                 f"{self._gate_text()}" + self._kept_name_note(before))

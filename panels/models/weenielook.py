@@ -6,10 +6,11 @@ A mixin of `ModelsPanel` (view.py), moved from it as it was.
 """
 import os
 
+from core import places
 from core.dat import modjson, tailor
 from core.fileact import changed, may_reload
 from core.weenie import appearance as looks
-from .common import NO_EDITS, NOTHING_CHANGED
+from .common import NO_EDITS, NOTHING_CHANGED, TRANS_DECIMALS
 
 
 class WeenieLook:
@@ -40,6 +41,8 @@ class WeenieLook:
         self.worn_setup = req.get("setup")       # its model on the ground, named so in Save's question
         if req.get("wcid"):
             self.source = dict(req, name=who)
+            # the weenie's own Translucency (float 76), unset read as ACE's 0 (PhysicsGlobals.cs:19)
+            self.trans.setValue(float(req.get("translucency") or 0.0))
         setup = req.get("setup")
         body = None
         if req.get("cloth") and (req.get("worn", True) or not setup):
@@ -173,9 +176,11 @@ class WeenieLook:
 
     def _view_words(self):
         """The line over the 3D view: "Editing the look of <weenie>" for a look sent from the
-        Weenie panel; before anything is shown, what to do first; else nothing."""
+        Weenie panel; before anything is shown, what to do first (with no dat, only to set one: no model can be drawn); else nothing."""
         src = self.source
+        no_dat = not self.dat_path and not self.places.get(places.DAT)
         words = (f"Editing the look of {src['name']}" if src is not None else
+                 places.to_begin() if no_dat and self.scene is None else
                  "Pick a model in the library on the left" if self.scene is None else "")
         self.view_line.setText(words)
         self.view_line.setVisible(bool(words))
@@ -202,11 +207,29 @@ class WeenieLook:
 
     def unsaved_work(self):
         """The look shown, when it holds swaps, added colours or splits beyond its own
-        ClothingBase and has not been saved as a template since."""
-        if self.target is None or self._edits() == self.asis or self._look_key() == self.look_kept:
+        ClothingBase and has not been saved as a template since; and a weenie's Translucency
+        changed and not yet put on it (`translucency_edit`)."""
+        if self.target is None:
             return []
         who = self.source["name"] if self.source is not None else "the model shown"
-        return [f"the look of {who}, changed in the Appearance editor, not saved as a template"]
+        if self._edits() != self.asis and self._look_key() != self.look_kept:
+            return [f"the look of {who}, changed in the Appearance editor, not saved as a template"]
+        if self.translucency_edit() is not None:
+            return [f"the Translucency of {who}, changed in the Appearance editor, not put on it"]
+        return []
+
+    def translucency_edit(self):
+        """The Translucency (PropertyFloat 76) to put on the weenie the look came from, or None: None
+        with no weenie (the box only previews) and while the box shows what the weenie has, unset read
+        as 0 - compared at the box's three places, so a weenie's own longer figure is never rewritten
+        unless changed."""
+        src = self.source
+        if src is None:
+            return None
+        value = round(self.trans.value(), TRANS_DECIMALS)
+        if value == round(float(src.get("translucency") or 0.0), TRANS_DECIMALS):
+            return None
+        return value
 
     def save_unsaved(self):
         """Save all cannot: a template takes a name and an id, and is made on the panel's
@@ -239,7 +262,7 @@ class WeenieLook:
         self.fx_use.setEnabled(bool(tid))
         self.fx_use.setToolTip(
             (f"Set PhysicsEffectTable (DID 22) on the weenie this look belongs to to 0x{tid:08X} ({where}). "
-             "Not saved: Save in the Weenie panel keeps it. The server tells the client of a "
+             "Not saved: Save on the weenie's tab keeps it. The server tells the client of a "
              "PhysicsEffectTable only when it is not 0")
             if tid else "No effect table is in use: pick one under \"Effect table\" first")
 
@@ -262,13 +285,13 @@ class WeenieLook:
             return no("No effect table is in use: pick one under \"Effect table\" first")
         src, handoff = self.source, self.services.get("handoff")
         if src is None:
-            return no("Nothing here came from a weenie: use \"Edit appearance\" in the Weenie panel")
+            return no("Nothing here came from a weenie: use \"Edit appearance\" on a weenie's tab")
         missing = self.no_weenie_to_take(handoff, warn=True)
         if missing:
             return no(missing)
         if handoff.fetch_weenie() != src["wcid"]:
-            return no(f"{src['name']} is not the weenie open in the Weenie panel any more: open it "
-                      "there first")
+            return no(f"{src['name']} is not open in a weenie tab any more: open it "
+                      "first")
         state = handoff.fetch_weenie_state() or {}
         was = state.get("effects") or 0
         if was == tid:
@@ -281,7 +304,7 @@ class WeenieLook:
         self._table_button()
         replaced = f"replacing 0x{was:08X}" if was else "it had none"
         return no(f"Set PhysicsEffectTable to 0x{tid:08X} ({where}) on {src['name']} ({replaced}) - not "
-                  "saved yet: Save in the Weenie panel keeps it")
+                  "saved yet: Save on the weenie's tab keeps it")
 
     def no_weenie_to_take(self, handoff, warn=False):
         """Why the Weenie panel cannot take a look now, or "": nothing open there,
@@ -290,12 +313,12 @@ class WeenieLook:
         is never turned off (his) and is not one of core.prompts' questions."""
         state = handoff.fetch_weenie_state() if handoff is not None else None
         if state is None:
-            why = ("No weenie is open in the Weenie panel, so there is nothing to put this look on.\n\n"
+            why = ("No weenie is open in a tab, so there is nothing to put this look on.\n\n"
                    "Open one of your own weenies there first - or make one with \"Edit New\" - "
                    "then try again.")
         elif state.get("read_only"):
-            why = (f"{state.get('whose') or state['name']} ({state['name']}) is open read-only in the Weenie "
-                   "panel: it cannot be changed.\n\nMake a copy of your own first with \"Edit New\" or "
+            why = (f"{state.get('whose') or state['name']} ({state['name']}) is open read-only in its weenie "
+                   "tab: it cannot be changed.\n\nMake a copy of your own first with \"Edit New\" or "
                    "\"Save as…\" there, then try again.")
         else:
             return ""

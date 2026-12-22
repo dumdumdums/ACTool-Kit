@@ -50,6 +50,7 @@ Each rule, with where the source says so:
 import os
 from dataclasses import dataclass
 
+from ..counting import counted
 from ..enums._generated import ENUMS
 from .meaning import (COMPARE_TEXT, HANDLED_OPERATIONS, SOURCES_HANDLED, name_of)
 from .model import OWNERS
@@ -163,7 +164,8 @@ def check(rfile, lookups=None, others=(), stock=None, facts=None):
     if clash and r is not None:
         owners = sorted({i for p in clash for i in index.pair_owners(p, rid)})
         add(WARNING, "cook-taken",
-            f"{len(clash)} pair(s) (first: {clash[0][0]} used on {clash[0][1]}) are also "
+            f"{counted(len(clash), 'pair')} (first: {clash[0][0]} used on {clash[0][1]}) "
+            f"{'is' if len(clash) == 1 else 'are'} also "
             f"in the cook book of recipe {', '.join(map(str, owners))}. ACE keeps one "
             "recipe for a pair and never reaches the other.", "Cook book")
     if stock is not None and r is not None:
@@ -182,8 +184,8 @@ def check(rfile, lookups=None, others=(), stock=None, facts=None):
                        if w and w not in names})
         if gone:
             add(NOTE, "cook-unknown",
-                f"{len(gone)} weenie id(s) in the cook book are not in the names this "
-                f"program has (first: {gone[0]}); a pair naming a weenie the server lacks "
+                f"{counted(len(gone), 'weenie id in the cook book is', 'weenie ids in the cook book are')} not in the "
+                f"names this program has (first: {gone[0]}); a pair naming a weenie the server lacks "
                 "can never match.", "Cook book")
     if r is None:
         return out

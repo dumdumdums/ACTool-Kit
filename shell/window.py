@@ -32,7 +32,7 @@ adds, forgets or removes a folder says its line through `places.said`.
 Its Project menu, beside Folders, is built from the `projects` service alone
 (`core/projects.py`, "the current project"): the author's "one drop down to select a
 project ... that points every panel at that project range/folder for saving new
-stuff to". Its rows, top to bottom: "Projects tab…" (which
+stuff to". Its rows, top to bottom: "Project tab…" (which
 opens that panel by id, as the handoff does: no panel's code is imported), "New project…"
 (`new_project`: the panel's own, run through `Handoff.send_new_project`; it is no longer
 File ▸ New ▸ Project…), "Overall project ranges…" (`core/projectblocks.py`: the
@@ -99,11 +99,11 @@ from .frame import CANCEL, TAB_DISCARD, TAB_SAVE, Frame
 from .registry import discover
 
 
-START_PANEL = "projects"     # the panel every start opens on
-# the panels opened whole as a tab (`show_panel`, the start, saved views): the Projects tab alone since
-# step 14 took out the old Panels list; every other panel offers only its parts (its tabs, its headings,
+START_PANEL = "home"         # the panel every start opens on
+# the panels opened whole as a tab (`show_panel`, the start, saved views): the Projects tab since
+# step 14 took out the old Panels list, and the Plan tab; every other panel offers only its parts (its tabs, its headings,
 # its Explorer folders). The suites add their stand-ins here (`tests/standin_panel.py`).
-WHOLE_PANELS = (START_PANEL,)
+WHOLE_PANELS = (START_PANEL, "projects", "plan")  # the Projects tab, and the Plan tab the icon bar opens ("Home and Plan", pieces 7 and 2)
 
 
 QUESTIONS, ASK_ALL, ASK_NONE = "Confirmation prompts", "Turn every prompt on", "Turn every prompt off"
@@ -111,20 +111,21 @@ RESET = "Reset to a fresh install…"
 ABOUT = "About AC Toolkit"
 SKIPPED = "Folders not set up: Folders \u25b8 Set up folders\u2026 does it whenever you like."
 LINE_SECONDS = 20            # how long the main window's one line stays
+_REFUSED = ("Not ", "Could not ", "Save failed")     # how a line that says something was not done begins
 # File: every save, write and export of the panel shown, each by name; the
 # keys run the panel's main row, its "as…" row, and every panel's unsaved work
 SAVE_KEYS, SAVE_AS_KEYS, SAVE_ALL_KEYS = "Ctrl+S", "Ctrl+Shift+S", "Ctrl+Alt+S"
 SAVE_ALL = "Save everything not saved"
 NEW_TAB = "New tab\u2026"       # File's first row: Ctrl+N's New tab, shown beside its key
-NEW_TAB_TIP = "The New tab: what you can make, on every panel (Ctrl+N)"
+NEW_TAB_TIP = "The New tab: what you can make, from any tab (Ctrl+N)"
 # File's other keys and Edit's (part 2): each runs the shown panel's row of its role,
 # but Ctrl+N, which opens the New tab on every panel
 NEW_KEYS, OPEN_KEYS, RELOAD_KEYS = "Ctrl+N", "Ctrl+O", "F5"
 EDIT_KEYS = (("undo", ("Ctrl+Z",)), ("redo", ("Ctrl+Y", "Ctrl+Shift+Z")),
              ("duplicate", ("Ctrl+D",)), ("delete", ("Del",)))
 ROLE_KEYS = filemenu.ROLE_KEYS      # one table, read by the right-click menus too (core/rightclick.py)
-NOTHING_TO_EDIT = "Nothing to edit in this panel"
-NOTHING_UNSAVED = "Nothing is unsaved in any panel"
+NOTHING_TO_EDIT = "Nothing to edit in this tab"
+NOTHING_UNSAVED = "Nothing is unsaved in any tab"
 UNSAVED_SECONDS = 1          # how often the line along the bottom asks the panel shown
 USE_GITHUB = "Use GitHub for projects"    # the Project menu's tick (core/githubuse.py)
 
@@ -166,6 +167,7 @@ class PanelMenus:
         self._unsaved_timer = QTimer(self)
         self._unsaved_timer.setInterval(UNSAVED_SECONDS * 1000)
         self._unsaved_timer.timeout.connect(self.show_unsaved)
+        self._line_of, self._line_new = None, False
         self._line_timer = QTimer(self)
         self._line_timer.setSingleShot(True)
         self._line_timer.setInterval(LINE_SECONDS * 1000)
@@ -335,7 +337,7 @@ class PanelMenus:
         if row is None:
             keys = ROLE_KEYS.get(role, role)
             does = {"save": "saves", "save_as": "saves"}.get(role, "does")
-            return self.say(f"{keys} {does} nothing here: this panel has nothing of its own in File.")
+            return self.say(f"{keys} {does} nothing here: this tab has nothing of its own in File.")
         if not row.enabled:
             return self.say(f"{row.words}: {row.tip}" if row.tip else f"{row.words} cannot be done now.")
         self._run_row(row)
@@ -456,7 +458,22 @@ class PanelMenus:
         self._line.show()
         self.statusBar().show()
         self._line_timer.start()
+        self._line_of = None               # the tab it belongs to: `_panel_said` names one; none, the tab shown now
+        self._line_new = True              # said by what is being done now, until the window next waits for him
+        QTimer.singleShot(0, self._line_settled)
         return text
+
+    def _line_settled(self):
+        self._line_new = False
+
+    def _line_left(self, pid):
+        """Another tab, `pid`, is about to be shown: the line said for the one left goes with it. It stays when it is that tab's own,
+        when what is being done now said it (a hand-off that says what it did, then shows the tab), and when it
+        says something was not done (`_REFUSED`): that is read before it goes, `LINE_SECONDS` as ever."""
+        if self._line_new or (self._line_of is not None and self._line_of == pid) \
+                or self._line.text().startswith(_REFUSED):
+            return
+        self.clear_line()
 
     def clear_line(self):
         self._line_timer.stop()
@@ -509,10 +526,13 @@ class MainWindow(Frame, PanelMenus, QMainWindow):
             handoff.accept_outline(self.outline_sent)      # a weenie's tab on Outline (piece 3)
             handoff.accept_weenie_windows(self.new_weenie, self.rename_weenie)    # piece 4
             handoff.accept_new_npc(self.new_npc_sent)      # the Quest builder's NPC: a tab (step 4)
+            handoff.accept_new_weenie_for(self.new_weenie_for)   # a Quest tab's role card's New…
             handoff.accept_open_quest(self.quest_row_sent)  # Files to write's quest row: a Quest row tab (step 7)
+            handoff.accept_close_tab(self.close_tab)        # a tab asking to be closed: the x button's own path
             handoff.accept_open_event(self.event_sent)      # Events and signals' event: an Event tab (step 7)
             handoff.accept_open_treasure(self.treasure_sent)  # a weenie tab's References: a Treasure table tab (step 8)
             handoff.accept_open_recipe(self.recipe_sent)    # a weenie tab's References: a Recipe tab (step 9)
+            handoff.accept_open_landblock_tab(self.landblock_sent)   # the Plan's Other things: a landblock tab
             handoff.accept_open_library(self.library_sent)  # the Library pane's items (step 13)
             handoff.accept_preview_library(self.library_preview)   # its one click: the preview tab
             handoff.accept_copy_library(self.library_copy)  # Make project copy on a Library landblock (right click)
@@ -528,8 +548,8 @@ class MainWindow(Frame, PanelMenus, QMainWindow):
             handoff.provide_open_encounter_tab(self.open_encounter)   # its Load: the Scripted fight tab's
 
         if self.specs:
-            # Every start opens on the Project panel: a project is
-            # what everything else is saved into. Without that panel, the first.
+            # Every start opens on Home: the tab that starts a project or
+            # shows where it is. Without that panel, the first.
             whole = [s for s in self.specs if s.id in self.whole] or self.specs
             row = next((i for i, s in enumerate(whole) if s.id == START_PANEL), 0)
             self.open_panel(whole[row].id)
@@ -618,6 +638,7 @@ class MainWindow(Frame, PanelMenus, QMainWindow):
             self.popped[pid].say(text)
         else:
             self.say(text)
+            self._line_of = pid
 
     # ---- the Help menu --------------------------------------------------------
     def _questions_changed(self):
@@ -712,7 +733,7 @@ class MainWindow(Frame, PanelMenus, QMainWindow):
         QTimer.singleShot(0, self.fill_project)
 
     def fill_project(self):
-        """The Project menu: "Projects tab…", "New project…", "Overall project
+        """The Project menu: "Project tab…", "New project…", "Overall project
         ranges…", "Project folders", "Use GitHub for projects" (when there is a github service),
         one line, then a greyed "PROJECTS" heading, then "No project" and every project, the current one ticked."""
         m = self.project_menu
@@ -723,12 +744,12 @@ class MainWindow(Frame, PanelMenus, QMainWindow):
             self._project_group.deleteLater()
         group = self._project_group = QActionGroup(m)
         group.setExclusive(True)
-        manage = m.addAction("Projects tab\u2026")
+        manage = m.addAction("Project tab\u2026")
         manage.setToolTip("Make, change and look through projects: their folders and WCID ranges")
         manage.triggered.connect(lambda _c=False: self.show_panel("projects"))
         self._project_actions["manage"] = manage
         newp = m.addAction("New project\u2026")     # here and no longer File \u25b8 New \u25b8 Project\u2026
-        newp.setToolTip("A new project: the Project panel opens and asks for its name")
+        newp.setToolTip("A new project: the Project tab opens and asks for its name")
         newp.triggered.connect(lambda _c=False: self.new_project())
         self._project_actions["new"] = newp
         blocks = m.addAction(projectblocks.MENU_ROW)     # what new projects are given
@@ -766,7 +787,7 @@ class MainWindow(Frame, PanelMenus, QMainWindow):
         none = m.addAction("No project")
         none.setCheckable(True)
         none.setChecked(current is None)
-        none.setToolTip("No panel saves into a project: each asks where")
+        none.setToolTip("No tab saves into a project: each asks where")
         none.triggered.connect(lambda _c=False: self.projects.set_current(None))
         group.addAction(none)
         self._project_actions[None] = none
@@ -774,7 +795,7 @@ class MainWindow(Frame, PanelMenus, QMainWindow):
             act = m.addAction(p.name.replace("&", "&&"))
             act.setCheckable(True)
             act.setChecked(p.name == current)
-            act.setToolTip(f"Every panel saves new things into {p.name}: its folders and its ranges")
+            act.setToolTip(f"Every tab saves new things into {p.name}: its folders and its ranges")
             act.triggered.connect(lambda _c=False, n=p.name: self.projects.set_current(n))
             group.addAction(act)
             self._project_actions[p.name] = act

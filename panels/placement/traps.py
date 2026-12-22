@@ -51,12 +51,13 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDou
                                QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton,
                                QRadioButton, QSpinBox, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
+from core.counting import counted
 from core import baselib, emotefiles, projectfolders, safewrite, settings, traps as TR
 from core.encounter import draft as D
 from core.encounter import model as M
 from core.encounter import patterns as PT
 from core.encounter import stubs, templates as TPL
-from core.roomy import Flow, loose, narrow
+from core.roomy import Flow, button_row, loose, narrow
 from core.weenie import sqlread
 
 from . import trapmeta as TM
@@ -70,8 +71,8 @@ NO_DAT = ("No spells to offer: your client's portal dat is not open (Folders ▸
 WRITE = "Write the traps…"
 WRITE_TIP = ("Shows what would be written, then asks every question - the weenie files, the landblock's "
              "Save - and writes everything or nothing")
-NOT_REPLACED = ("{path} is already there. Replace it?\n\nNo writes nothing: not the trap weenies and not "
-                "the landblock's file.")
+NOT_REPLACED = ("{path} is already there. Replace it? What it holds now is lost.\n\nNo writes nothing: not the trap "
+                "weenies and not the landblock's file.")
 REFUSED = "Nothing was written: {why}"
 COMPASS = ("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")
 NAMES = {TR.HALL: "Hall Trap", TR.FOUR: "Four Way Trap", TR.SWITCH: "Switch Trap", TR.PLATE: "Plate Trap",
@@ -175,7 +176,7 @@ class PlanDialog(QDialog):
         self.write_button = QPushButton("Write these")
         self.sql_button = QPushButton("Show SQL")
         self.cancel_button = QPushButton("Cancel")
-        lay.addWidget(row(self.write_button, self.sql_button, self.cancel_button))
+        lay.addLayout(button_row(self.write_button, self.sql_button, self.cancel_button))
         self.write_button.clicked.connect(self.accept)
         self.cancel_button.clicked.connect(self.reject)
         self.sql_button.clicked.connect(self.show_sql)
@@ -395,8 +396,8 @@ class TrapsPage(QWidget):
         self.plate_lock = spin(10.0, 0.0, 3600.0, 1.0, 1, " s")
         self.plate_locked = QLineEdit()
         self.plate_locked.setMinimumWidth(40)
-        self.plate_link = said("A plate that turns something on is made with no link: set its ActivationTarget "
-                               "in the Weenie panel afterwards.")
+        self.plate_link = said("A plate that turns something on is made with no link: set its ActivationTarget on its "
+                               "weenie tab afterwards.")
         w = box("Pressure plate",
                 row("Does", self.response),
                 row("Says", self.plate_say),
@@ -630,7 +631,7 @@ class TrapsPage(QWidget):
                         self.start_list.addItem(it)
                 if self.start_list.count() == 1:
                     note = "None of this kind there yet." if which == TM.PROJECT else \
-                        "No template of this kind yet: \"Save as template\" in the Weenie panel adds one."
+                        "No template of this kind yet: \"Save as template\" on a weenie's tab adds one."
         self.start_list.setCurrentRow(0)
         self.start_list.blockSignals(False)
         self.start_line.setText(note or (f"Started from: {self.example}." if self.example else ""))
@@ -726,7 +727,8 @@ class TrapsPage(QWidget):
         v = self.view
         b = v.building
         if b is None or b.mode != INSTANCES:
-            v.say("Traps are stood while \"Editing landblock instances\" is the mode: choose it in the Edit menu")
+            v.say("Traps are stood on the landblock itself: turn Lock off, or press \"Back to the landblock\", over "
+                  "the map")
             return
         level = v.current_level()
         z, cell = v.spot(x, y, level)
@@ -999,7 +1001,8 @@ class TrapsPage(QWidget):
             return False
         b = v.building
         if b is None or b.mode != INSTANCES:
-            v.say("Traps are written while \"Editing landblock instances\" is the mode: choose it in the Edit menu")
+            v.say("Traps are written with the landblock itself: turn Lock off, or press \"Back to the landblock\", "
+                  "over the map")
             return False
         d, mades, plans, why = self._plan()
         if d is None:
@@ -1026,7 +1029,7 @@ class TrapsPage(QWidget):
                 k = b.add(it.wcid, cell, (x, y, round(z, 6)), TR._rotation(it.heading))
                 guids[it.role] = b.items[k].value("guid")
             TR.bind_guids(d, m, guids)
-        b.name_step(f"placed {len(self.pins)} trap(s)", None, None)
+        b.name_step(f"placed {counted(len(self.pins), 'trap')}", None, None)
         changes = d.changes()
         # 1. the trap weenies' files: one already there is replaced only after a yes
         for c in changes:
@@ -1071,7 +1074,7 @@ class TrapsPage(QWidget):
                     "The traps are still on the map.")
             return self._said(said)
         v._ask_names()
-        said = (f"Wrote {len(written)} trap weenie file(s) into the project and the landblock's file "
+        said = (f"Wrote {counted(len(written), 'trap weenie file')} into the project and the landblock's file "
                 f"{lb_name}" + (asked[4] or ""))
         self.pins, self.picked = [], None
         self.spec = self.draft_spec

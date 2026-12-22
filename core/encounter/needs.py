@@ -238,8 +238,8 @@ def findings(d):
             continue
         out.append(wiring.Finding(
             wiring.ERROR, wiring.NEEDS_FILLING,
-            f"{d.label(f.wcid)} still needs {', '.join(words)}: nothing is written until it is given. On "
-            f"Complex Encounter, click the flag under its box.", list(f.members), [], "the encounter builder's own record"))
+            f"{d.label(f.wcid)} still needs {', '.join(words)}: nothing is written until it is given. On the Scripted "
+            f"fight tab, click the flag under its box.", list(f.members), [], "the encounter builder's own record"))
     return out
 
 

@@ -8,7 +8,8 @@ change in behaviour (`view.py`'s docstring says how the panel works).
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QTableWidgetItem
 
-from core import propcheck
+from core.counting import counted
+from core import choices, propcheck
 from core.handoff import NO_ICONS
 from core.propmeta import PROPERTY_OWNERS
 from core.search import resolve_combo
@@ -23,7 +24,7 @@ from core.weenie.sqlread import say_place
 
 from .rowtab import HANDLED as ROW_TABLES
 from .sqltab import FROM_WEENIE
-from .common import (DID_TABLE, STRING_TABLE,
+from .common import (DID_TABLE, STRING_TABLE, commit_open,
                      _as_number, _name, _show_value, default_for)
 
 
@@ -55,7 +56,7 @@ def treasure_tip(text):
 
 class Tabs:
     # what "Add to weenie" (the Icon Editor's) says it did; a weenie tab says it its own way
-    ICON_SET_WORDS = "{words} set on {who}. Not saved yet: File \u25b8 Save weenie, on the Weenies panel."
+    ICON_SET_WORDS = "{words} set on {who}. Not saved yet: File \u25b8 Save weenie, on the weenie's tab."
 
     def _describe(self, table, ty, v):
         return self._describe_pair(table, ty, v)[0]
@@ -84,7 +85,27 @@ class Tabs:
             d = None
         if not isinstance(d, str):
             d = enum_get_name(owner, ty) or ""
-        return d
+        return choices.own_words(owner, ty, v, d, enum_get_name(owner, ty) or "")
+
+    def redescribe(self):
+        """Say the Description of every row of the fifteen properties again, after the window
+        of choices closed: a value of his own may have been added or removed there. Only the
+        cell's words; nothing in the weenie changes."""
+        if self.weenie is None:
+            return
+        self._loading = True
+        try:
+            for table, t in self.tables.items():
+                owner = PROPERTY_OWNERS.get(table)
+                for i, r in enumerate(self.rows_for(table)):
+                    item = t.item(i, 2)
+                    if item is None or choices.spec_for(owner, r.get("type")) is None:
+                        continue
+                    shown, tip = self._describe_pair(table, r.get("type"), r.get("value"))
+                    item.setText(shown)
+                    self._tip_sentence(table, i, r.get("type"), shown, tip)
+        finally:
+            self._loading = False
 
     def _tip_sentence(self, table, row, ty, text, tip=None):
         """A DeathTreasureType row's sentence as the tooltip of its value and its
@@ -103,7 +124,8 @@ class Tabs:
         """What the Appearance editor needs to show the open weenie as ACE draws it:
         its Setup (DID 1), PaletteBase (DID 6), ClothingBase (DID 7),
         PhysicsEffectTable (DID 22, "effects", the table the editor plays effect
-        kinds from), PaletteTemplate (int 3) and Shade (float 12) - an object is dressed in
+        kinds from), PaletteTemplate (int 3), Shade (float 12), Translucency (float 76,
+        None when unset: the Appearance editor draws and edits it) - an object is dressed in
         its own ClothingBase where that has a look for its Setup
         (WorldObject_Networking.cs:906-976) - and "worn": whether it is
         something ACE dresses a body with, by its ValidLocations (int 9;
@@ -123,6 +145,7 @@ class Tabs:
                 "shade": value("weenie_properties_float", 12),
                 "worn": bool((value("weenie_properties_int", 9) or 0) & COVERS),
                 "effects": value("weenie_properties_d_i_d", 22) or 0,
+                "translucency": value("weenie_properties_float", 76),
                 "wcid": self.weenie.class_id,
                 "name": f"{self.weenie.class_id} {self.weenie.name}".strip()}
 
@@ -364,6 +387,7 @@ class Tabs:
         if self.weenie is None:
             self.status.setText("Open a weenie first")
             return False
+        commit_open(*self.tables.values())
         box = self.adders[table]
         ty, note = resolve_combo(box, _as_number)
         if not isinstance(ty, int):
@@ -477,6 +501,7 @@ class Tabs:
     def remove_selected(self, table):
         if self.weenie is None:
             return False
+        commit_open(*self.tables.values())
         t = self.tables[table]
         picked = sorted({i.row() for i in t.selectedItems()}, reverse=True)
         if not picked:
@@ -488,5 +513,5 @@ class Tabs:
                 rows.pop(r)
         self._fill_tabs()
         self._touch()
-        self.status.setText(f"Removed {len(picked)} row(s) - not saved")
+        self.status.setText(f"Removed {counted(len(picked), 'row')} - not saved")
         return True

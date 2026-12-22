@@ -7,11 +7,12 @@ each of these is written against the open weenie - it reads the rows that are
 actually there and says what they come to.
 """
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QDialog, QHBoxLayout, QPlainTextEdit, QPushButton,
+from PySide6.QtWidgets import (QDialog, QPlainTextEdit, QPushButton,
                                QVBoxLayout)
 
 from core import theme
 from core.weenie import bodyinfo, createmeta, spellmeta
+from core.roomy import button_row
 
 
 class InfoDialog(QDialog):
@@ -28,9 +29,7 @@ class InfoDialog(QDialog):
         self.text.setPlainText(text)
         close = QPushButton("Close")
         close.clicked.connect(self.accept)
-        bar = QHBoxLayout()
-        bar.addStretch(1)
-        bar.addWidget(close)
+        bar = button_row(close)
         lay = QVBoxLayout(self)
         lay.addWidget(self.text, 1)
         lay.addLayout(bar)

@@ -981,7 +981,7 @@ def _row_at(d, owner, wcid, x=0.0, y=0.0):
 
 
 def _rows(d, w, rows):
-    before = D.want(w)
+    before = D.room(w)
     w.tables.setdefault(D.GENERATOR, []).extend(rows)
     D.fit_counts(d, w, before)
 

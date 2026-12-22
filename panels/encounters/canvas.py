@@ -9,7 +9,9 @@ clicked. The program lays the boxes out; they are not dragged about.
   opens its menu there. When nothing can be built yet the box says what is
   missing and does nothing.
 * **Every box carries its own buttons, always, in the same places:** Open
-  weenie and Signal stacked at its left, Remove at its right, "+ Add" centred under it. They
+  weenie and Signal stacked at its left, and under them "How many…" on a box a spawn row
+  makes, Remove at its right,
+  "+ Add" centred under it. They
   are drawn by the box's own item, not items of their own, so 1,500 boxes are
   1,500 items.
 * **A flag under a box** says what its block still needs ("Needs: the signal it
@@ -25,7 +27,9 @@ clicked. The program lays the boxes out; they are not dragged about.
   loot" is off) says so beside its WCID: "3 drops hidden".
 * A plain line joins a box to each box under it. The signals of the box picked
   are thin coloured lines to the boxes that hear them, drawn only while it is
-  picked (`show_links`), so the tree stays a tree.
+  picked (`show_links`), so the tree stays a tree. A Scripted fight tab may draw more after the boxes
+  (`decorate`: the fight's signals as named arrows, `fightboard.py`), and a tree with its own `lay` is laid out
+  by it and drawn with no lines between boxes (a fight's steps in a row, `core/encounter/fightwires.py`).
 * **Ticking boxes** (`begin_ticks`): while the page is asking which boxes a
   signal reaches, a click on a box ticks or unticks it - a green edge and a tick
   in its corner - and the buttons do nothing. Boxes that cannot be ticked are
@@ -68,7 +72,7 @@ ICON = 32
 W, H = cv.BOX_W, cv.BOX_H
 BX, BW, BH = cv.LEFT_W, cv.BODY_W, cv.BODY_H           # the body inside the cell
 BODY = QRectF()                                        # these rectangles are set by `measure`, in place
-BUTTONS = {"edit": QRectF(), "signal": QRectF(), "remove": QRectF(), "add": QRectF()}
+BUTTONS = {"edit": QRectF(), "signal": QRectF(), "counts": QRectF(), "remove": QRectF(), "add": QRectF()}
 FLAG = QRectF()                                        # a flag's place: under "+ Add", right of the line down
 # the words the cell's sizes were drawn for, in the 11-pixel font: their width and the font's height there
 SAMPLE, SAMPLE_W, SAMPLE_H = "regular generator: tops up every 60", 184.0, 14.0
@@ -93,24 +97,41 @@ def measure(fonts=None, need=0.0, labels=None, flag=0.0):
     at most, and those two buttons tall enough for two lines when one needs them.
     `flag` is the height a flag's words need (`fit`): the cell is that much taller,
     the flag drawn under "+ Add", right of the line to the boxes below.
-    With no fonts, the sizes as drawn."""
+    With no fonts, the sizes as drawn.
+
+    "How many…" (`counts`, "a") goes under Signal in the same column, where `labels`
+    give it words (a canvas whose labels make it "", the quest builder's, keeps the two-button
+    column it had): then each of the three is as tall as its own words need, one line or two,
+    so the column grows by no more than it must. Its words on two lines are narrower than
+    "Open weenie"'s, so the cell is no wider."""
     global W, H, BX, BW, BH, FW, FH
     FW = FH = 1.0
     left_words, line, two = 0, 0, False
+    said = labels or LABELS
+    column = [k for k in ("edit", "signal", "counts") if said.get(k, LABELS[k])]
+    lines = {k: 1 for k in column}
     if fonts is not None:
         fm = QFontMetrics(fonts[2])
         FW = max(1.0, fm.horizontalAdvance(SAMPLE) / SAMPLE_W)
         FH = max(1.0, fm.height() / SAMPLE_H)
         line = fm.lineSpacing()
-        said = labels or LABELS
-        wide = [said.get(k, LABELS[k]) for k in ("edit", "signal")]
+        wide = [said.get(k, LABELS[k]) for k in column]
         left_words = max(two_lines(fm, t) for t in wide)
         two = any(fm.horizontalAdvance(t) > left_words for t in wide)
+        lines = {k: 1 if fm.horizontalAdvance(said.get(k, LABELS[k])) <= left_words else 2 for k in column}
     BX, BW = max(round(cv.LEFT_W * FW), math.ceil(left_words) + 12), round(cv.BODY_W * FW)
     two = fonts is not None and two
     tall = max(26 * FH, 2 * line + 2) if two else 26 * FH
     top, gap = (4 * FH, 4 * FH) if two else (9 * FH, 6 * FH)
-    BH = max(round(cv.BODY_H * FH), math.ceil(need), math.ceil(top + 2 * tall + gap + 5 * FH))
+    if "counts" in column:            # three: each its own height, closer together
+        heights = {k: (max(26 * FH, 2 * line + 2) if lines[k] == 2 else max(20 * FH, line + 6)) if fonts is not None
+                   else 22 * FH for k in column}
+        top, gap = 4 * FH, 3 * FH
+        stack = top + sum(heights.values()) + gap * (len(column) - 1)
+    else:
+        heights = {k: tall for k in column}
+        stack = top + 2 * tall + gap
+    BH = max(round(cv.BODY_H * FH), math.ceil(need), math.ceil(stack + 5 * FH))
     right = round(cv.RIGHT_W * FW)
     W, H = BX + BW + right, BH + round(cv.ADD_H * FH)
     left = BX + BW / 2 + 10 * FW                       # clear of the line that leaves the cell at its middle
@@ -118,8 +139,12 @@ def measure(fonts=None, need=0.0, labels=None, flag=0.0):
     if flag:
         H += math.ceil(flag) + round(4 * FH)
     BODY.setRect(BX, 0, BW, BH)
-    BUTTONS["edit"].setRect(0, top, BX - 4, tall)
-    BUTTONS["signal"].setRect(0, top + tall + gap, BX - 4, tall)
+    y = top
+    BUTTONS["counts"].setRect(0, 0, 0, 0)
+    for k in ("edit", "signal", "counts"):
+        if k in column:
+            BUTTONS[k].setRect(0, y, BX - 4, heights[k])
+            y += heights[k] + gap
     BUTTONS["remove"].setRect(BX + BW + 4, 25 * FH, right - 4, 26 * FH)
     BUTTONS["add"].setRect(BX + BW / 2 - 32 * FW, BH + 3 * FH, 64 * FW, 21 * FH)
 
@@ -142,7 +167,7 @@ def use_sizes(sz):
 
 
 # "Edit" opens the weenie in the Weenie panel, so it says so
-LABELS = {"edit": "Open weenie", "signal": "Signal", "remove": "Remove", "add": "+ Add"}
+LABELS = {"edit": "Open weenie", "signal": "Signal", "counts": "How many\u2026", "remove": "Remove", "add": "+ Add"}
 measure()
 INK = QColor("#141414")
 PICKED = QColor("#ff8c00")
@@ -357,6 +382,9 @@ class BoxItem(QGraphicsItem):
         self.buttons = () if box.kind in (cv.MORE, cv.END) else tuple(BUTTONS)
         if buttons is not None and self.buttons:
             self.buttons = tuple(b for b in BUTTONS if b in buttons)
+        # "How many…" only on a box a spawn row makes, as its right-click row is offered there (`build.box_menu`)
+        if not (box.link == cv.SPAWN and box.parent is not None and self.labels.get("counts")):
+            self.buttons = tuple(b for b in self.buttons if b != "counts")
         self.setPos(box.x, box.y)
         self.setZValue(1)
         fill, edge = LOOK.get(box.kind, LOOK[cv.UNKNOWN])
@@ -501,6 +529,7 @@ class Canvas(QGraphicsView):
         super().__init__(parent)
         self.buttons_of = buttons_of
         self.tips_of = None            # tips_of(box): a line more for a box's tooltip, or None
+        self.decorate = None           # decorate(canvas, tree): drawn after the boxes (a fight's arrows, `fightboard.py`)
         self.labels = {**LABELS, **(labels or {})}
         self.grey = False              # every box drawn faint: a picture of what cannot be changed here
         self._cell = None              # the cell's size the tree was laid out with
@@ -510,7 +539,7 @@ class Canvas(QGraphicsView):
         self.by_icon = {}              # icon id -> [BoxItem] waiting for or showing it
         self.picked_key = None
         self.empty = None              # the empty box, when there is no tree
-        self.hint, self.live = "Click here to start an encounter.", True
+        self.hint, self.live = "Click here to start a fight.", True
         self.ticking = False
         self.ticks = set()             # the WCIDs ticked
         self.tickable = None           # the WCIDs that may be ticked, or None: any
@@ -557,7 +586,11 @@ class Canvas(QGraphicsView):
             self.picked_key = None
             return
         fit(tree.boxes, self.fonts, self.labels)    # the cell as tall as the box that says most
-        cv.layout(tree, box_w=W, box_h=H)
+        lay = getattr(tree, "lay", None)            # a fight's steps in a row (`core/encounter/fightwires.py`)
+        if lay is not None:
+            lay(W, H, BX + BW / 2, BX + BW, BH)
+        else:
+            cv.layout(tree, box_w=W, box_h=H)
         lines = QPainterPath()
         for box in tree.boxes:
             item = BoxItem(box, self.fonts, self.buttons_of(box) if self.buttons_of is not None else None,
@@ -568,7 +601,7 @@ class Canvas(QGraphicsView):
             # library as a creature or an item of the project's does (`cv.base_icon`)
             if box.icon and box.kind in (cv.CREATURE, cv.ITEM, cv.UNKNOWN) and self.pictures is not None:
                 self.by_icon.setdefault(box.icon, []).append(item)
-            if box.parent is not None:
+            if box.parent is not None and lay is None:
                 x0, y0 = box.parent.x + BX + BW / 2, box.parent.y + H
                 x1, y1 = box.x + BX + BW / 2, box.y
                 mid = y1 - cv.GAP_Y / 2
@@ -586,6 +619,8 @@ class Canvas(QGraphicsView):
             icon = self.pictures.icon(oid)          # here already, or asked for now
             if icon is not None:
                 self._icon_arrived(oid)
+        if self.decorate is not None:
+            self.decorate(self, tree)
         self._show_ticks()
         self.pick(self.picked_key if self.picked_key in self.items_by_key else None, tell=False)
 

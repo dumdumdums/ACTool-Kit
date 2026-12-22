@@ -44,6 +44,7 @@ class Drawing(QWidget):
         self.player_r = 0.48                # the player's footprint's radius, metres
         self.mouse = None                   # the pointer over the drawing, in pixels, or None
         self.message = ""                   # what to choose first: said in place of a pattern not ready to draw
+        self.silent = False                 # the spots are held back as for a message, its words not written (friction 27)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.advance)
         self.setMinimumSize(120, 74)         # with the side view's 40 and the key's line, no taller than it was alone
@@ -64,11 +65,12 @@ class Drawing(QWidget):
         self.update()
         self.moved.emit()
 
-    def say(self, text):
+    def say(self, text, silent=False):
         """Nothing that hurts is chosen yet (or fitted): say what to choose first, in the drawing's
-        own place, and draw no spots - stock-size discs would be a pattern that will not be made."""
-        if text != self.message:
-            self.message = text or ""
+        own place, and draw no spots - stock-size discs would be a pattern that will not be made.
+        `silent`: draw no spots but write no words (the 3D half says it, once)."""
+        if text != self.message or silent != self.silent:
+            self.message, self.silent = text or "", bool(silent)
             self.update()
 
     def show_reach(self, reach_m, safe, player_r):
@@ -196,9 +198,10 @@ class Drawing(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         p.fillRect(self.rect(), self.palette().base())
         if self.message:
-            p.setPen(QPen(self.palette().text().color(), 1))
-            p.drawText(QRectF(10, 10, self.width() - 20, self.height() - 20), Qt.AlignCenter | Qt.TextWordWrap,
-                       self.message)
+            if not self.silent:
+                p.setPen(QPen(self.palette().text().color(), 1))
+                p.drawText(QRectF(10, 10, self.width() - 20, self.height() - 20), Qt.AlignCenter | Qt.TextWordWrap,
+                           self.message)
             p.end()
             return
         mid = self.middle()

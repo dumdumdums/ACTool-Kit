@@ -40,9 +40,12 @@ The rules are all
   never offered either way. On an NPC that already gives a quest read
   in the wide format, "New quest…" greys the kinds it could never save ("Cannot be
   saved: …", `quests.kinds_kept`), as Add greys the kinds that clash.
-* **Right: "Quest"** - what the NPC says and the quest's settings, the Actions tab's
-  fields and words (`questform.py`), every edit put into the graph at once - and
-  **"What will be written"**: from `quests.plan` on every change, each file (new,
+* **The middle shown first: the quest on one page** - the name, kind and timer row, a card a weenie with the boxes' own buttons
+  (`_card_pressed`; New NPC… and New… make the weenie a card lacks and take it back picked, `make_for`,
+  piece B), "What happens, in order" (`bar`: Place, and "Show as boxes", which swaps it for
+  the boxes above and back, `show_as_boxes`), the steps, the picked step's editor, the folded headings
+  and what it writes, every edit put into the graph at once.
+* **Right: "What will be written"** (a Quest tab's dock) and "Its emotes now": from `quests.plan` on every change, each file (new,
   changed, copied from Base ACE, quest rows, "already there, left as it is"), the
   warnings and the problems of this quest in plain lines, and the SQL of the file
   picked, coloured. A plan that is refused says why and greys "Save the quest".
@@ -62,10 +65,11 @@ import types
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QFontDatabase
-from PySide6.QtWidgets import (QLabel, QPlainTextEdit, QPushButton, QSplitter, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QSplitter, QVBoxLayout, QWidget)
 
+from core.counting import counted
 from core.fileact import DISCARD, RELOAD, FileRow
-from core import baseace, emotefiles, handoff as HO, projectfolders, prompts, sqlcolour, weenielist
+from core import baseace, emotefiles, folderwalk, handoff as HO, projectfolders, prompts, sqlcolour, weenielist
 from core import projects as PROJ
 from core import npcaction as D
 from core import questevent as qe
@@ -78,23 +82,24 @@ from core.encounter import links as lk
 from core.encounter import quests as Q
 from core.encounter import questtemplates as QT
 from core.encounter import stubs
-from core.roomy import Flow, Pages, loose
+from core.roomy import Flow, Pages, Stack, loose
 from core.weenie import sqlread
 from core.weenie.emotescript import render
 from core.weenie.index import names_said
 
-from . import popups
+from . import popups, savewords
 from .canvas import NPC, REWARD, Canvas
 from core.encounter.questblanks import run_blanks
 from .placelink import PlaceLink
-from .questform import KINDS, QuestForm
+from .questform import FIN_BRING_TIP, FIN_LISTS_TIP, FIN_NEW_TIP, KINDS, NEW_NPC_TIP as CARD_NPC_TIP, NEW_TIPS, STEPS_HEAD, \
+    QuestForm
 
 EMOTES = "Emotes (weenie tab, Outline)"     # the NPC's box: its weenie's tab, its emotes on Outline
 SAVE_PROMPT = "encounters.quest"          # core/prompts.py
 # the NPC's Emotes with its emotes only in this quest: save first, then open
 EMOTES_SAVE_ASK = ("The emotes {npc} gets from the quest {quest} are only here so far: its file does not have them "
                    "until the quest is saved, so the weenie tab would not show them.\n\nSave the quest first, then "
-                   "open {npc}'s emotes in the weenie tab? Saving writes these {n} file(s):\n\n{files}\n\n"
+                   "open {npc}'s emotes in the weenie tab? Saving writes {n}:\n\n{files}\n\n"
                    "No writes nothing: {npc} opens in a weenie tab as an unsaved draft, as the quest would write it, "
                    "and that tab's Save writes {file}.")
 EMOTES_HANDED = "Nothing written: {npc} handed to a weenie tab unsaved, as the quest would write it. The weenie tab says: {said}"
@@ -107,9 +112,13 @@ SAVE_OVER_TAB = ("{file} is also open with changes not saved, in the weenie tab 
                  "from here, and anything changed there since).\n\nSaving the quest writes {file} as the quest "
                  "has it; what that tab has not saved is not in it, and that tab's Save afterwards would write "
                  "over the quest's. Save the quest anyway?")
+AS_BOXES, AS_STEPS = "Show as boxes", "Show as steps"     # the middle's two ways
+AS_BOXES_TIP = "Show the quest as boxes joined by lines, as the Scripted fight tab draws a fight"
+AS_STEPS_TIP = "Show the quest as its steps in order again, with the picked step's editor"
 ROLE_WORDS = {"npc": "NPC: gives the quest", "item": "item to bring", "creature": "creature to kill",
               "boss": "boss: its death marks the killer", "dropper": "creature that drops the item",
-              "reward": "reward item", "part": "part of another of its quests"}
+              "reward": "reward item", "part": "part of another of its quests",
+              "finisher": "NPC: finishes the quest"}
 NO_QUEST = "Pick a quest on the left, or make one with File \u25b8 New quest…"
 EMOTES_TAB = "Its emotes now"
 EMOTES_LINE = "What this NPC does now, as its file has it. Nothing here is changed until you save."
@@ -119,16 +128,40 @@ EMOTES_PLANNED = ("Not saved yet: its emotes as they will be once you use File \
 SETS_LISTED = 12            # sets the replace question lists before "…and N more"
 IMPORT_LINE = "The server reads a new quest only after {cmds} in game, or a restart."
 ADD_WORDS = "Add this quest to its emotes"
-NEW_NPC_TIP = ("Make an NPC for this quest in the NPC Builder. When you save it there it comes back here as the "
+NEW_NPC_TIP = ("Make an NPC for this quest in an NPC tab. When you save it there it comes back here as the "
                "quest's NPC; what you have done on this quest is kept meanwhile")
-NO_NPC_BUILDER = "The NPC Builder is not installed, so an NPC cannot be made from here."
+NO_NPC_BUILDER = "The NPC tab is not installed, so an NPC cannot be made from here."
+# the cards' New NPC… and New…
+NEW_NPC_SAVED = ("New NPC\u2026 is for a quest not saved yet: a saved quest stays with its NPC. File \u25b8 New NPC\u2026 "
+                 "makes an NPC for a new quest")
+NEW_NOT_FORMAT = "This quest is not in the builder's format: nothing of it is changed here."
+NEW_NO_WINDOW = "The window cannot open the New weenie window from here."
+MADE_KINDS = {"item": ("Items",), "reward": ("Items",), "creature": ("Creatures",), "dropper": ("Creatures",)}
+MADE_AS = {"item": "the item to bring", "reward": "the reward item", "creature": "a creature of the quest",
+           "dropper": "a creature that drops the item"}
+MADE_NONE = "No weenie was made: the quest is as it was."
+MADE_ELSEWHERE = ("{label} is made, but the quest shown is not the one that asked for it: pick it with Choose\u2026 "
+                  "if it is wanted.")
+MADE_PICKED = ("{label} is made and picked as {role}. Nothing of the quest is written until File \u25b8 Save the "
+               "quest.")
+MADE_CREATURE = "{label} is a creature, not an item, so it cannot be {role}: the quest is as it was."
+NPC_CLOSED = "The new NPC's tab was closed without saving it: no NPC was made, the quest is as you left it."
 REPLACE_WORDS = "Replace its quest with one from here…"
+ACCEPT_WORDS = (" This NPC takes every item handed to it (AiAcceptEverything): a quest with a hand-in on it will "
+                "show as lists, not steps.")
 KIND_KEPT = "Cannot be saved: "    # under a kind the NPC's quest, read as it stands, keeps out (Q.kinds_kept)
 WAY_WIDTH = 120             # the least width of each of the two ways' buttons (the row cuts them short)
 AS_TEMPLATE = "Save as template…"
 SAVE_QUEST = "Save the quest"                    # File's row
 AS_TEMPLATE_TIP = ("Keep the quest shown as a template: its kind, replies, lines, timers and numbers, with the NPC, "
                    "creatures and items left as blanks to fill when it is used. Kept in your templates folder")
+# a quest started empty (+ New ▸ Quest…, of the New quest window: "skipped all together"): what it
+# still lacks, said on Save's tip, the status line, the form's orange line and Problems (`lacking`; words mine)
+NEED_NPC = "Choose the NPC that gives the quest."
+NEED_NAME = "Give the quest a name."
+EMPTY_STARTED = ("A new quest: choose its NPC on the card \"NPC, gives the quest\", pick its kind and give it a "
+                 "name. Nothing is written until File \u25b8 Save the quest.")
+NPC_NOT_CHOSEN = "No NPC was chosen: the quest is as it was."
 CANNOT_ADD = "\"" + ADD_WORDS + "\" cannot be used: {why} \"" + REPLACE_WORDS + "\" is the other way."
 
 
@@ -147,7 +180,7 @@ class QuestPage(QWidget):
         self.saved_plan = None          # the plan the last save wrote
         self.said = ""
         self.keys = {}                  # a box's key -> (role, wcid, Link or None)
-        self.window = None              # the search window, while it is open
+        self.search_window = None         # the search window, while it is open
         self.token = 0                  # the read asked for last; an older one's result is dropped
         self.wanted = None              # the NPC whose quest is shown when the read comes back
         self.stale = False              # a folder of the project changed since it was read (`folder_told`)
@@ -158,7 +191,10 @@ class QuestPage(QWidget):
         self.ask_blanks = self._run_blanks     # a quest template's blanks: (name, picks) or None
         self.saved_words = ""           # what the last save said, kept until the read after it is shown
         self.fresh = None               # the graph "New quest…" made, while it has never been saved
+        self.started_empty = False      # `fresh` began as an empty quest (`start_empty`): Discard goes back to one
+        self._empty_read = None         # its description as started (`_as_started`)
         self.npc_asked = None           # {"quest", "project"}: "New NPC…" pressed, its NPC not back yet
+        self.made_role = self.made_graph = None     # a card's New… while its weenie is made (`make_for`)
         self.pinned = None              # a Quest tab's project: it stays on it whatever the Project picker says
         self.from_form = False          # the change being shown came from the form (a Quest tab's Undo groups them)
 
@@ -169,6 +205,7 @@ class QuestPage(QWidget):
         self.split = QSplitter(Qt.Horizontal)
         self.split.setChildrenCollapsible(False)
         self._build_templates(panel)
+        self._build_form(panel)
         self._build_boxes(panel)
         self._build_form_pages(panel, rows_model, table)
         self.split.setStretchFactor(0, 3)
@@ -179,9 +216,16 @@ class QuestPage(QWidget):
         self._show()
 
     def _build_bar(self, outer):
-        """The row over the boxes: File's and Edit's rows, Fit, and what must stand in the world."""
+        """Row 3 of the middle, "What happens, in order" with "Place in the Landblock editor… (n)", Fit (the boxes
+        alone) and "Show as boxes" at its right (`bar`, put by `_place_middle`); File's and Edit's rows; and the
+        placed line over the middle."""
         bar = QWidget()
         flow = Flow(bar)
+        self.steps_head = QLabel(f"<b>{STEPS_HEAD}</b>")
+        flow.addWidget(self.steps_head)
+        self.level_slot = QWidget()             # the form's "Needs level" switch, put here by `_build_form`
+        QHBoxLayout(self.level_slot).setContentsMargins(0, 0, 0, 0)
+        flow.addWidget(self.level_slot)
         self.buttons = {}
         # New quest…, New NPC… and Reload from disk are rows of File, Discard changes… one of
         # Edit, while this page is shown
@@ -205,7 +249,14 @@ class QuestPage(QWidget):
         # what must stand in the world, to the Landblock editor's To place
         self.place = PlaceLink(self)
         flow.addWidget(self.place.button)
-        outer.addWidget(bar)
+        flow.removeWidget(b)                     # Place in the Landblock editor…, then Fit
+        flow.addWidget(b)
+        self.as_boxes = False                    # the middle shows the boxes (`show_as_boxes`)
+        self.as_button = QPushButton(AS_BOXES)
+        self.as_button.setToolTip(AS_BOXES_TIP)
+        self.as_button.clicked.connect(lambda _=False: self.show_as_boxes(not self.as_boxes))
+        flow.addWidget(self.as_button)
+        self.bar = bar
         outer.addWidget(self.place.line)         # after a save: how many must be placed, how many are
 
     def _build_templates(self, panel):
@@ -237,14 +288,28 @@ class QuestPage(QWidget):
         self.templates_page = tpl
         self._template_picked()
 
+    def _build_form(self, panel):
+        """The quest on one page (`questform.py`): the middle shown first."""
+        self.form = QuestForm()
+        self.form.changed.connect(self._form_changed)
+        self.form.choose.connect(self._form_choose)
+        self.form.timer.connect(self._form_timer)
+        self.form.widen.connect(lambda reply, group, button: self.widen_with(reply, group, button))
+        self.form.act.connect(self._card_pressed)
+        self.form.parts.ask_wcid = self._ask_item
+        self.level_slot.layout().addWidget(self.form.level_switch)     # row 3: "Needs level"
+        self.form.parts.spell_name = lambda sid: (getattr(panel.lookups, "spell_names", None) or {}).get(sid, "")
+
     def _build_boxes(self, panel):
-        """The middle: the boxes, the two lines under them, and the two ways to give an NPC a quest."""
-        # middle: the boxes
+        """The middle: the quest on one page, or ("Show as boxes") the boxes with the two lines under them
+        and the two ways to give an NPC a quest; row 3 and, for a quest not in the format, those lines and
+        ways go with whichever is shown (`_place_middle`)."""
         mid = QWidget()
         ml = QVBoxLayout(mid)
         ml.setContentsMargins(0, 0, 0, 0)
+        self.boxes_lay = ml
         self.canvas = Canvas(getattr(panel.builder, "pictures", None), buttons_of=self._buttons_of,
-                             labels={"signal": EMOTES})
+                             labels={"signal": EMOTES, "counts": ""})    # no "How many…" column button here
         self.canvas.setMinimumSize(120, 120)
         self.canvas.pressed.connect(self._pressed)
         self.canvas.show_tree(None, NO_QUEST, live=False)
@@ -276,21 +341,18 @@ class QuestPage(QWidget):
             b.setToolTip(f"{b.text()}: {b.toolTip()}")
         self.ways = ways
         ml.addWidget(ways)
-        self.split.addWidget(mid)
+        self.boxes_page = mid
+        self.middle = Stack()                    # each page scrolls (`core.roomy.Stack`)
+        self.middle.setMinimumSize(120, 120)
+        self.middle.addWidget(self.form)
+        self.middle.addWidget(mid)
+        self._place_middle()
+        self.split.addWidget(self.middle)
 
     def _build_form_pages(self, panel, rows_model, table):
-        """The right: the form, what will be written, and the emotes."""
-        # right: the form, and what will be written
+        """The right: what will be written (the dock's on a Quest tab) and the emotes."""
         self.right = Pages()
         self.right.setMinimumWidth(80)
-        self.form = QuestForm()
-        self.form.changed.connect(self._form_changed)
-        self.form.choose.connect(self._form_choose)
-        self.form.timer.connect(self._form_timer)
-        self.form.widen.connect(lambda reply, group, button: self.widen_with(reply, group, button))
-        self.form.parts.ask_wcid = self._ask_item
-        self.form.parts.spell_name = lambda sid: (getattr(panel.lookups, "spell_names", None) or {}).get(sid, "")
-        self.right.addTab(self.form, "Quest")
         files = QWidget()
         fl = QVBoxLayout(files)
         self.files_model = rows_model(["File", "What"])
@@ -329,6 +391,327 @@ class QuestPage(QWidget):
         self.right.currentChanged.connect(lambda _i: self._fill_emotes())
         self.split.addWidget(self.right)
 
+    # ---- the middle: the quest on one page, or as boxes ---------------------------------------
+    def _place_middle(self):
+        """Row 3, and for a quest not in the format its two lines and two ways, where the middle shows them: under
+        the role cards on the page (`form.bar_slot`, `form.odd_slot`), or over and under the boxes."""
+        f = self.form
+        if self.as_boxes:
+            self.boxes_lay.insertWidget(0, self.bar)
+            for w in (self.odd_line, self.add_line, self.ways):
+                self.boxes_lay.addWidget(w)
+        else:
+            f.bar_slot.addWidget(self.bar)
+            for w in (self.odd_line, self.add_line, self.ways):
+                f.odd_slot.addWidget(w)
+        self.steps_head.setVisible(not self.as_boxes)
+        self.level_slot.setVisible(not self.as_boxes)      # its row is the page's
+        self.buttons["fit"].setVisible(self.as_boxes)
+        self.as_button.setText(AS_STEPS if self.as_boxes else AS_BOXES)
+        self.as_button.setToolTip(AS_STEPS_TIP if self.as_boxes else AS_BOXES_TIP)
+        self.middle.setCurrentWidget(self.boxes_page if self.as_boxes else f)
+
+    def show_as_boxes(self, on=True):
+        """"Show as boxes": the middle swapped for the boxes (Complex Encounter's canvas, as before), and
+        "Show as steps" back. Nothing of either is lost: both are drawn from the same quest."""
+        self.as_boxes = bool(on)
+        self._place_middle()
+        if self.as_boxes:
+            self.canvas.fit_soon = True
+            self.canvas.fit()
+        return self.as_boxes
+
+    def _card_pressed(self, what, arg, button):
+        """A role card's button: the same calls the boxes make."""
+        pos = button.mapToGlobal(QPoint(0, button.height())) if button is not None else None
+        if what == "open":
+            return self.edit(arg)
+        if what == "remove":
+            return self.remove(arg)
+        if what == "change":
+            return self.change_npc(pos)
+        if what == "add" and arg == "finisher":       # "A second NPC"
+            return self.add_finisher(pos)
+        if what == "new" and arg == "finisher":
+            return self.new_finisher()
+        if what == "new":
+            return self.make_for(arg)
+        if what == "add":
+            g = self.graph
+            if g is None or not g.editable:
+                return self.say("This quest is not in the builder's format: nothing of it is changed here.")
+            return self.add_weenie(arg, pos)
+        return None
+
+    def add_finisher(self, pos=None):
+        """"+ NPC that finishes it" on the giver's card, or Change… on the finisher's ("A second NPC"): another NPC,
+        found as Change… finds the giver, finishes the quest; the return steps move to it. Only a quest on the
+        simple form of Talk to me, Kill creatures or Kill the boss."""
+        g = self.graph
+        if g is None or not g.editable or g.does.get("wide"):
+            return self.say(FIN_LISTS_TIP)
+        if g.kind not in D.FINISHABLE:
+            return self.say(FIN_BRING_TIP)
+        got = self.ask_weenie("npc", "The NPC that finishes the quest", pos if pos is not None else
+                              self.mapToGlobal(QPoint(0, 0)))
+        if got is None:
+            return self.say("No NPC was added: the quest stays as it was.")
+        if got[0] != "wcid":
+            return self.say("The NPC that finishes it must be a weenie of the project or Base ACE: make the NPC "
+                            "first (\"New NPC…\" makes one in an NPC tab).")
+        return self._set_finisher(g, int(got[1]))
+
+    def _set_finisher(self, g, wcid):
+        """NPC `wcid` made the quest's second NPC (picked or made), or refused, said."""
+        if wcid == g.npc:
+            return self.say(Q.SAME_NPC)
+        q = g.does["quest"]
+        if wcid == g.finisher:
+            return self.say(f"{self.reading.label(wcid)} already finishes the quest.")
+        if Q.is_vendor(self._npc_weenie(wcid)[0]):        # refused at the pick, in Problems' words (friction 9)
+            return self.say(Q.shop_words(self.reading.label(wcid)))
+        if not g.finisher:                       # mine: the lines a second NPC needs, from what is typed already
+            if g.kind == D.TALK_TO and not str(q.get("done") or "").strip():
+                q["done"] = q.get("first") or ""
+            if not str(q.get("go_see") or "").strip():
+                giver = self.reading.facts.get(g.npc)
+                q["go_see"] = f"Go and see {giver.name if giver else self.reading.label(g.npc)} first."
+        q["finisher"] = wcid
+        self._edited(f"{self.reading.label(wcid)} finishes the quest: the player comes back to it. Nothing is "
+                     f"written until File \u25b8 Save the quest.", fill=True)
+        return wcid
+
+    def npc_changeable(self):
+        """Whether Change… can give the quest shown another NPC: a new quest never saved, as "New NPC…"'s answer
+        takes one (`npc_made`), and one started empty with no NPC yet, changed or not (Choose…, `start_empty`)."""
+        g = self.graph
+        return g is not None and g is self.fresh and (self.dirty or not g.npc) and g.editable
+
+    def change_npc(self, pos=None):
+        """Change… on the NPC's card: another NPC found as "New quest…" finds one, given the quest in place of its
+        own (`_take_npc`, as "New NPC…"'s answer is); only for a quest never saved."""
+        g = self.graph
+        if not self.npc_changeable():
+            return self.say("The quest keeps its NPC: Change… is for a quest not saved yet. File \u25b8 New quest… "
+                            "gives another NPC a quest.")
+        got = self.ask_weenie("npc", "The NPC who gives the quest", pos if pos is not None else
+                              self.mapToGlobal(QPoint(0, 0)))
+        if got is None:
+            return self.say("The quest keeps its NPC." if g.npc else NPC_NOT_CHOSEN)
+        if got[0] != "wcid":
+            return self.say("The quest's NPC must be a weenie of the project or Base ACE: make the NPC first "
+                            "(\"New NPC…\" makes one in an NPC tab).")
+        wcid = int(got[1])
+        if wcid == g.npc:
+            return self.say(f"{self.reading.label(wcid)} already gives the quest.")
+        if not g.npc:
+            return self.choose_npc(wcid, pos)
+        return self._take_npc(g, wcid, self.reading.label(wcid))
+
+    # ---- a quest started empty -----------------
+    def start_empty(self):
+        """+ New ▸ Quest…: an empty quest - no NPC, no name, Bring me an item, as the New quest window started - shown
+        unchanged, so a tab closed untouched asks nothing; its NPC is chosen on its card (`choose_npc`), its kind and
+        name on row 1. The graph, or None (said why)."""
+        if self.project is None or self.reading is None:
+            return self.say(self.gate()[1] or "Wait for the project's quests to be read.")
+        g = Q.new_quest(None, D.BRING, "")
+        self.graph, self.replace, self.adding, self.dirty = g, False, False, False
+        self.fresh, self.started_empty = g, True
+        self._show(fill=True)
+        self._empty_read = copy.deepcopy(g.does)
+        self.form.start_steps()
+        self.canvas.fit_soon = True
+        self.canvas.fit()
+        self.say(EMPTY_STARTED)
+        return g
+
+    def lacking(self):
+        """What the quest shown still needs before anything is written, in words, NPC first: only a quest started empty
+        (or a template's copy with its NPC left for later) lacks either."""
+        g = self.graph
+        if g is None or not g.editable:
+            return []
+        return ([] if g.npc else [NEED_NPC]) + ([] if D.quest_name(g.name) else [NEED_NAME])
+
+    def choose_npc(self, wcid, pos=None, label=None):
+        """The NPC of a quest started empty, chosen on its card (Choose… or New NPC…): checked as the New quest window's
+        NPC was (not found, not a creature, a vendor, a kind its quest keeps out), and how the quest joins an NPC that
+        already gives a quest or has other emotes asked as it was (`_npc_way`); Cancel leaves the card as it was. A
+        quest still as it started (its kind and name aside) is made exactly as the window's answer made it; one with
+        changes keeps them, the NPC's own click and aloud lines taken as "New NPC…"'s answer takes them. The
+        NPC, or None."""
+        g = self.graph
+        pos = pos if pos is not None else self.mapToGlobal(QPoint(0, 0))
+        label = label or self.reading.label(wcid)
+        self.form.read_into(g.does)
+        name = g.name = D.quest_name(g.does["quest"]["name"])
+        kind = g.kind
+        first = self._npc_first(wcid)
+        if first is None:
+            return None
+        w, dsc = first
+        kept = Q.kinds_kept(dsc.does)
+        if kept.get(kind):
+            return self.say(f"{label} cannot be given a quest of this kind: {kept[kind][0]} The quest is as it was.")
+        way = self._npc_way(w, dsc, wcid, kind, name, pos, no=NPC_NOT_CHOSEN)
+        if way is None:
+            return None
+        replace, add = way
+        if self._as_started(g):
+            new = Q.new_quest(wcid, kind, name, does=dsc.does if dsc.does is not None else None)
+        else:
+            d = copy.deepcopy(g.does)
+            own = dsc.does
+            if own is not None and (own["click"].get("lines") or own["aloud"].get("lines")):
+                d["click"], d["aloud"] = copy.deepcopy(own["click"]), copy.deepcopy(own["aloud"])
+            new = Q.QuestGraph(name=name, npc=wcid, does=d, creatures=list(g.creatures), droppers=list(g.droppers),
+                               item_timer=g.item_timer)
+        self.graph, self.replace, self.adding, self.dirty = new, replace, add, True
+        self.fresh = new
+        self._show(fill=True)
+        self.canvas.fit_soon = True
+        self.canvas.fit()
+        self.say(f"{label} gives the quest" + (", added beside its own emotes" if add else "")
+                 + ". Nothing is written until File \u25b8 Save the quest.")
+        return wcid
+
+    def _as_started(self, g):
+        """Whether quest `g`, started empty, is still as it started but for its kind and name: its description the empty
+        one (`_empty_read`; the form's boxes read it back unchanged), and no weenie picked."""
+        if g.creatures or g.droppers or g.item_timer:
+            return False
+        d = copy.deepcopy(g.does)
+        d["quest"].update(kind=D.BRING, name="")
+        return d == self._empty_read
+
+    def _cards(self, g):
+        """The role cards from the boxes just drawn (`keys`): names and WCIDs, and which controls work."""
+        self._cards_of(g)
+        self._light_new()
+
+    # ---- the cards' New NPC… and New… ---------------------------------
+    def new_blocked(self, role):
+        """Why a card's New NPC… (`role` "npc") or New… ("item", "reward", "creature", "dropper") cannot be used
+        now, in plain words, or "". New NPC… is lit as Change… is (a quest never saved); New… as Choose… is."""
+        if role == "npc":
+            return self.new_npc_blocked() if self.npc_changeable() else NEW_NPC_SAVED
+        g = self.graph
+        if g is None or not g.editable:
+            return NEW_NOT_FORMAT
+        if self.panel.handoff is None:
+            return NEW_NO_WINDOW
+        if self.project is None:
+            return self.gate()[1] or "Pick a project first."
+        return ""
+
+    def _light_new(self):
+        f = self.form
+        for b, role in ((f.npc_new, "npc"), (f.bring_new, "item"), (f.dropper_new, "dropper"),
+                        (f.kill_new, "creature"), (f.boss_new, "creature"), (f.reward_new, "reward")):
+            why = self.new_blocked(role)
+            b.setEnabled(not why)
+            b.setToolTip(why or (CARD_NPC_TIP if role == "npc" else NEW_TIPS[role]))
+        why = self.finisher_blocked() or self.new_npc_blocked()      # "A second NPC": its card's New NPC…
+        f.finisher_new.setEnabled(not why)
+        f.finisher_new.setToolTip(why or FIN_NEW_TIP)
+
+    def finisher_blocked(self):
+        """Why the quest shown cannot be given a second NPC now, in plain words, or "" ("A second NPC")."""
+        g = self.graph
+        if g is None or not g.editable or g.does.get("wide"):
+            return FIN_LISTS_TIP
+        return FIN_BRING_TIP if g.kind not in D.FINISHABLE else ""
+
+    def new_finisher(self):
+        """New NPC… on the "NPC, finishes the quest" card: File \u25b8 New NPC… (`new_npc`), its answer (`npc_made`)
+        given this quest as its second NPC in place of the one it has (`_set_finisher`)."""
+        why = self.finisher_blocked() or self.new_npc_blocked()
+        if why:
+            return self.say(why)
+        g = self.graph
+        said = self.new_npc()
+        self.finisher_asked = g                     # after `new_npc`: its answer is this quest's second NPC
+        self.say(f"The NPC tab: {said}. Save it there and it comes back here as the NPC that finishes {g.name}.")
+        return said
+
+    def _finisher_made(self, g, made):
+        """New NPC…'s answer for a second NPC: put in the quest it was made for, or said why not."""
+        if made.get("cancelled"):
+            return self.say("No NPC was made in the NPC tab: the quest is as you left it.") or self.said
+        wcid = int(made["wcid"])
+        label = f"{made.get('name') or 'the NPC'} ({wcid})"
+        if g is not self.graph or g is None or not g.editable:
+            return self.say(f"{label} is saved in the project; the quest it was made for is no longer shown, so "
+                            f"nothing was changed.") or self.said
+        self._set_finisher(g, wcid)
+        return self.said
+
+    def make_for(self, role):
+        """A card's New NPC… or New…: the weenie the card lacks made and, once written, put in the quest in that
+        role, this tab shown again. New NPC… is File ▸ New NPC… (`new_npc`, its answer `npc_made` taking the NPC
+        as Change… does); New… is the window's New weenie window listing the kind the role takes (`MADE_KINDS`),
+        through the hand-off (`send_new_weenie_for`), answered at once to `npc_made`. What it did, in words."""
+        why = self.new_blocked(role)
+        if why:
+            return self.say(why)
+        if role == "npc":
+            return self.new_npc()
+        g = self.graph
+        self.made_role, self.made_graph = role, g
+        try:
+            return self.panel.handoff.send_new_weenie_for(
+                {"role": role, "kinds": MADE_KINDS[role], "quest": g.name or "", "project": self.project.name},
+                self.npc_made, shows=getattr(self.panel, "tab_id", None))
+        finally:
+            self.made_role = self.made_graph = None
+
+    def _weenie_made(self, role, made):
+        """New…'s answer: the weenie made put in the quest as `role` (as Choose… puts one), or refused - not a
+        creature for a creature's role, with the plan's own words, or a creature for an item's - the quest as it
+        was. What it did, in words."""
+        if made.get("cancelled"):
+            return self.say(MADE_NONE) or self.said
+        g, wcid = self.graph, int(made["wcid"])
+        label = f"{made.get('name') or 'the weenie'} ({wcid})"
+        if g is None or g is not self.made_graph or not g.editable or self.reading is None:
+            return self.say(MADE_ELSEWHERE.format(label=label)) or self.said
+        w, why = self._npc_weenie(wcid)
+        if w is None:
+            return self.say(why) or self.said
+        creature = w.type in Q.CREATURE_TYPES
+        if role in ("creature", "dropper") and not creature:
+            what = ("drop the item" if role == "dropper" else "mark its killer" if g.kind == D.BOSS
+                    else "count as a kill")
+            return self.say(f"{label} is not a creature, so it cannot {what}: the quest is as it was.") or self.said
+        if role in ("item", "reward") and creature:
+            return self.say(MADE_CREATURE.format(label=label, role=MADE_AS[role])) or self.said
+        self._put_weenie(role, wcid, MADE_PICKED.format(label=label, role=MADE_AS[role]))
+        return self.said
+
+    def _cards_of(self, g):
+        f = self.form
+        if g is None:
+            return f.show_cards("none")
+        r = self.reading
+
+        def named(key):
+            _role, wcid, _ln = self.keys[key]
+            fa = r.facts.get(wcid) if (r is not None and wcid) else None
+            return key, (fa.name if fa else (r.base_name(wcid) if r is not None and wcid else "")), wcid
+
+        by = {}
+        for key, (role, _wcid, _ln) in self.keys.items():
+            by.setdefault(role, []).append(named(key))
+        mode = "none" if not g.editable else "lists" if (g.does or {}).get("wide") else "simple"
+        boss = g.editable and g.kind == D.BOSS
+        creatures = by.get("creature", [])
+        return f.show_cards(mode, npc=(by.get("npc") or [None])[0], finisher=(by.get("finisher") or [None])[0],
+                            item=(by.get("item") or [None])[0],
+                            reward=(by.get("reward") or [None])[0], creatures=[] if boss else creatures,
+                            droppers=by.get("dropper", []), bosses=creatures + by.get("boss", []) if boss
+                            else by.get("boss", []), changeable=self.npc_changeable(), name=g.name or "")
+
     # ---- the project ------------------------------------------------------------------
     def gate(self):
         """(project, "") when quests can be read and written in the current project, else
@@ -353,6 +736,8 @@ class QuestPage(QWidget):
         return scriptedit.names({k: f.name for k, f in self.reading.facts.items()}, self.panel.lookups)
 
     def _project_changed(self, _what):
+        if getattr(self.panel, "closed", False):
+            return None                     # a Quest tab closed, its widgets gone before Python frees it
         project, _why = self.gate()
         if self.dirty and (project is None or self.project is None or project.name != self.project.name):
             return self.say(f"The quest shown belongs to \"{self.project.name}\" and is not saved: save it or "
@@ -426,12 +811,12 @@ class QuestPage(QWidget):
         words = ((f"No quests yet in {self.project.name}" if not mine else
                   f"{mine} quest{'' if mine == 1 else 's'} in {self.project.name}")
                  + (f", and {odd} more that the builder cannot edit." if odd else ".")
-                 + (f" {len(unread)} file(s) could not be read{names_said(unread)}." if unread else "")
-                 + (f" {len(reading.landblocks):,} landblock file(s), read by the Landblock editor"
+                 + (f" {counted(len(unread), 'file')} could not be read{names_said(unread)}." if unread else "")
+                 + (f" {counted(len(reading.landblocks), 'landblock file')}, read by the Landblock editor"
                     f"{names_said(reading.landblocks)}." if reading.landblocks else "")
-                 + (f" {len(reading.events):,} event file(s), read by Quests/Events SQL Editor"
+                 + (f" {counted(len(reading.events), 'event file')}, read by Quests/Events SQL Editor"
                     f"{names_said(reading.events)}." if reading.events else "")
-                 + (f" {len(others)} file(s) of recipes, treasure tables or other tables passed over, "
+                 + (f" {counted(len(others), 'file')} of recipes, treasure tables or other tables passed over, "
                     f"not weenies{names_said([p for p, _w in others])}." if others else ""))
         wanted, self.wanted = self.wanted, None
         if not self.dirty:
@@ -462,6 +847,7 @@ class QuestPage(QWidget):
         self.replace = self.adding = False
         self.dirty = False
         self._show(fill=True)
+        self.form.start_steps()
         self.canvas.fit_soon = True
         self.canvas.fit()
 
@@ -470,13 +856,13 @@ class QuestPage(QWidget):
         out = {}
         if self.graph is not None and r is not None:
             for w, _k in Q.boxes_of(self.graph):
-                f = r.facts.get(w)
-                out[w] = f.name if f else r.base_name(w)
+                out[w] = r.name_of(w)
         return out
 
     def _show(self, fill=False):
         """Everything shown from the graph: the boxes, the form, the plan."""
         g = self.graph
+        self._sync_stubs()
         if g is not self._lists_why:
             self.form.why_lists.setVisible(False)
         if g is None:
@@ -488,6 +874,7 @@ class QuestPage(QWidget):
             self.odd_line.hide()
             self._show_ways(False, "")
             self.form.setEnabled(False)
+            self._cards(None)
             self._fill_files()
             self._fill_emotes()
             self._enable()
@@ -495,13 +882,16 @@ class QuestPage(QWidget):
         self.plan = self._plan()
         editable = g.editable
         names = _Names(self.reading, self._names())
+        self.form.lacking = self.lacking()
         if fill and editable:
             self.form.fill(g.does, names, g.item_timer, set(self.reading.base_quests) if self.reading else ())
         elif editable:
             self.form.show_words(g.does, names, set(self.reading.base_quests) if self.reading else ())
-        self.form.setEnabled(editable)
+        self.form.parts.set_why(g.why if editable and g.fmt == Q.PART else "")
+        self.form.setEnabled(True)           # Open weenie on the NPC's card works for any quest (`show_cards`)
         self.canvas.grey = not editable
         self.canvas.show_tree(self._tree(g))
+        self._cards(g)
         self.odd_line.setVisible(not editable)
         self.odd_line.setText(("Not in the builder's format, so drawn and not changed here: " + " ".join(g.reasons))
                               if not editable else "")
@@ -586,6 +976,9 @@ class QuestPage(QWidget):
         if g is None or r is None or g.does is None:
             return Q.Plan(refused=["This quest is not in the builder's format: nothing of it is written."]) \
                 if g is not None and g.does is None else None
+        lacks = self.lacking()
+        if lacks:                           # a quest started empty: nothing worked out until it has an NPC and a name
+            return Q.Plan(refused=lacks)
         project = self.project
         try:
             return Q.plan(g, r, next_free=lambda kind, taken: self.panel.projects.next_free(project.name,
@@ -611,9 +1004,11 @@ class QuestPage(QWidget):
             if key in tree.by_key:
                 return tree.by_key[key]
             f = r.facts.get(wcid) if (r is not None and wcid) else None
-            name = f.name if f else (r.base_name(wcid) if r is not None and wcid else "")
+            name = f.name if f else (r.name_of(wcid) if r is not None and wcid else "")
             words = ROLE_WORDS[role]
-            if wcid and f is None:
+            if wcid and f is None and r is not None and r.is_stub(wcid):
+                words += ": a blank placeholder of the project, not a weenie file yet"
+            elif wcid and f is None:
                 words += (": Base ACE's, copied into the project when saved" if wcid in must
                           else ": Base ACE's" if name else ": not in the project or Base ACE")
             marks = ("new",) if wcid in copies else ("changed",) if wcid in changed else ()
@@ -637,6 +1032,10 @@ class QuestPage(QWidget):
         if g.editable:
             links = Q.links_of(g)
             item = Q.item_of(g)
+            end = root                          # "A second NPC": what it checks and gives hangs from its box
+            if g.finisher:
+                end = add(("finisher", g.finisher), g.finisher, NPC, "finisher", root, "finishes the quest",
+                          next(ln for ln in links if ln.kind == Q.FINISH))
             if item:
                 timer = any(ln.kind == Q.TIMER for ln in links)
                 it = add(("item", item), item, cv.ITEM, "item", root,
@@ -648,9 +1047,9 @@ class QuestPage(QWidget):
             for ln in links:
                 if ln.kind in (Q.KILLS, Q.MARK):
                     add(("creature", ln.src), ln.src, cv.CREATURE, "boss" if ln.kind == Q.MARK else "creature",
-                        root, ln.words, ln)
+                        end, ln.words, ln)
                 elif ln.kind == Q.GIVES:
-                    add(("reward", ln.dst), ln.dst, REWARD, "reward", root, ln.words, ln)
+                    add(("reward", ln.dst), ln.dst, REWARD, "reward", end, ln.words, ln)
             others = Q.other_parts(g, r)          # an NPC with several quests: each drawn, the first's editable
             if others:
                 for b in tree.boxes[1:]:
@@ -755,7 +1154,8 @@ class QuestPage(QWidget):
         todo = [c for c in p.changes if c.what != Q.SKIP]
         files = "\n".join(("new" if c.what == Q.NEW else "changed") + f": {c.path}" for c in todo)
         npc = self.npc_unsaved()
-        if not self.panel.ask_yes(EMOTES_SAVE_ASK.format(npc=label, quest=g.name, n=len(todo), files=files,
+        if not self.panel.ask_yes(EMOTES_SAVE_ASK.format(npc=label, quest=g.name, n=counted(len(todo), "file"),
+                                                         files=files,
                                                          file=npc.path)):
             return self._hand_unsaved(npc, label)
         if not self.save(confirmed=True):
@@ -817,16 +1217,16 @@ class QuestPage(QWidget):
                             + (" This quest's changes to it are not saved yet: the file is as it is on disk."
                                if tid and f is not None and self.dirty else ""))
         if p.handoff is None:
-            return self.say("The Weenie panel cannot be reached from here.")
+            return self.say("A weenie tab cannot be opened from here.")
         if f is not None:
             said = p.handoff.send_open_file(f.path)
-            self.say(f"The Weenie panel says: {said or 'opened ' + os.path.basename(f.path)}."
+            self.say(f"The weenie's tab says: {said or 'opened ' + os.path.basename(f.path)}."
                      + (" This quest's changes to it are not saved yet: the file is as it is on disk."
                         if self.dirty else ""))
             return said
         said = p.handoff.send_open_weenie(wcid)
         copied = self.plan is not None and wcid in self.plan.copies
-        self.say(f"The Weenie panel says: {said}." + (" It is a Base ACE weenie, shown to read: saving the quest "
+        self.say(f"The weenie's tab says: {said}." + (" It is a Base ACE weenie, shown to read: saving the quest "
                                                        "copies it into the project, and the copy is the one to edit."
                                                        if copied else ""))
         return said
@@ -839,6 +1239,11 @@ class QuestPage(QWidget):
         if role == "npc":
             return self.say("The NPC gives the quest, so it stays: change what it says on the right, or pick "
                             "another quest.")
+        if role == "finisher":
+            self.graph = Q.without(self.graph, ln)
+            return self._edited(f"{self.reading.label(wcid)} no longer finishes the quest: the quest is back to one "
+                                f"NPC, {self.reading.label(self.graph.npc)}. Nothing is written until File \u25b8 "
+                                f"Save the quest.", fill=True) or True
         try:
             g = Q.without(self.graph, ln)
         except ValueError as err:
@@ -887,7 +1292,11 @@ class QuestPage(QWidget):
         if got[0] != "wcid":
             return self.say("A quest's box takes a weenie of the project or Base ACE: make the weenie first "
                             "(no placeholder is made here).")
-        wcid, g = int(got[1]), self.graph
+        return self._put_weenie(what, int(got[1]))
+
+    def _put_weenie(self, what, wcid, words=None):
+        """A weenie picked (Choose…, + Add) or made (New…) put in the quest as `what`; its WCID, or None (said)."""
+        g = self.graph
         if what == "creature":
             if wcid in g.creatures:
                 return self.say(f"{self.reading.label(wcid)} is already part of the quest.")
@@ -900,7 +1309,8 @@ class QuestPage(QWidget):
             g.does["quest"]["item"] = wcid
         else:
             g.does["quest"]["reward"] = wcid
-        self._edited(f"{self.reading.label(wcid)} added. Nothing is written until File \u25b8 Save the quest.", fill=True)
+        self._edited(words or f"{self.reading.label(wcid)} added. Nothing is written until File \u25b8 Save the quest.",
+                     fill=True)
         return wcid
 
     # ---- the form ------------------------------------------------------------------------
@@ -994,6 +1404,10 @@ class QuestPage(QWidget):
                 else:
                     what = "changed"
                 rows.append((name, what))
+            copies = emotefiles.would_write([(c.path, c.text) for c in p.changes
+                                            if c.wcid is not None and c.what != Q.SKIP])
+            if copies and not p.refused:
+                rows.append((savewords.copy_row_words(copies), "EmoteScript copies, written beside the weenies"))
             if p.refused:
                 notes.append("<b>Not saved as it is:</b> " + " ".join(_esc(t) for t in p.refused))
                 found.append(("error", "Not saved as it is: " + " ".join(p.refused)))
@@ -1133,7 +1547,7 @@ class QuestPage(QWidget):
                 return self.say("No quest was started.")
             if got[0] != "wcid":
                 return self.say("The quest's NPC must be a weenie of the project or Base ACE: make the NPC first "
-                                "(\"New NPC…\" makes one in the NPC Builder).")
+                                "(\"New NPC…\" makes one in an NPC tab).")
             npc = int(got[1])
         first = self._npc_first(npc)
         if first is None:
@@ -1157,6 +1571,7 @@ class QuestPage(QWidget):
         self.graph, self.replace, self.adding, self.dirty = g, replace, add, True
         self.fresh = g
         self._show(fill=True)
+        self.form.start_steps()
         self.canvas.fit_soon = True
         self.canvas.fit()
         self.say(f"A new quest, {g.name}, given by {self.reading.label(npc)}"
@@ -1176,26 +1591,27 @@ class QuestPage(QWidget):
             return self.say(Q.shop_words(self.reading.label(npc)))
         return w, Q.described(w, {k: q for k, (q, _p) in self.reading.rows.items()})
 
-    def _npc_way(self, w, dsc, npc, kind, name, pos):
+    def _npc_way(self, w, dsc, npc, kind, name, pos, no="No quest was started."):
         """A quest's NPC, its kind and name known: (replace, add) - its emotes not in the
         format are added beside or replaced (asked), its quest replaced (asked) - or None,
-        said why."""
+        said why (`no` for a question answered no)."""
         replace = add = False
         if dsc.does is None:
             way = self._ask_way(w, npc, kind, name, pos)
             if way is None:
-                return self.say("No quest was started.")
+                return self.say(no)
             if way == "replace" and not self.panel.ask_yes(
-                    f"{self.reading.label(npc)} already has dialogue or a quest the builder does not write "
-                    f"({' '.join(dsc.reasons)}). Replace them with this quest? {self._removed_words(w, npc)} Nothing is "
+                    f"{self.reading.label(npc)} already has dialogue or a quest the builder does not write: "
+                    f"{'; '.join(r.rstrip('. ') for r in dsc.reasons)}. Replace them with this quest? "
+                    f"{self._removed_words(w, npc)} Nothing is "
                     f"written until \"Save the quest\"."):
-                return self.say("No quest was started.")
+                return self.say(no)
             replace, add = way == "replace", way == "add"
         elif dsc.does["mode"] == D.QUEST:
             old = dsc.does["quest"]["name"]
             if not self.panel.ask_yes(f"{self.reading.label(npc)} already gives the quest {old}. Replace it with "
                                       f"this one? Its rows on other weenies come off when saved."):
-                return self.say("No quest was started.")
+                return self.say(no)
         if dsc.does is not None and dsc.does["mode"] == D.SHOP:
             return self.say(Q.shop_words(self.reading.label(npc)))
         return replace, add
@@ -1223,7 +1639,7 @@ class QuestPage(QWidget):
         self.panel.handoff.accept_npc_made(self.npc_made, shows=shows)   # the NPC comes back to this page
         self.npc_asked = {"quest": quest, "project": self.project.name}
         said = self.panel.handoff.send_new_npc(self.npc_asked)
-        self.say(f"The NPC Builder: {said}. Save it there and it comes back here"
+        self.say(f"The NPC tab: {said}. Save it there and it comes back here"
                  + (f" as the NPC of {quest}." if quest else " for a new quest."))
         return said
 
@@ -1234,18 +1650,30 @@ class QuestPage(QWidget):
         place of the form's click and aloud lines); with none shown, or a quest shown with
         no changes, "New quest…" starts with it (its kind and name asked); a quest with
         changes of its own keeps its NPC and the line says how to give the new one a quest.
-        Cancelled: the line says so and nothing changes. What it did, in words."""
+        Cancelled, or its tab closed unsaved: the line says so and nothing changes. The one answer of the
+        hand-off's "made for a quest": a card's New… is answered here too (`made_role`, `_weenie_made`). What it
+        did, in words."""
         if self.panel.pages.currentWidget() is not self:
             self.panel.pages.setCurrentWidget(self)
+        if getattr(self, "made_role", None):
+            return self._weenie_made(self.made_role, made)
+        fin_for, self.finisher_asked = getattr(self, "finisher_asked", None), None
+        if fin_for is not None:                    # the card "NPC, finishes the quest"'s New NPC… ("A second NPC")
+            self.npc_asked = None
+            return self._finisher_made(fin_for, made)
         asked, self.npc_asked = self.npc_asked, None
         if made.get("cancelled"):
-            return self.say("No NPC was made in the NPC Builder: the quest is as you left it.") or self.said
+            return self.say(NPC_CLOSED if made.get("closed") else
+                            "No NPC was made in the NPC tab: the quest is as you left it.") or self.said
         wcid = int(made["wcid"])
         if self.project is None or self.reading is None:
             return self.say(f"The NPC {made.get('name') or wcid} was saved, but no project's quests are read here: "
                             f"{self.gate()[1] or 'read them first'}.") or self.said
         label = f"{made.get('name') or 'the NPC'} ({wcid})"
         g = self.graph
+        if g is not None and g is self.fresh and g.editable and not g.npc:    # a quest started empty: its NPC now
+            self.choose_npc(wcid, label=label)
+            return self.said
         if g is not None and g is self.fresh and self.dirty and g.editable:
             return self._take_npc(g, wcid, label)
         if g is None or not self.dirty:
@@ -1421,6 +1849,7 @@ class QuestPage(QWidget):
         self.graph, (self.replace, self.adding), self.dirty = g, way, True
         self.fresh = g
         self._show(fill=True)
+        self.form.start_steps()
         self.canvas.fit_soon = True
         self.canvas.fit()
         later = [b.label for b in t.blanks if not int(picks.get(b.key) or 0)]
@@ -1486,7 +1915,7 @@ class QuestPage(QWidget):
     def _npc_weenie(self, wcid):
         """(the NPC parsed, "") from the project or Base ACE, or (None, why). The project's
         file is found where the search window found it (`_own_rows`): a weenie it lists
-        can be used, whatever this page's own reading holds."""
+        can be used, whatever this page's own reading holds (a weenie New… has just made too)."""
         row = self._own_rows("npc").get(wcid)
         f = self.reading.facts.get(wcid)
         try:
@@ -1509,6 +1938,15 @@ class QuestPage(QWidget):
             return None, f"{self.reading.label(wcid)} cannot be read: {getattr(err, 'said', None) or err}"
 
     def _removed_words(self, w, npc):
+        """What the replace question says goes (`_sets_words`), and, when the NPC has AiAcceptEverything on
+        (read as `Q.clashes` reads it), one sentence on how the toolkit will read a hand-in quest on it. Words
+        only: Replace changes nothing else."""
+        text = self._sets_words(w, npc)
+        if any(r.get("type") == Q.AI_ACCEPT_EVERYTHING and r.get("value") for r in w.rows("weenie_properties_bool")):
+            text += ACCEPT_WORDS
+        return text
+
+    def _sets_words(self, w, npc):
         """What the replace question says goes: one line a set `Q.removed_sets` takes away."""
         gone = Q.removed_sets(w)
         if not gone:
@@ -1574,6 +2012,16 @@ class QuestPage(QWidget):
         return self.graph
 
     # ---- saving ------------------------------------------------------------------------------
+    @staticmethod
+    def kinds_written(todo):
+        """[(n, one, many)] for `savewords.counts`: the quest's files by kind."""
+        def n(test):
+            return sum(1 for c in todo if test(c))
+        return [(n(lambda c: c.wcid is not None and c.what == Q.NEW), "new weenie", "new weenies"),
+                (n(lambda c: c.wcid is not None and c.what != Q.NEW), "changed weenie", "changed weenies"),
+                (n(lambda c: c.wcid is None and not c.script), "quest row file", "quest row files"),
+                (n(lambda c: c.script), "kept script", "kept scripts")]
+
     def save(self, confirmed=False):
         """"Save the quest" (module docstring). True when every file was written. `confirmed`: Place asked
         already, naming the files, so the question is not asked again."""
@@ -1609,13 +2057,14 @@ class QuestPage(QWidget):
             return False
         lines = [("new" if c.what == Q.NEW else "changed") + f": {c.path}" for c in todo]
         lines += [f"left as it is: {c.path}" for c in p.changes if c.what == Q.SKIP]
-        question = ("\n".join(moved) + "\n\n" if moved else "") + \
-            f"Save the quest {self.graph.name}: write these {len(todo)} file(s)?\n\n" + "\n".join(lines)
-        swap = prompts.swapped(self.panel, "ask_yes")
+        copies = emotefiles.would_write([(c.path, c.text) for c in todo if c.wcid is not None])
+        head = ("\n".join(moved) + "\n\n" if moved else "") + \
+            f"Save the quest {self.graph.name}: write {savewords.these(len(todo))}: " + \
+            savewords.counts(self.kinds_written(todo), copies) + "?"
+        extra = savewords.copy_row_words(copies) if copies else None
         only_new = all(c.what == Q.NEW for c in todo) and not moved
-        if not confirmed and not (prompts.ask(SAVE_PROMPT, self.panel, "Encounters", question,
-                                              instead=None if swap is None else (lambda: swap(question)))
-                                  if only_new else self.panel.ask_yes(question)):
+        if not confirmed and not savewords.ask(self.panel, head, lines, SAVE_PROMPT if only_new else None,
+                                               title=SAVE_QUEST, extra=extra):
             self.say("Nothing was written.")
             return False
         if not self._over_tab(todo):
@@ -1674,8 +2123,8 @@ class QuestPage(QWidget):
             where = os.path.commonpath([os.path.dirname(path) for path, _r in done])
         except ValueError:                   # two drives (Windows): the first file's folder
             where = os.path.dirname(done[0][0])
-        self.saved_words = (f"Saved the quest {p.graph.name}: {len(done)} file(s) written ({', '.join(names)}) "
-                            f"under {where}.")       # what and where (the rules of saving)
+        self.saved_words = (f"Saved the quest {p.graph.name}: {counted(len(done), 'file')} written "
+                            f"({', '.join(names)}) under {where}.")       # what and where (the rules of saving)
         es_said = emotefiles.said(emotefiles.sync_files([path for path, _r in done],
                                                         bin=safewrite.trash))
         if es_said:
@@ -1738,7 +2187,7 @@ class QuestPage(QWidget):
     def unsaved_work(self):
         if not self.dirty or self.graph is None:
             return []
-        return [f"the quest {self.graph.name or '(no name)'} in the Quest builder, not saved"
+        return [f"the quest {self.graph.name or '(no name)'} on the Quest tab"
                 + (f" (project {self.project.name})" if self.project is not None else "")]
 
     def discard(self, ask=True):
@@ -1747,9 +2196,15 @@ class QuestPage(QWidget):
             return False
         if ask and not self.panel.ask_yes(f"Forget the changes to the quest {self.graph.name}?"):
             return False
-        old = self.reading.graph_of(self.graph.npc) if self.reading is not None and self.graph is not None else None
+        empty = self.started_empty and self.graph is self.fresh
+        old = self.reading.graph_of(self.graph.npc) if self.reading is not None and self.graph is not None \
+            and not empty else None
         self.dirty = self.replace = self.adding = False
-        if old is not None:
+        if empty:                           # a quest started empty: an empty one again
+            self.graph = None
+            self._show()
+            self.start_empty()
+        elif old is not None:
             self.open_graph(old)
         else:
             self.graph = None
@@ -1790,20 +2245,40 @@ class QuestPage(QWidget):
         reader's (`weenielist.folder_rows`)."""
         return types.SimpleNamespace(parts=self._own_rows(kind))
 
+    def _sync_stubs(self):
+        """The project's blank placeholders, by WCID and name, into the reading: a quest may use one (the
+        chooser lists it), its card shows its name and a save says what is left to do."""
+        if self.reading is not None:
+            self.reading.stubs = {w: r.name or r.class_name or "" for w, r in self._own_rows().items()
+                                  if folderwalk.is_placeholder(r.path) and w not in self.reading.facts}
+
+    def _planned_kinds(self):
+        """{WCID: library} of the Plan's rows' Kinds (Items, Creatures, NPCs...): a blank placeholder is found
+        in the library it was planned as."""
+        try:
+            plan = self.panel.projects.plan(self.project.name)
+            return {r.wcid: r.kind for r in plan.weenies if r.kind}
+        except Exception:                  # noqa: BLE001 - no plan or none readable: found where it is, as before
+            return {}
+
     def _run_picker(self, kind, title, pos):
         """The Add window's weenie list on its own (`popups.run_picker`): Base ACE's rows
         asked of the reader's thread first, if it has not read them yet."""
         self.panel.need_weenies()
-        return popups.run_picker(self, self._shim(kind), kind, title, pos, folders=self._folders(),
-                                 base=self.panel.weenies, keep=self._keep_window,
-                                 counted=kind != "npc")     # the quest giver: one NPC, no "How many"
+        got = popups.run_picker(self, self._shim(kind), kind, title, pos, folders=self._folders(),
+                                base=self.panel.weenies, keep=self._keep_window,
+                                counted=kind != "npc",      # the quest giver: one NPC, no "How many"
+                                make=False,                 # a box takes a weenie that is there
+                                planned=self._planned_kinds())
+        self._sync_stubs()
+        return got
 
     def _keep_window(self, window):
-        self.window = window
+        self.search_window = window
 
     def weenies_arrived(self, rows):
-        if self.window is not None:
-            self.window.set_base(rows)
+        if self.search_window is not None:
+            self.search_window.set_base(rows)
 
 
 def _overlaps(a, b):

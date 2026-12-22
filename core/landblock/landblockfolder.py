@@ -9,8 +9,9 @@ found, never made) and the folders under it whose names ACE imports as a landblo
 (`XXXX*.sql`, four hex digits first: `is_landblock_name`), each under
 its folder. A row is `(folders, "", name, path)` for `core/explorer.py`: no WCID, so the filter
 matches the name, and the name is the file's without ".sql". Landblocks the project has no file
-for are not listed: until the Library (step 14) they are reached from the Landblock editor in the
-Panels list, which the note says.
+for are not listed: they are opened from Library ▸ Base ACE ▸ Landblocks (type the number), which the
+note under an empty list says, or by a double click on that note, which asks which landblock to open
+(`note_double`, 5c: `core/landblock/landblockpick.py`).
 
 **Where the work happens:** on screen, as `core/esfiles.py`'s. A landblocks folder holds tens of
 small files, and listing it is a millisecond; nothing is read but names. The listing is kept and
@@ -31,10 +32,10 @@ TITLE = "Landblocks"
 NO_SERVICE = "No project list in this window."
 NO_PROJECT = "No project: pick one with the Project picker on the top bar, and its landblock files are listed here."
 NO_FOLDERS = "{name} has no folders yet: Project ▸ Project folders ▸ Assign to current project… gives it one."
-NO_LANDBLOCKS = ("No landblocks folder in {name} yet: a landblock saved in the Landblock editor (Panels list) "
-                 "makes it.")
-NONE_FOUND = ("No landblock files in {name}'s landblocks folder. Every other landblock: the Landblock editor "
-              "in the Panels list.")
+OPEN_ONE = ("Double-click here to choose a landblock to open, or Library \u25b8 Base ACE, type the landblock's "
+            "number.")
+NO_LANDBLOCKS = "No landblocks folder in {name} yet: a landblock saved into the project makes it. " + OPEN_ONE
+NONE_FOUND = "No landblock files in {name}'s landblocks folder. " + OPEN_ONE
 OPEN = "Open"
 OPEN_TIP = "Open this landblock file as a tab"
 
@@ -66,6 +67,13 @@ class LandblockFolder(ProjectFolder):
 
     def _find(self, project):
         return landblockfiles.folder_of(project)
+
+    @staticmethod
+    def note_double(host):
+        """The line under an empty Landblocks double-clicked: the window asks which landblock to
+        open and opens it (`host.choose_landblock`, the same window "Place in the Landblock editor…" asks with no
+        landblock tab open). Its tab's id, or None."""
+        return host.choose_landblock()
 
     def menu_rows(self, path, host):
         """Open, bold."""

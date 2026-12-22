@@ -344,7 +344,7 @@ class EventsTab(EncountersPanel):
         if w is None:
             return None
         if self.weenie_opener is None:
-            return self.say("The Weenie panel cannot be reached from here.")
+            return self.say("A weenie tab cannot be opened from here.")
         part = self.enc.part(w) if self.enc is not None else None
         path = part.path if part is not None and part.path else ""
         return self.weenie_opener(path, None if path else w)

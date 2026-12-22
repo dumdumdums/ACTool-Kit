@@ -27,9 +27,11 @@ differently; the one difference is a widget that is never in a window (a grab of
 which is drawn without them. `tests/test_theme.py` checks the windows' rules and holds a weenie tab's
 open under a ceiling of StyleChange events in Night.
 """
+import weakref
+
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPalette, QPen
-from PySide6.QtWidgets import QProxyStyle, QStyle, QWidget
+from PySide6.QtWidgets import QDialogButtonBox, QProxyStyle, QStyle, QWidget
 
 from . import settings
 
@@ -105,12 +107,22 @@ def secondary_colour(palette):
     return best
 
 
+_hints = weakref.WeakSet()      # the labels `secondary` coloured, coloured again as a theme is applied
+
+
 def secondary(label):
-    """Draw a label in `secondary_colour` of its own palette. Returns it."""
-    pal = label.palette()
-    pal.setColor(QPalette.WindowText, secondary_colour(pal))
-    label.setPalette(pal)
+    """Draw a label that is only a hint in `secondary_colour` of its own palette, and again in the new
+    theme's when one is applied while its window is open. Returns it. A hint is never drawn by greying the
+    label (1.62:1 in Light) or in a fixed grey (`color: gray` is 3.43): tests/test_dialogs.py."""
+    _tint(label, label.palette())
+    _hints.add(label)
     return label
+
+
+def _tint(label, palette):
+    pal = label.palette()
+    pal.setColor(QPalette.WindowText, secondary_colour(palette))
+    label.setPalette(pal)
 
 
 def mono(widget=None, size=10):
@@ -169,7 +181,6 @@ _listeners = []
 def listen(fn):
     """`fn()` after every `apply`: the frame paints itself again in the new colours. A bound
     method is held weakly, so a window closed is let go."""
-    import weakref
     _listeners.append(weakref.WeakMethod(fn) if hasattr(fn, "__self__") else (lambda: fn))
 
 
@@ -258,13 +269,16 @@ def real_widget(widget):
 class PlainButtonsStyle(QProxyStyle):
     """Fusion with the icons off every dialog button. On Linux the platform theme answers SH_DialogButtonBox_ButtonsHaveIcons with yes,
     and QMessageBox and QDialogButtonBox then give each standard button Qt's own icon as they
-    show. One answer here covers every window of the toolkit, in both themes. The main window sets a
+    show. The order is one too: the action first, Cancel last, at the right, as Windows has it;
+    a GNOME desktop's theme would put Cancel first. One answer here covers every window of the toolkit, in both themes. The main window sets a
     style of its own that its dialogs inherit (`shell/frame.py`, `_Gaps`), so that one is built
     on this class, and any other style set on a widget must be too, and set with `window_style`."""
 
     def styleHint(self, hint, option=None, widget=None, returnData=None):
         if hint == QStyle.SH_DialogButtonBox_ButtonsHaveIcons:
             return 0
+        if hint == QStyle.SH_DialogButtonLayout:
+            return QDialogButtonBox.WinLayout.value
         return super().styleHint(hint, option, real_widget(widget), returnData)
 
     def drawPrimitive(self, element, option, painter, widget=None):
@@ -287,6 +301,29 @@ class PlainButtonsStyle(QProxyStyle):
             painter.setPen(QPen(QColor(_D["box"] if live else _D["faint"]), 1))
             painter.drawEllipse(QRectF(option.rect).adjusted(1.5, 1.5, -0.5, -0.5))
             painter.restore()
+
+
+    def drawControl(self, element, option, painter, widget=None):
+        """A picked button (a checkable QPushButton that is on) is filled in the colour of a picked row, its
+        words in that row's: Fusion draws one 1.1 to 1 darker
+        than the rest in Night, 1.3 to 1 in Light, which nobody can tell apart. In the style and not a
+        rule of a stylesheet, so Light has it too with no sheet."""
+        if element in _PICKED_PARTS and option.state & QStyle.State_On:
+            if element == QStyle.CE_PushButtonBevel:
+                fill = option.palette.color(QPalette.Highlight)
+                painter.save()
+                painter.setRenderHint(QPainter.Antialiasing, True)
+                painter.setPen(QPen(fill.lighter(130), 1))
+                painter.setBrush(fill)
+                painter.drawRoundedRect(QRectF(option.rect).adjusted(0.5, 0.5, -0.5, -0.5), 2, 2)
+                painter.restore()
+                return
+            option = type(option)(option)
+            option.palette.setColor(QPalette.ButtonText, option.palette.color(QPalette.HighlightedText))
+        super().drawControl(element, option, painter, real_widget(widget))
+
+
+_PICKED_PARTS = (QStyle.CE_PushButtonBevel, QStyle.CE_PushButtonLabel)
 
 
 def window_style(widget, style):
@@ -341,7 +378,6 @@ def _put_sheet(w):
         return
     w.setStyleSheet(_sheet)
     if _sheet and not any(r() is w for r in _sheeted):
-        import weakref
         _sheeted.append(weakref.ref(w))
 
 
@@ -403,6 +439,11 @@ def apply(app, name=None):
     if not _sheet:
         _sheeted.clear()
     _applied = resolved
+    for label in list(_hints):
+        try:
+            _tint(label, app.palette())
+        except RuntimeError:                 # its window is gone
+            _hints.discard(label)
     for ref in list(_listeners):
         fn = ref()
         if fn is None:

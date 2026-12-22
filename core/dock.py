@@ -238,9 +238,10 @@ class Dock(QWidget):
         return True
 
     # ---- Problems ------------------------------------------------------------------
-    def show_problems(self, problems, title):
+    def show_problems(self, problems, title, waiting=""):
         """The tab shown's problems (a list, worst first), or None when it offers none;
-        `title` names the tab ("" with no tab open)."""
+        `title` names the tab ("" with no tab open). `waiting` is why the tab has nothing to look
+        at yet (a weenie still being read), said in place of "No problems found"."""
         self.problems = None if problems is None else list(problems)
         self.problem_list.clear()
         if self.problems:                  # the window's own warnings with no tab shown (step 14, item 27)
@@ -250,7 +251,7 @@ class Dock(QWidget):
         elif self.problems is None:
             words = NO_PROBLEMS_OFFERED.format(title=title)
         elif not self.problems:
-            words = NONE_FOUND.format(title=title)
+            words = waiting or NONE_FOUND.format(title=title)
         else:
             words = ""
         self.problem_line.setText(words)

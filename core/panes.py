@@ -73,7 +73,7 @@ TOOL_PANE = "tool pane"
 PANES = (
     PaneSpec(CONTENT, "Explorer", "EXPLORER", "left", size=EXPLORER_WIDTH),
     PaneSpec(INSPECTOR, "Inspector", "Inspector", "right", folded=True, size=280,
-             empty="Inspector: empty until a panel uses it"),
+             empty="Inspector: empty until a tab uses it"),
     PaneSpec(DOCK, "Bottom dock", "", "bottom", closable=False, folded=True, size=180),
 )
 BY_ID = {p.id: p for p in PANES}

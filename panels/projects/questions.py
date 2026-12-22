@@ -14,6 +14,7 @@ from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel,
                                QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QRadioButton,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from core.counting import counted
 from core import projectblocks
 from core import prompts
 from core import projectfolders
@@ -21,6 +22,7 @@ from core import projects as pj
 from core import windowfit
 from core.pathsay import said as native
 from core.roomy import Flow, narrow
+from core import theme
 
 from .common import DONT_SHOW, RANGE_NOTE
 
@@ -110,9 +112,8 @@ class RangeDialog(QDialog):
             self.last.setPlaceholderText(hi)
             for box in (self.first, self.last):
                 box.setToolTip(tip)
-            self.limit_line = QLabel(line)
+            self.limit_line = theme.secondary(QLabel(line))
             self.limit_line.setWordWrap(True)
-            self.limit_line.setStyleSheet("color: gray;")
             self.limit_line.setToolTip(tip)
         self.note.setPlaceholderText("what this range is for: \"Bosses\"")
         form.addRow("First (hex)" if hexed else "First WCID", self.first)
@@ -143,6 +144,7 @@ class RangeDialog(QDialog):
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
         form.addRow(box)
+        windowfit.keep_room(self)
         self._typed()
         if self.explain is not None:
             self._room(form, explain)
@@ -318,8 +320,8 @@ class LocationDialog(QDialog):
     """Project \u25b8 Project folders \u25b8 "Change project location…": the project, the folders it is in now, where it should go (a path
     box, Browse… and "Use the server content folder"), what will move and where (each
     folder; "Show every file" opens the whole list, `projectfolders.listing`), the tick
-    that sorts the files into the toolkit's sub folders (off), the grey line, and Cancel
-    and Move. Nothing here moves anything: `values()` gives (project, target, sort) to the
+    that sorts the files into the toolkit's sub folders (off), the grey line, and Move
+    and Cancel. Nothing here moves anything: `values()` gives (project, target, sort) to the
     panel, which plans again and moves. `plan_for(name, target, sort)` gives the
     `MovePlan`, `folders_of(name)` a project's folders, `content_for(name)` the server
     content folder's place for it ("" with none set), `browse(start)` a folder or None.
@@ -379,9 +381,8 @@ class LocationDialog(QDialog):
         self.sort = QCheckBox(LOCATION_SORT)
         self.sort.setChecked(False)
         lay.addWidget(self.sort)
-        self.note = QLabel(LOCATION_NOTE)
+        self.note = theme.secondary(QLabel(LOCATION_NOTE))
         self.note.setWordWrap(True)
-        self.note.setStyleSheet("color: gray;")
         lay.addWidget(self.note)
         self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         self.move_btn = self.buttons.button(QDialogButtonBox.Ok)
@@ -399,6 +400,7 @@ class LocationDialog(QDialog):
         self.browse_btn.clicked.connect(self.pick_folder)
         self.use_content.clicked.connect(self.fill_content)
         self.show_files.toggled.connect(self._show_files)
+        windowfit.keep_room(self)
         self._project_changed()
 
     def name(self):
@@ -434,7 +436,7 @@ class LocationDialog(QDialog):
             self.refresh()
 
     def _show_files(self, on):
-        self.files.setVisible(on)
+        windowfit.turn(self, self.files, on)
         self.show_files.setText("Hide the files" if on else "Show every file")
 
     def refresh(self):
@@ -480,8 +482,9 @@ NEW_NO_CONTENT = ("No server content folder is set, so the location is not fille
                   "put the project anywhere.")
 NEW_SET_CONTENT = "Set the server content folder…"
 NEW_RANGES = "Ranges it gets"
-NEW_RANGES_GREY = ("Project ▸ Overall project ranges… decides them; change them afterwards on the "
-                   "Projects tab.")
+NEW_RANGES_GREY = ("Project ▸ Overall project ranges… decides them. The WCIDs can be changed here; any "
+                   "range afterwards on the Project tab.")
+NEW_WCIDS = "WCIDs for this project"
 NEW_MORE = "Add a range…"
 
 
@@ -499,7 +502,7 @@ def _wrapped(text="", grey=False):
     label = QLabel(text)
     label.setWordWrap(True)
     if grey:
-        label.setStyleSheet("color: gray;")
+        theme.secondary(label)
     return label
 
 
@@ -510,8 +513,8 @@ class NewProjectDialog(QDialog):
     and Browse…) with its grey line; the ranges Overall project ranges would give it, a kind with no
     free block left offering "Add a range…" (`more(i)`, which asks as New project always asked, then
     the rows are shown again); the tick "Make this the current project", on; for a new, empty project
-    the link that shows the folders to be made and the server's note (`details(folder)`); Cancel and
-    Create. Nothing here makes anything: `values()` gives (how, name, folder, current) to the panel,
+    the link that shows the folders to be made and the server's note (`details(folder)`); Create and
+    Cancel. Nothing here makes anything: `values()` gives (how, name, folder, current) to the panel,
     which checks again and makes it.
 
     For a new, empty project the location follows the name, inside the server content folder
@@ -524,9 +527,12 @@ class NewProjectDialog(QDialog):
     `browse(title, start)` gives a folder or None; `hint(content)` a warning about the content folder
     or ""; `planned()` the `projectblocks.Planned` list; `find()` (made something, sentence)."""
 
-    def __init__(self, parent, content, check, planned, more, browse, set_content, find, details, hint):
+    def __init__(self, parent, content, check, planned, more, browse, set_content, find, details, hint,
+                 range_check=None):
         super().__init__(parent)
         self.setWindowTitle(NEW_TITLE)
+        self._range_check = range_check or (lambda space, first, last: "")
+        self._wcid_row, self._wcid_plain = None, ""
         self.content = content or ""
         self._check, self._planned, self._more = check, planned, more
         self._browse, self._set_content, self._find, self._details, self._hint = (browse, set_content, find,
@@ -575,6 +581,17 @@ class NewProjectDialog(QDialog):
         self.ranges_lay = QVBoxLayout(self.ranges_box)
         self.ranges_lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.ranges_box)
+        wrow = QWidget()
+        wl = QHBoxLayout(wrow)
+        wl.setContentsMargins(0, 0, 0, 0)
+        self.wcid_first, self.wcid_last = QLineEdit(), QLineEdit()
+        self.wcid_first.setPlaceholderText("First WCID")
+        self.wcid_last.setPlaceholderText("Last WCID")
+        wl.addWidget(QLabel(NEW_WCIDS))
+        wl.addWidget(self.wcid_first, 1)
+        wl.addWidget(QLabel("to"))
+        wl.addWidget(self.wcid_last, 1)
+        lay.addWidget(wrow)
         self.ranges_grey = _wrapped(NEW_RANGES_GREY, grey=True)
         lay.addWidget(self.ranges_grey)
         self.range_rows = []                # (label, button or None) a kind
@@ -591,6 +608,10 @@ class NewProjectDialog(QDialog):
         lay.addWidget(self.folders, 1)
         self.why = _wrapped()
         self.why.setStyleSheet("color: #b00020;")
+        # the room for the red line is kept whether it shows or not; the three
+        # lines
+        self.why.setMinimumHeight(self.why.fontMetrics().lineSpacing() * 3)
+        self.why.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         lay.addWidget(self.why)
         self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         self.create_btn = self.buttons.button(QDialogButtonBox.Ok)
@@ -607,6 +628,9 @@ class NewProjectDialog(QDialog):
         self.browse_btn.clicked.connect(self.pick_folder)
         self.set_content_btn.clicked.connect(self.ask_content)
         self.show_folders.toggled.connect(self._show_folders)
+        windowfit.keep_room(self)
+        for box in (self.wcid_first, self.wcid_last):
+            box.textChanged.connect(self._wcid_edited)
         self.fill_ranges()
         self._content_shown()
         self.refresh()
@@ -726,6 +750,7 @@ class NewProjectDialog(QDialog):
             label = _wrapped(projectblocks.SKIPPED)
             self.ranges_lay.addWidget(label)
             self.range_rows.append((label, None))
+            self._fill_wcids(None, None)
             return
         for i, p in enumerate(planned):
             row = QWidget()
@@ -741,6 +766,59 @@ class NewProjectDialog(QDialog):
                 rl.addWidget(btn, 0, Qt.AlignTop)
             self.ranges_lay.addWidget(row)
             self.range_rows.append((label, btn))
+        at = next((i for i, p in enumerate(planned) if p.space == pj.WCIDS), None)
+        self._fill_wcids(at, planned[at] if at is not None else None)
+
+    def _wcids_planned(self):
+        return next((p for p in (self._planned() or []) if p.space == pj.WCIDS), None)
+
+    def _fill_wcids(self, at, p):
+        """The WCID boxes, filled with the block the toolkit gives by itself (empty when none); the
+        line of that kind, at row `at`, then says what the boxes say."""
+        self._wcid_row = at
+        self._wcid_plain = self.range_rows[at][0].text() if at is not None else ""
+        a, b = (p.block if p is not None and p.block else ("", ""))
+        for box, n in ((self.wcid_first, a), (self.wcid_last, b)):
+            box.blockSignals(True)
+            box.setText(f"{n:,}" if n != "" else "")
+            box.blockSignals(False)
+
+    def _wcid_edited(self, *_a):
+        if self._wcid_row is not None:
+            got = self._wcid_text()
+            self.range_rows[self._wcid_row][0].setText(
+                f"{pj.WCIDS}: {projectblocks.span_text(pj.WCIDS, *got)}" if got and not self._wcid_fault()
+                else self._wcid_plain)
+        self.refresh()
+
+    def _wcid_text(self):
+        """(first, last) the boxes hold, or None when empty or not numbers."""
+        try:
+            return (projectblocks.parse_number(pj.WCIDS, self.wcid_first.text()),
+                    projectblocks.parse_number(pj.WCIDS, self.wcid_last.text()))
+        except pj.ProjectError:
+            return None
+
+    def _wcid_fault(self):
+        """Why the boxes cannot be the project's WCID range, or "": the reason of Add a range…."""
+        return self._range_check(pj.WCIDS, self.wcid_first.text(), self.wcid_last.text())
+
+    def apply_ranges(self):
+        """Put the WCIDs in the boxes into the plan the panel gives (`_planned()`): the block of the
+        WCIDs row, or a row of its own when no kind was answered; both boxes empty: none. Left as
+        they came, nothing changes."""
+        if self._wcid_fault():
+            return
+        text = self._wcid_text()
+        p = self._wcids_planned()
+        if p is not None:
+            p.block = text
+        elif text is not None and isinstance(self._planned(), list):
+            self._planned().append(projectblocks.Planned(pj.WCIDS, [text], projectblocks.SIZES[pj.WCIDS], text))
+
+    def accept(self):
+        self.apply_ranges()
+        super().accept()
 
     def range_lines(self):
         return [label.text() for label, _b in self.range_rows]
@@ -751,16 +829,15 @@ class NewProjectDialog(QDialog):
 
     # ---- the folders and the reason ------------------------------------------------
     def _show_folders(self, on):
-        self.folders.setVisible(on and self.fresh.isChecked())
+        windowfit.turn(self, self.folders, on and self.fresh.isChecked())
         self.show_folders.setText(NEW_HIDE if on else NEW_SHOW)
         self.refresh()
 
     def refresh(self):
         """The reason Create is greyed, or none; the folders to be made, for the link."""
         how, name, folder, _c = self.values()
-        why = self._check(how, name, folder)
+        why = self._check(how, name, folder) or self._wcid_fault()
         self.why.setText(why)
-        self.why.setVisible(bool(why))
         self.create_btn.setEnabled(not why)
         if self.fresh.isChecked() and self.show_folders.isChecked():
             self.folders.setPlainText(self._details(folder) if folder and not why else
@@ -794,9 +871,7 @@ class UnassignDialog(QDialog):
         lay.addLayout(form)
         self.tick = QCheckBox(UNASSIGN_TICK)
         lay.addWidget(self.tick)
-        self.grey = QLabel(UNASSIGN_GREY)
-        self.grey.setWordWrap(True)
-        self.grey.setStyleSheet("color: gray;")
+        self.grey = _wrapped(UNASSIGN_GREY, grey=True)
         lay.addWidget(self.grey)
         self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         self.buttons.button(QDialogButtonBox.Ok).setText("Unassign")
@@ -864,9 +939,7 @@ class MoveFolderDialog(QDialog):
         self.leaves = QLabel()
         self.leaves.setWordWrap(True)
         lay.addWidget(self.leaves)
-        self.grey = QLabel(MOVE_GREY)
-        self.grey.setWordWrap(True)
-        self.grey.setStyleSheet("color: gray;")
+        self.grey = _wrapped(MOVE_GREY, grey=True)
         lay.addWidget(self.grey)
         self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         self.buttons.button(QDialogButtonBox.Ok).setText("Move")
@@ -1046,7 +1119,7 @@ class TreasureBandsDialog(QDialog):
             return
         self.box.button(QDialogButtonBox.Ok).setEnabled(True)
         left = self.range.size - sum(b.size for b in bands)
-        held = [f"{b.kind}: {self.holding(b.first, b.last):,} table(s)" for b in bands] if self.holding else []
-        self.verdict.setText((f"{len(bands)} band(s); {left:,} of {self.range.size:,} numbers unassigned."
+        held = [f"{b.kind}: {counted(self.holding(b.first, b.last), 'table')}" for b in bands] if self.holding else []
+        self.verdict.setText((f"{counted(len(bands), 'band')}; {left:,} of {self.range.size:,} numbers unassigned."
                               if bands else "No bands: the range is undivided.")
                              + (" " + "; ".join(held) + "." if held else ""))

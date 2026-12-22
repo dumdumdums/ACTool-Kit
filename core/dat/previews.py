@@ -159,6 +159,30 @@ class Previews:
             return None
         return got if len(got) == length else None
 
+    def thumbs_of(self, ids):
+        """Many stored pictures in one pass over the file: {id: bytes}.
+
+        `thumb()` opens the file for each picture; a screen of them, or the
+        whole store handed to the grid, is read here with one handle, in the
+        file's order. Those not stored are left out; one cut short (the file
+        cleared under it) will not load as a picture, and is decoded afresh.
+        """
+        at = sorted((self.thumbs[i][0], self.thumbs[i][1], i)
+                    for i in set(ids) if i in self.thumbs)
+        got = {}
+        if not at:
+            return got
+        try:
+            if self._thumb_handle is not None:
+                self._thumb_handle.flush()
+            with open(self.thumbs_path, "rb") as fh:
+                for offset, length, object_id in at:
+                    fh.seek(offset)
+                    got[object_id] = fh.read(length)
+        except OSError:
+            pass
+        return got
+
     def remember_thumb(self, object_id, blob):
         """Append one thumbnail. Quietly does nothing if it cannot be written."""
         if not blob or object_id in self.thumbs:

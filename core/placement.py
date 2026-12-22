@@ -680,6 +680,9 @@ def lay_out(reading, landblock, facts=None, rotation_offset=True, settled=None):
                         f"so {NEVER_MADE}")
         elif not where & SPECIFIC and where & (SCATTER | CONTAIN | SHOP):
             why = _no_place(where)
+        elif row.value("object_Id") in standing:
+            why = (f"made by {row.value('object_Id')} when it runs, not as the landblock "
+                   f"loads")
         else:
             why = (f"placed by its generator, {row.value('object_Id')}, which is not "
                    f"placed on this landblock")
@@ -758,9 +761,20 @@ def _relative(row, anchor, origin, rot, gen_facts, rotation_offset, wcid, treasu
     return t
 
 
+def _meant_together(a, b):
+    """A generator and a thing it makes itself, or two made on the generator's own spot."""
+    if a.anchor is b or b.anchor is a:
+        return True
+    return (a.anchor is not None and a.anchor is b.anchor
+            and a.how == FROM_GENERATOR and b.how == FROM_GENERATOR)
+
+
 def too_close(things, distance):
     """Pairs of things (by index) whose positions are under `distance` apart, in
-    3D. Sorted by x so only near neighbours are compared."""
+    3D. Sorted by x so only near neighbours are compared. A generator and what it itself
+    makes are not a pair, nor two things one copy of a generator
+    makes on its own spot (Spawn_Default): they are meant to stand
+    together. Two unrelated things, or two made at different offsets, still are."""
     order = sorted(range(len(things)), key=lambda i: things[i].origin[0])
     out = []
     for a in range(len(order)):
@@ -772,6 +786,8 @@ def too_close(things, distance):
             if xj - xi >= distance:
                 break
             if (xi - xj) ** 2 + (yi - yj) ** 2 + (zi - zj) ** 2 < distance * distance:
+                if _meant_together(things[i], things[j]):
+                    continue
                 out.append((min(i, j), max(i, j)))
     return sorted(out)
 

@@ -20,9 +20,10 @@ the mod's folder is deleted with nothing asked, as the others are.
 
 A test replaces `show` (the one place a window is made) and never sees a dialog.
 """
+import re
 import weakref
 
-from PySide6.QtWidgets import QApplication, QCheckBox, QMessageBox, QStyle
+from PySide6.QtWidgets import QApplication, QCheckBox, QDialogButtonBox, QMessageBox, QStyle
 
 from . import settings, theme
 from .sharedpanes import warning_pixmap
@@ -36,17 +37,17 @@ DONT = "Don't ask this again (Help ▸ Confirmation prompts turns it back on)"
 # its own question, which is never turned off.
 NAMES = {
     "generator.new": "Landblock editor: before a new generator's file is written",
-    "weenie.template": "Weenie panel: before a copy is saved as a template",
-    "recipes.template": "Recipes: before a copy is saved as a template",
-    "treasure.template": "Treasure tables: before a copy is saved as a template",
-    "encounters.write": "Encounters: before a draft that makes only new files is written",
-    "encounters.edit": "Encounters: before a new weenie is saved to the project so it can be opened",
-    "encounters.quest": "Encounters: before a quest that makes only new files is saved",
-    "projects.morerange": "Project panel: a new project's kind with no free block left (Yes asks for a range)",
-    "projects.wcidrange": "Project panel: what a WCID range is",
-    "file.reload": "Every panel: before File \u25b8 Reload from disk drops changes not saved",
-    "wcid.alias": "Every panel: the warning that a WCID typed by hand is read by ACE's recipes as a stock item",
-    "recipe.hardcoded": "Every panel: the warning that a recipe id typed by hand is one ACE's own code loads by number",
+    "weenie.template": "Weenie tab: before a copy is saved as a template",
+    "recipes.template": "Recipe tab: before a copy is saved as a template",
+    "treasure.template": "Treasure table tab: before a copy is saved as a template",
+    "encounters.write": "Scripted fight tab: before a draft that makes only new files is written",
+    "encounters.edit": "Scripted fight tab: before a new weenie is saved to the project so it can be opened",
+    "encounters.quest": "Quest tab: before a quest that makes only new files is saved",
+    "projects.morerange": "Project tab: a new project's kind with no free block left (Yes asks for a range)",
+    "projects.wcidrange": "Project tab: what a WCID range is",
+    "file.reload": "Every tab: before File \u25b8 Reload from disk drops changes not saved",
+    "wcid.alias": "Every tab: the warning that a WCID typed by hand is read by ACE's recipes as a stock item",
+    "recipe.hardcoded": "Every tab: the warning that a recipe id typed by hand is one ACE's own code loads by number",
     "appearance.deletetemplate": "Appearance editor: before templates are deleted for good (and the warning for one in the server's mod folder)",
 }
 # the ones that are not questions but an explanation a window shows: turned off there is nothing to answer, so none goes ahead "as yes"; the Help
@@ -105,6 +106,50 @@ def listen(method):
     _listeners.append(weakref.WeakMethod(method))
 
 
+def _with_details(box, details):
+    """Put `details` (the words that open it, the words that close it, the text) behind
+    Qt's own details button on a question window, the button's words changed."""
+    opens, closes, text = details
+    box.setDetailedText(text)
+    for b in box.buttons():
+        if box.buttonRole(b) == QMessageBox.ActionRole:      # Qt's own details button
+            b.setText(opens)
+            # at the left, away from the answers: it stood after No;
+            # before the slot below is connected, since Qt connects its own again here
+            box.findChild(QDialogButtonBox).addButton(b, QDialogButtonBox.ResetRole)
+            # Qt renames it on each click, before this slot runs
+            b.clicked.connect(lambda _c=False, b=b: b.setText(
+                closes if b.text().startswith("Hide") else opens))
+
+
+DETAILS = ("Show Details\u2026", "Hide Details\u2026")
+
+
+TITLE_ROOM = 48                 # letters of a question a window's title takes
+
+
+def act(question, other="Are you sure"):
+    """A yes-or-no window's title: what is asked, in the question's own words ("Forget the draft"),
+    cut after a whole word where it is long; never the name of a panel. `other`
+    is for words that ask nothing."""
+    asks = [s for s in re.split(r"(?<=[.!?:])\s+", question) if s.endswith("?")]
+    if not asks:
+        return other
+    said = asks[0][:-1]
+    if len(said) <= TITLE_ROOM:
+        return said
+    return said[:TITLE_ROOM].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
+def confirm(parent, title, question, lines=None):
+    """True for Yes: a question that cannot be turned off, its long list (`lines`, one a
+    line) kept behind "Show Details..." so the window stays short however many there are."""
+    box = QMessageBox(QMessageBox.Question, title, question, QMessageBox.Yes | QMessageBox.No, parent)
+    if lines:
+        _with_details(box, DETAILS + ("\n".join(lines),))
+    return box.exec() == QMessageBox.Yes
+
+
 def _show(parent, title, question, buttons=None, details=None, tick=None):
     """(yes, never again): the question, with its tick box. `buttons` is (the yes
     button's words, the no button's) where Yes and No do not say it. `details` is
@@ -116,14 +161,7 @@ def _show(parent, title, question, buttons=None, details=None, tick=None):
         box.button(QMessageBox.Yes).setText(buttons[0])
         box.button(QMessageBox.No).setText(buttons[1])
     if details:
-        opens, closes, text = details
-        box.setDetailedText(text)
-        for b in box.buttons():
-            if box.buttonRole(b) == QMessageBox.ActionRole:      # Qt's own details button
-                b.setText(opens)
-                # Qt renames it on each click, before this slot runs
-                b.clicked.connect(lambda _c=False, b=b: b.setText(
-                    closes if b.text().startswith("Hide") else opens))
+        _with_details(box, details)
     tick = QCheckBox(tick or DONT)
     box.setCheckBox(tick)
     yes = box.exec() == QMessageBox.Yes

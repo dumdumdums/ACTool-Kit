@@ -5,12 +5,13 @@ the pattern's files written into the project after a yes (`Weenies`, a part of
 Moved out of `patterns.py` as it was."""
 import os
 
+from core.counting import counted
 from core import baseace, prompts
 from core.encounter import copies as cp
 from core.encounter import patterns as PT
 from core.encounter import stubs
 
-from . import popups
+from . import popups, savewords
 from .aoecommon import SPOT_FIT, SPOT_MINE
 
 
@@ -97,7 +98,7 @@ class Weenies:
     # ---- writing ---------------------------------------------------------------------
     def write(self):
         """Write the files, after asking. True when they were written."""
-        from .build import WRITE_PROMPT
+        from .build import WRITE_PROMPT, kind_counts
         p = self.panel
         self.refresh()
         if self.stop:
@@ -112,18 +113,16 @@ class Weenies:
             self.say("Nothing was written: " + (self.said or "there is nothing to write."))
             return False
         moved = before != [c.path for c in self.changes]
-        question = ((self.wcid_outside + "\n\n" if self.wcid_outside else "")
-                    + ("The project's files changed since this was worked out: the numbers below are the next "
-                       "free ones now.\n\n" if moved else "")
-                    + f"Write these {len(self.changes)} file(s)?\n\n"
-                    + "\n".join(f"new: {c.path}" for c in self.changes))
-        swap = prompts.swapped(p, "ask_yes")
+        copies = savewords.copies_of(self.changes)
+        head = ((self.wcid_outside + "\n\n" if self.wcid_outside else "")
+                + ("The project's files changed since this was worked out: the numbers below are the next "
+                   "free ones now.\n\n" if moved else "")
+                + f"Write {savewords.these(len(self.changes))}: "
+                + savewords.counts(kind_counts(self.changes), copies) + "?")
+        lines = [f"new: {c.path}" for c in self.changes]
+        extra = savewords.copy_row_words(copies) if copies else None
         # more than one file: always asked, however the tick box was set once
-        if len(self.changes) > 1:
-            go = p.ask_yes(question)
-        else:
-            go = prompts.ask(WRITE_PROMPT, p, "Encounters", question,
-                             instead=None if swap is None else (lambda: swap(question)))
+        go = savewords.ask(p, head, lines, None if len(self.changes) > 1 else WRITE_PROMPT, extra=extra)
         if not go:
             self.say("Nothing was written.")
             return False
@@ -132,7 +131,7 @@ class Weenies:
         made = self.build_made(d, spec)
         written, skipped = d.write(p.ask_yes)
         p.tell_saved(written, "patterns")
-        text = f"Wrote {len(written)} file(s): " + "; ".join(written) + "."
+        text = f"Wrote {counted(len(written), 'file')}: " + "; ".join(written) + "."
         if skipped:
             # a part written is not the pattern written: it stays not written, and the
             # line says so before naming what was and was not

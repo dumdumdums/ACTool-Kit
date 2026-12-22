@@ -18,23 +18,26 @@ recipes and the rest, by folder), **Library** (base ACE's own content, read-only
 or copy from), **Search** and **GitHub**. Whatever you open is a tab in the middle, and a
 Problems list along the bottom says what is wrong with the tab shown.
 
+- **Home**: the project you are on at a glance, what is left to do in it, and a search.
+- **Plan**: list the weenies a project will need, with names, WCIDs and what each starts from, then make them and see what is still to do.
 - **Project**: keep track of which folders and WCID ranges belong to which project, and find numbers used twice.
 - **GitHub for projects** (off until you turn it on): sign in through your browser, upload a project to a repository of your own, get the latest, and look through its history and restore an earlier version.
 - **Weenies**: open, edit and save weenie `.sql` files, with a 3D look at the weenie, its emotes as an outline or as EmoteScript, and its SQL as text.
 - **VS Code, docked** (Windows, where VS Code is installed): a weenie's SQL tab and its Emotes tab's Script view can each show your own VS Code in place of the toolkit's box, editing the same text.
 - **Icon Editor**: browse the icons and textures in the client's portal dat, and compose new ones.
 - **Appearance editor**: look at any Setup or model from the dat in 3D; swap a part's model and try textures on it.
-- **NPC Builder**: make the look of an NPC of any race (body, face, colours) and save it as a new NPC in the current project.
+- **NPC**: make the look of an NPC of any race (body, face, colours) and save it as a new NPC in the current project.
 - **Recipes**: crafting, meaning what happens when one item is used on another: the roll, what is made and destroyed, the requirements and the changes.
-- **Encounters**: read a folder as one encounter (what spawns what, who sends and hears each signal, the events), and build one node by node.
-- **Quests/Events SQL Editor**: make or edit a quest row or an event row and save the `.sql` to import.
+- **Scripted fight**: make a whole fight from a form (its waves, the boss, what each creature does and when, how it ends and resets), or read a folder as one fight: what spawns what, who sends and hears each signal, and the events.
+- **Quest**: a quest on one page: its NPC, what it asks for, its timer and its rewards.
+- **Quest rows and events**: make or edit a quest row or an event row and save the `.sql` to import.
 - **Landblock editor**: a dungeon's floor plan from the cell dat, with the landblock instances and generator rows placed on it; place, move and turn them, and save them as ACE writes them.
 - **Batch maker**: make many copies of one weenie, each with its own WCID and the numbered parts of its text counted up.
 - **Search**: find a weenie by name or WCID, or the weenies in a folder that have, or lack, a property, or whose value for it is a given number, name or text.
 - **Treasure tables**: build or edit a wielded-treasure table or a death-treasure row, and see each chance as ACE rolls it.
 
 Base ACE data (the stock world's weenies, recipes, landblocks and names) ships with the
-program, so every panel can look things up without you having the world database.
+program, so every tab can look things up without you having the world database.
 
 The toolkit goes online for two things only, each off until you turn it on and then only
 when you press its button: GitHub for projects, and checking for Base ACE updates.
@@ -57,7 +60,7 @@ Windows only for now. Download one of these from the [Releases](../../releases) 
 Neither is code-signed, so Windows SmartScreen may say "Windows protected your PC".
 Click "More info", then "Run anyway".
 
-Several panels draw in 3D and need working OpenGL.
+Several tabs draw in 3D and need working OpenGL.
 
 ### Running from source
 

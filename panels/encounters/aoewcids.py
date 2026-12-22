@@ -26,6 +26,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QAbstractItemView, QFormLayout, QHeaderView, QLabel, QSpinBox, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
+from core.counting import counted
 from core.encounter import patterns as PT
 from core.projects import alias_warning
 from core.roomy import loose
@@ -39,7 +40,7 @@ COLUMNS = ("File", "WCID", "Note")
 TIP_CELL = ("Type a WCID to give this file that number; empty the cell to give it back to the counting from the "
             "starting WCID")
 BY_HAND = "set by hand"
-LINE_READY = "{n} file(s), {how}. Double-click a WCID to set it by hand."
+LINE_READY = "{n}, {how}. Double-click a WCID to set it by hand."
 HOW_AUTO = "numbered as the project's next free WCIDs"
 HOW_START = "numbered up from {start}"
 LINE_NONE = "No files yet: {why}"
@@ -137,9 +138,9 @@ class Wcids:
             t.blockSignals(False)
         self.wcid_outside = self._outside([w for _r, _words, w, _n in rows])
         start = self.wcid_start.value()
-        self.wcid_line.setText((LINE_READY.format(n=len(rows), how=HOW_START.format(start=start) if start
-                                                  else HOW_AUTO) if rows else LINE_NONE.format(why=why or "-"))
-                               + ("\n" + self.wcid_outside if self.wcid_outside else ""))
+        how = HOW_START.format(start=start) if start else HOW_AUTO
+        line = LINE_READY.format(n=counted(len(rows), "file"), how=how) if rows else LINE_NONE.format(why=why or "-")
+        self.wcid_line.setText(line + ("\n" + self.wcid_outside if self.wcid_outside else ""))
         return warn
 
     def _outside(self, numbers):

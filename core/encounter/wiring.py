@@ -46,6 +46,7 @@ warnings, and shows notes only when asked ("Show notes").
 import os
 from dataclasses import dataclass, field
 
+from ..counting import counted
 from ..weenie.findings import ERROR, NOTE, WARNING
 from . import model as M
 
@@ -299,8 +300,9 @@ def _counters(enc):
                               f"{enc.label(wcid)} counts deaths, and waits for {int(wait)} "
                               f"{'death' if int(wait) == 1 else 'deaths'} of {_names(enc, kids)} (it hears "
                               f"\"{heard}\"): {no} So it never sends "
-                              f"{chr(34) + done + chr(34) if done else 'its signal'}. To change the number, pick "
-                              f"it on the Build page, Edit ▸ \"Deaths to wait for…\".",
+                              f"{chr(34) + done + chr(34) if done else 'its signal'}. To change the number: on the "
+                              f"Scripted fight tab, on the counter's box, Open weenie ▸ \"Deaths to wait "
+                              f"for…\".",
                               [wcid] + kids, "GeneratorProfile.NotifyGenerator (:524-563), "
                                              "QuestManager.HasQuestSolves (:507-522)"))
                 continue
@@ -315,9 +317,9 @@ def _counters(enc):
                            f"(InitGeneratedObjects), and nothing tells "
                            f"{'it' if len(gens_short) == 1 else 'them'} to make more. So it waits for deaths "
                            f"that never come, and never sends "
-                           f"{chr(34) + done + chr(34) if done else 'its signal'}. Choose {start} for it on the "
-                           f"Build page, Edit ▸ \"Deaths to wait for…\", or raise InitGeneratedObjects to "
-                           f"MaxGeneratedObjects.",
+                           f"{chr(34) + done + chr(34) if done else 'its signal'}. Choose {start} for it (on "
+                           f"the Scripted fight tab, on the counter's box, Open weenie ▸ \"Deaths to wait for…\"), "
+                           f"or raise InitGeneratedObjects to MaxGeneratedObjects.",
                            [wcid] + kids + gens_short,
                            "WorldObject_Generators.Generator_Generate (:661-677)")
                 found.tip = ("Starting, a generator picks rows only until CurrentCreate reaches InitGeneratedObjects "
@@ -340,8 +342,8 @@ def _counters(enc):
                           f"but {made} of {who} are made {where}, by {_names(enc, gens)}. So it sends "
                           f"{chr(34) + done + chr(34) if done else 'its signal'} after the first {int(wait)} "
                           f"die, while others are still alive, and again when {int(wait)} more die. To make it "
-                          f"wait for every one, pick it on the Build page, Edit ▸ \"Deaths to wait for…\", "
-                          f"and set {made}.",
+                          f"wait for every one: on the Scripted fight tab, on the counter's box, Open weenie ▸ "
+                          f"\"Deaths to wait for…\", and set {made}.",
                           [wcid] + kids, "QuestManager.HasQuestSolves (:507-522), Erase (:407-430)"))
     return out
 
@@ -447,8 +449,9 @@ def _once_kept(enc, wcid, once, done):
                f"generators and deletes itself, but {_names(enc, kept)} {'does' if one else 'do'} not delete "
                f"{'itself' if one else 'themselves'} on hearing it (a ReceiveLocalSignal set of DeleteSelf, "
                f"with HearLocalSignals on), so {'it goes' if one else 'they go'} on making what it counted. To "
-               f"write it again, pick the counter on the Build page, Edit \u25b8 \"Deaths to wait for\u2026\", "
-               f"and OK.", [wcid] + kept, "EmoteManager DeleteSelf (:313-322), Landblock.EmitSignal (:985-999)")]
+               f"write it again: on the Scripted fight tab, on the counter's box, Open weenie \u25b8 "
+               f"\"Deaths to wait for\u2026\", and OK.", [wcid] + kept, "EmoteManager DeleteSelf (:313-322), "
+               "Landblock.EmitSignal (:985-999)")]
 
 
 # ---- signals ---------------------------------------------------------------
@@ -494,7 +497,7 @@ def _hearing(enc):
         nameless = [u for u in p.hears if not u.name]
         if nameless:
             out.append(_f(enc, ERROR, NAMELESS,
-                          f"{_who(enc, w)} has {len(nameless)} ReceiveLocalSignal emote set(s) "
+                          f"{_who(enc, w)} has {counted(len(nameless), 'ReceiveLocalSignal emote set')} "
                           f"with no quest: a signal is matched against the set's quest, so a "
                           f"set without one never runs.", [w], "EmoteManager.GetEmoteSet"))
         heard = sorted({u.name for u in p.hears if u.name}, key=str.casefold)
@@ -718,7 +721,7 @@ def _counts_against_rows(enc, p, stock=None):
 # what the Problems page says of a creature that has rows and makes none of them by itself,
 # and how to put it right on Complex Encounter (`creature_waits`, `templates.creature_regen`)
 CREATURE_FIX = (" A creature is never started as other generators are: to have it make its rows as "
-                "soon as it is in the world and top them up, right-click its box on Complex Encounter "
+                "soon as it is in the world and top them up, right-click its box on the Scripted fight tab "
                 "and pick \"Make what it spawns by itself\" (RegenerationInterval 60; Undo takes it back).")
 
 

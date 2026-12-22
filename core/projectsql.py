@@ -90,8 +90,9 @@ KIND_OF = {"event": EVENT, "quest": QUEST, "recipe": RECIPE, "cook_book": RECIPE
             "landblock_instance_link": "landblock instances",
             "spell": "spell", "encounter": "encounter", "house_portal": "house portal"}
 UNKNOWN = "unknown"
-CACHE_VERSION = 3      # 2: a treasure file that only deletes its table is read as one,
-                       # 3: a file's time kept to the nanosecond, not the whole second
+CACHE_VERSION = 4      # 2: a treasure file that only deletes its table is read as one,
+                       # 3: a file's time kept to the nanosecond, not the whole second,
+                       # 4: a treasure table's row says what it rolls (`treasure_said`)
 
 
 @dataclass
@@ -101,8 +102,13 @@ class Other:
         event     [name, start_Time, end_Time, state]
         quest     [name, min_Delta, max_Solves, message]
         recipe    [recipe id, success WCID, cook book rows, True when it only deletes]
-        treasure  ["wielded" or "death", treasure_Type, rows] and, for a file that only
-                  deletes the table, a fourth True (it defines nothing but takes the type)
+        treasure  ["wielded" or "death", treasure_Type, rows, False, what it rolls] and,
+                  for a file that only deletes the table, ["wielded" or "death",
+                  treasure_Type, 0, True] (it defines nothing but takes the type). What it
+                  rolls (`treasure_said`) is {"tier", "rolls"} for a death row, {"wcids"}
+                  (each WCID once, in the table's order) for a wielded table: the
+                  window of choices (`core/choicewindow.py`) lists a project's own
+                  tables from it, never reading the files again
 
     each tagged with its kind first, so a file holding an event and a quest gives
     both. `why` is set when the file could not be read as what it is."""
@@ -301,11 +307,27 @@ def classify_text(text, path):
         try:
             for t in read(text, path):
                 other.rows.append([TREASURE, t.kind, t.treasure_type,
-                                   len(t.rows) if t.kind == "wielded" else 1])
+                                   len(t.rows) if t.kind == "wielded" else 1, False, treasure_said(t)])
         except (TreasureError, sqlread.SqlParseError, ValueError, TypeError, KeyError) as err:
             why.append(str(err))
     other.why = "; ".join(why)
     return other
+
+
+def treasure_said(t):
+    """What a read treasure table rolls, kept in its scan row: a death row's tier and
+    sentence (`core.weenie.deathwords.words`), or a wielded table's WCIDs, each once."""
+    if t.kind == "death":
+        from .weenie import deathwords
+        r = t.row
+        return {"tier": r.tier, "rolls": deathwords.words(
+            r.tier, r.loot_quality_mod, (r.item_chance, r.item_min, r.item_max),
+            (r.magic_chance, r.magic_min, r.magic_max), (r.mundane_chance, r.mundane_min, r.mundane_max))}
+    seen = []
+    for row in t.rows:
+        if row.wcid not in seen:
+            seen.append(row.wcid)
+    return {"wcids": seen}
 
 
 def classify_file(path):

@@ -241,7 +241,7 @@ DESTROY_LABELS = (("chance", "Chance (0 never, 1 always)", "float"),
 # How a recipe runs, in the order the server does it; shown at the top of the panel.
 HOW_IT_WORKS = (
     "How a recipe works: the player uses the crafting item on another item. If that pair "
-    "is listed on the \"Cook Book\" page, this recipe starts. The server then checks the "
+    "is listed under \"Cook Book\", this recipe starts. The server then checks the "
     "Requirements (any that blocks stops it), rolls the skill if there is one, makes the "
     "item for a success or a failure, destroys what \"Destroy Source / Target\" says, and "
     "last makes the changes on the Modifications page. The Source is the crafting item the "

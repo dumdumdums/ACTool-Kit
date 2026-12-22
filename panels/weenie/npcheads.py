@@ -32,11 +32,11 @@ from core.projects import norm
 
 FIRST = ("Look", "Clothes")             # before the property tabs
 BEFORE_EMOTES = ("Actions", "Many")     # beside Emotes
-NPC_HEADING = "NPC Builder"             # File's heading over the companion's own rows
+NPC_HEADING = "NPC"             # File's heading over the companion's own rows
 # the Quest builder's "Open weenie" on an NPC's box (the hand-off's `send_npc_actions`; mine, the words)
 ON_ACTIONS = "{title} is open on its Actions heading"
 ACTIONS_SOON = "{title} opens on its Actions heading once it is read"
-NOT_NPC = "{title} is not an NPC the NPC Builder reads, so it has no Actions heading: its emotes are shown on Outline"
+NOT_NPC = "{title} is not an NPC the NPC tab reads, so it has no Actions heading: its emotes are shown on Outline"
 # a saved NPC's WCID box; the words mine
 WCID_ON_SAVE = ("WCID left at {wcid}: a saved NPC is renumbered by pressing Enter in the WCID box, which opens "
                 "Rename… and lists what changes")
@@ -99,7 +99,7 @@ class NpcHeadings:
         try:
             comp = self.npc_maker(self)
         except Exception as exc:              # noqa: BLE001 - a broken heading, not a broken tab
-            self.status.setText(f"The NPC Builder's headings could not be shown: {type(exc).__name__}: {exc}")
+            self.status.setText(f"The NPC tab's headings could not be shown: {type(exc).__name__}: {exc}")
             return False
         if comp is None:
             self._actions_wanted()
@@ -241,9 +241,9 @@ class NpcHeadings:
 
     # ---- one Save ------------------------------------------------------------------------
     def ask_disk_changed(self, path):
-        """The question before Save goes over an NPC's file changed on disk: OVER, RELOAD or
+        """The question before Save goes over the weenie's file changed on disk: OVER, RELOAD or
         CANCEL (core/saveasks.py; a test answers in its place)."""
-        return saveasks.ask_changed(self, path, reload=True)
+        return saveasks.ask_changed(self, path, "this weenie" if self.npc is None else "this NPC", reload=True)
 
     def npc_before_save(self):
         """Save's questions on an NPC, before its file is written: "" to go on, else the line
@@ -286,7 +286,7 @@ class NpcHeadings:
         return tuple(self.npc.export_rows())
 
     def npc_edit_rows(self):
-        """Edit's "Edit NPC" under "NPC Builder": only while this is an NPC's tab (hidden on any other)."""
+        """Edit's "Edit NPC" under "NPC": only while this is an NPC's tab (hidden on any other)."""
         if self.npc is None:
             return []
         return list(self.npc.edit_rows())

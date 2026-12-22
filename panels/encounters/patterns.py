@@ -61,6 +61,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (QFormLayout, QLabel, QPlainTextEdit, QPushButton, QSplitter, QVBoxLayout, QWidget)
 
+from core.counting import counted
 from core.fileact import FileRow
 from core import baseace, places, projectfolders, prompts, rightclick, settings
 from core.dat import touchshapes as TS
@@ -287,9 +288,13 @@ class PatternPage(TouchList, GraphicHalf, FormSteps, Fitting, Weenies, Wcids, QW
                                 PT.ends_at(spec))
         self._show_reach(spec, groups)
         first = self.choice_stops()
-        self.drawing.say(first[0] if first else "")
+        # no graphic picked: said once on the page, in the 3D half where the graphic would show, and in
+        # Problems - not on the drawing's
+        # top line or the counts line as well
+        bare = bool(first) and first[0] == NO_GRAPHIC
+        self.drawing.say(first[0] if first else "", silent=bare)       # no spots drawn, no words
         self.side.say(first[0] if first else "")
-        self.counts.setText(first[0] if first else (self.coverage_words(spec, groups) if groups else ""))
+        self.counts.setText("" if bare else first[0] if first else (self.coverage_words(spec, groups) if groups else ""))
         self.timeline.setPlainText(PT.timeline_text(spec) if not self.stop else "")
         self.made, self.changes = None, []
         d, missing = self.draft()
@@ -321,7 +326,7 @@ class PatternPage(TouchList, GraphicHalf, FormSteps, Fitting, Weenies, Wcids, QW
         self.write_button.setEnabled(bool(self.changes))
         self._show_graphic()
         self.say(self.stop[0] if self.stop else (missing if d is None else (self.warn[0] if self.warn else
-                 f"Ready: {len(self.changes)} new file(s) in {self.project_name()}.")))
+                 f"Ready: {counted(len(self.changes), 'new file')} in {self.project_name()}.")))
 
     def show_rows(self, mode):
         """Step 2 shows only the rows its way needs; step 1 the damage rows only for a hot spot

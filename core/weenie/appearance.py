@@ -49,6 +49,7 @@ VALID_LOCATIONS, PALETTE_TEMPLATE = 9, 3
 _FLOAT_BLOCK = re.compile(rb"INSERT\s+INTO\s+`weenie_properties_float`.*?;", re.I | re.S)
 _FLOAT_ROW = re.compile(rb"\(\s*\d+\s*,\s*(\d+)\s*,\s*(-?[0-9.]+(?:[eE][+-]?\d+)?)\s*\)")
 SHADE = 12
+TRANSLUCENCY = 76         # PropertyFloat 76: the object drawn faded (WorldObject_Networking.cs:385-389, 504)
 _ANIM_BLOCK = re.compile(rb"INSERT\s+INTO\s+`weenie_properties_anim_part`.*?;", re.I | re.S)
 _ANIM_ROW = re.compile(rb"\(\s*\d+\s*,\s*(\d+)\s*,\s*" + _NUM + rb"\s*\)")
 _TEX_BLOCK = re.compile(rb"INSERT\s+INTO\s+`weenie_properties_texture_map`.*?;", re.I | re.S)
@@ -62,8 +63,8 @@ def _int(b):
 
 def scan_bytes(raw):
     """{"wcid", "type", "name", "setup", "clothing", "locations", "parts",
-    "textures", "base", "template", "shade", "effects"} or None ("effects" the
-    PhysicsEffectTable, 0 for none); "template" and "shade" are
+    "textures", "base", "template", "shade", "effects", "translucency"} or None ("effects" the
+    PhysicsEffectTable, 0 for none); "template", "shade" and "translucency" are
     None where the weenie has none, as ACE tells "none" from 0 (scenes.py)."""
     m = _WEENIE.search(raw)
     if m is None:
@@ -76,7 +77,7 @@ def scan_bytes(raw):
             name = row.group(1).decode("utf-8", "replace").replace("''", "'")
     out = {"wcid": int(m.group(1)), "type": int(m.group(3)), "name": name, "setup": 0, "clothing": 0,
            "locations": 0, "parts": [], "textures": [], "base": 0, "template": None, "shade": None,
-           "effects": 0}
+           "effects": 0, "translucency": None}
     block = _DID_BLOCK.search(raw)
     if block:
         for ty, value in _DID_ROW.findall(block.group(0)):
@@ -99,9 +100,10 @@ def scan_bytes(raw):
     block = _FLOAT_BLOCK.search(raw)
     if block:
         for ty, value in _FLOAT_ROW.findall(block.group(0)):
-            if int(ty) == SHADE:
+            key = {SHADE: "shade", TRANSLUCENCY: "translucency"}.get(int(ty))
+            if key:
                 try:
-                    out["shade"] = float(value)
+                    out[key] = float(value)
                 except ValueError:
                     pass
     block = _ANIM_BLOCK.search(raw)
@@ -217,7 +219,7 @@ def wear_request(row):
 def reread(path, wcid):
     """A weenie's file read again for File ▸ Reload from disk: (what "Edit appearance"
     sends for it, "") - the Setup, ClothingBase, PaletteBase, PaletteTemplate, Shade,
-    PhysicsEffectTable and where it is worn, with its "wcid" and "name" - or (None, why
+    PhysicsEffectTable, Translucency and where it is worn, with its "wcid" and "name" - or (None, why
     not) when the file is gone, is not a weenie, is another weenie now, or no longer has
     a Setup or a ClothingBase to show."""
     if not os.path.isfile(path):
@@ -230,7 +232,8 @@ def reread(path, wcid):
     row = look_row(rec)
     if row is None:
         return None, "it has neither a Setup nor a ClothingBase to show now"
-    return dict(wear_request(row), wcid=wcid, effects=rec.get("effects") or 0), ""
+    return dict(wear_request(row), wcid=wcid, effects=rec.get("effects") or 0,
+                translucency=rec.get("translucency")), ""
 
 
 def base_rows(cache_root=None, should_stop=None):

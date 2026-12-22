@@ -25,6 +25,8 @@ folder says so (`rows()` is None, `note()` the words); the finished list is kept
 Explorer as it is (a list of tuples, made on the thread). It is read again when the current
 project changes, when a save into one of its folders is told (`Projects.wrote`, through
 `watch_scans`), and at More ▸ Reload from disk.
+A save told while a read is under way makes that read's rows older than the save: they are dropped and
+the folder is read again (`_stale`), not kept.
 
 **"Not spawned by anything here"**: a group at the foot of the list of the
 project's weenies that are no generator and that nothing in it spawns (levers, signal senders, loose
@@ -32,7 +34,7 @@ weenies: `loose_of`, the old panel's `enc.loose`), each a row opening as the oth
 frame tells which of Encounters' two folders a right click is on by `rows()`. The group stands
 after the top generators (`folders_last`) and the folder's count stays the top generators'.
 
-**A right click** (step 6, piece 4): on a top generator, Open, bold, and "Test
+**A right click** (step 6, piece 4): on a top generator, Open, bold, Duplicate and "Test
 levers", which shows the window's Test levers pane (`core.panes.TOOL_PANE`; `shell/toolpanes.py`) filled with that
 fight's own events and signals; on a
 lever, a row or a line under one (`line_rows`), "Show event X" or "Show signal X" for each event or
@@ -65,6 +67,11 @@ OPEN = "Open"
 OPEN_TIP = "Open this generator's spawn tree as a Scripted fight tab"
 EVENTS_TITLE = "Events and signals"     # Encounters' tab of its own (`panels/encounters/meta.py`)
 LOOSE = "Not spawned by anything here"     # the group at the foot of the list
+DUPLICATE = "Duplicate"
+DUPLICATE_TIP = "A copy of this top generator alone, as a new weenie: it spawns the same creatures and generators"
+DUPLICATE_NOTE = ("Copies the top generator only; it spawns the same creatures. Nothing else in the fight is "
+                  "copied or renamed: its creatures, generators, events, signals and levers are shared with "
+                  "the original.")
 LEVERS_TITLE = "Test levers"            # Encounters' tool pane
 LEVERS_ROW = "Test levers"
 LEVERS_TIP = "Show the Test levers pane on the right, to make levers for the project's events and signals"
@@ -135,6 +142,7 @@ class ScriptedFightFolder(QObject):
         self.levers = {}                   # wcid -> [(is_signal, name)] its Use works, from the last read
         self._job = 0                      # the newest read asked for
         self._asked = None                 # (project name, folders) of the read under way
+        self._stale = False                # a save was told while the read under way was reading: its rows are older
         self._since = {}                   # norm(folder) -> `told` when the read began, for a folder with no scan then
         self.reads = 0                     # reads started, for the suites
         self._threads = []
@@ -188,6 +196,7 @@ class ScriptedFightFolder(QObject):
 
     def touched(self):
         self._kept = None
+        self._stale = self._asked is not None      # a read under way began before this: read again when it ends
         self.changed.emit()
 
     def reload(self):
@@ -197,6 +206,7 @@ class ScriptedFightFolder(QObject):
 
     def _start(self, name, folders):
         self._job += 1
+        self._stale = False
         self._asked = (name, tuple(folders))
         self.reads += 1
         number, folders = self._job, list(folders)
@@ -227,6 +237,10 @@ class ScriptedFightFolder(QObject):
             return                          # an older read: a newer one is under way
         name, folders = self._asked
         self._asked = None
+        if self._stale:                     # told of a save while it read: its rows may lack the save, so read again
+            self._stale = False
+            self.changed.emit()
+            return
         if isinstance(rows, tuple):         # Scripted fights' own read: (rows, levers)
             rows, self.levers = rows
         self._kept = (name, folders, rows, why)
@@ -293,12 +307,20 @@ class ScriptedFightFolder(QObject):
         return self._asked is None
 
     def menu_rows(self, path, host):
-        """Open, bold, and Test levers, which shows the window's Test levers pane."""
+        """Open, bold, Duplicate (a top generator's:, "6 yes": the New weenie
+        window, with its line saying the copy is the top generator alone, still spawning the same creatures; no
+        other part of the fight is copied or renamed) and Test levers, which shows the window's Test levers pane."""
         act = QAction(OPEN, self)
         act.setToolTip(OPEN_TIP)
         act.triggered.connect(lambda _c=False: host.open_item(OWNER, path))
         self._actions = [act]
         out = [rightclick.Row(act, bold=True)]
+        if hasattr(host, "new_weenie") and self._wcid_at(path) is not None:    # a top generator, not a loose weenie
+            dup = QAction(DUPLICATE, self)
+            dup.setToolTip(DUPLICATE_TIP)
+            dup.triggered.connect(lambda _c=False: host.new_weenie(path, note=DUPLICATE_NOTE))
+            self._actions.append(dup)
+            out.append(rightclick.Row(dup))
         if hasattr(host, "show_tool_pane"):
             lev = QAction(LEVERS_ROW, self)
             lev.setToolTip(LEVERS_TIP)

@@ -80,13 +80,15 @@ import shutil
 
 from . import projects as P
 from .weenie.index import facts_of
+from .folderwalk import is_weenie_file
 
 WEENIES, EVENTS, LANDBLOCKS, QUESTS, RECIPES, TREASUREWIELD, ES, CLOTHING = (
     "Weenies", "events", "landblocks", "quests", "recipes", "treasurewield", "ES", "clothing mods")
 TREASUREDEATH = "treasuredeath"                                 # death rows, beside treasurewield
 ENCOUNTERS, SPELLS = "encounters", "spells"
+FIGHTS = "Fights"           # a scripted fight's fight file (`core/encounter/fightfile.py`): beside `sql`, no ACE folder
 FILE_KINDS = (WEENIES, EVENTS, LANDBLOCKS, QUESTS, RECIPES, TREASUREWIELD, TREASUREDEATH, ES, CLOTHING,
-              ENCOUNTERS, SPELLS)
+              ENCOUNTERS, SPELLS, FIGHTS)
 OLD_LAYOUT, ACE_LAYOUT = "kinds", "ace"
 SQL, JSON = "sql", "json"
 # ACE's own folder for a kind, inside `sql` (DeveloperContentCommands.cs:283-480)
@@ -125,6 +127,7 @@ ALIASES = {
     "Other": ("other", "others"),
     ENCOUNTERS: ("encounters", "encounter"),
     SPELLS: ("spells", "spell"),
+    FIGHTS: ("fights", "fight", "fight files"),
     SQL: ("sql",),
     JSON: ("json",),
 }
@@ -383,7 +386,7 @@ def ace_place(parts, sql_file):
     `events`, `landblocks`, `quests`, `recipes`, `encounters`, `spells` to `sql\\<kind>`;
     `treasurewield`, `treasuredeath`, `ES`, `clothing mods` beside `sql`; a weenie kind's folder straight
     under the root (`Creatures`) to `sql\\weenies\\Creatures`; `doublecheck` stays.
-    Anything else that is a `.sql` file - loose, or in a folder of no kind - goes into
+    Anything else that is a `.sql` file (or a blank placeholder's, `core.folderwalk.PLACEHOLDER`) - loose, or in a folder of no kind - goes into
     `sql\\weenies` keeping its sub-folders; any other
     file stays where it was. Names are kept as they are; only the folders above change."""
     parts = list(parts)
@@ -573,7 +576,7 @@ def _sorted_moves(plan, tops, root, target):
             for name in sorted(files):
                 src = os.path.join(at, name)
                 dst = os.path.join(target, *ace_place(_parts_of(folder, root, src),
-                                                      name.casefold().endswith(".sql")))
+                                                      is_weenie_file(name)))
                 if _key(dst) == _key(src):
                     plan.stays.append(src)
                     continue

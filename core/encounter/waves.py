@@ -38,7 +38,9 @@ What ACE does with each piece (ACEmulator/ACE @ 212e05e; paths under
   lost. A set with no delay runs to its end at once (`EmoteManager.cs:1603-1640`);
   an action with a delay is run later from an action chain (`:1621-1634`). So a
   wave generator waits before it generates, as the Colosseum's do (Delay 5): the
-  "Seconds before a wave appears" question, 5 to begin with.
+  "Seconds before a wave appears" question, 5 to begin with. A scripted fight gives each
+  wave seconds of its own (`delays`, kept on that wave's record when they differ:
+  `wave_delay`; `fightwaves.py` says why they stay on the wave generator).
 * **The count.** The *My* quest emotes act on the coordinator itself
   (`EmoteManager.cs:1860-1880`). SetMyQuestCompletions (86) with amount 0 sets the
   count to 0, making it (`QuestManager.cs:220-262`: with no quest-table row the
@@ -81,13 +83,15 @@ step, as part of that step and its Undo). The draft remembers which weenies this
 template made and what each is (`Draft.made_by`: the holder, the coordinator
 with its two report signals, and each wave); after any step - a creature added
 under a wave with "+ Add", a copy of ACE's own made, a box removed, a saved
-encounter made again - every creature that a wave's generator rows make is given
+encounter made again - every creature that a wave's generator rows make (a wave's further groups' generators too, role
+"group k B", `fightgroups.py`) is given
 the two reports where it lacks them, and a creature that no wave makes any more,
 and that was given them here, has them taken out again. A creature under a wave
 must be the project's own (a file in its folders, a copy, or the draft's): ACE's
 own cannot be given the reports, and adding one under a wave is refused, saying
 so. The reports are added to the project's weenies only, never to ACE's.
 """
+from ..counting import counted
 from ..propmeta import ENUMS
 from ..weenie.identity import camel
 from . import draft as D
@@ -110,6 +114,7 @@ DECREMENT_MY = _ET["DecrementMyQuest"]                   # 84
 SET_MY_COMPLETIONS = _ET["SetMyQuestCompletions"]        # 86
 KEY = "waves"
 HOLDER, COORDINATOR, WAVE = "holder", "coordinator", "wave"
+GROUP = "group"                                          # a wave's further group's generator: "group 1 B" (`fightgroups.py`)
 MOST_WAVES = 20
 DELAY = 5.0                                              # the Colosseum's wave generators' Delay
 BEAT = 5.0                                               # the Colosseum's coordinator's HeartbeatInterval
@@ -135,21 +140,45 @@ def _set(w, category, quest, actions):
     w.emotes.append(es)
 
 
-def timeline(waves, delay, beat, start, finished):
-    """The timeline put in the status tooltip: when each thing happens."""
+def timeline(waves, delay, beat, start, finished, delays=None):
+    """The timeline put in the status tooltip: when each thing happens. `delays`: each wave's own seconds (a
+    scripted fight's, `fightwaves.py`), else `delay` for every wave."""
+    each = list(delays) if delays else [delay] * waves
     lines = [f"0 s: \"{start}\" heard - the count is set to 0 and wave 1's signal is sent.",
-             f"{delay:g} s: wave 1 appears."]
+             f"{each[0]:g} s: wave 1 appears."]
     for k in range(2, waves + 1):
         lines.append(f"wave {k - 1}'s last creature killed, then {beat:g}-{2 * beat:g} s (two heartbeats at 0): "
-                     f"wave {k}'s signal; {delay:g} s later wave {k} appears.")
+                     f"wave {k}'s signal; {each[k - 1]:g} s later wave {k} appears.")
     lines.append(f"wave {waves}'s last creature killed, then {beat:g}-{2 * beat:g} s: \"{finished}\" is sent.")
     return lines
 
 
+def wave_generator(d, name, k, wave_sig, delay, radius, destruct=""):
+    """Wave `k`'s generator, as the template makes it (and "+ wave" on a fight already made, `fightwaves.py`):
+    nothing made by itself, Destroy, hearing its own signal and making its creatures `delay` seconds later."""
+    from . import templates as tm
+    g = tm.new_generator(d, f"{name} Wave {k}", False, 0)
+    D.set_prop(g, D.INT, M.INIT_GENERATED, 0)
+    D.set_prop(g, D.INT, M.MAX_GENERATED, 0)
+    D.set_prop(g, D.INT, tm.DESTROY_TYPE, tm.DESTRUCT["Destroy"])
+    tm.hear(d, g, radius, new=True)
+    _set(g, RECEIVE, wave_sig, [_act(GENERATE, delay=delay)])
+    if destruct:
+        _set(g, RECEIVE, destruct, [_act(DELETE_SELF)])
+    return g
+
+
+def ask_passed(passed, k):
+    """The coordinator's question "are `k` waves passed?" (InqMyQuestSolves, `min` = `max`)."""
+    return _act(INQ_MY_SOLVES, message=f"{passed}@{k}-{k}", min=k, max=k)
+
+
 def build(d, at, name, waves=3, start_signal="", finished_signal="", destruct_signal="", delay=DELAY,
-          radius=RADIUS):
+          radius=RADIUS, delays=None):
     """The template (module docstring): a holder generator, under `at` or as the
-    tree's first node, making a coordinator and one generator per wave."""
+    tree's first node, making a coordinator and one generator per wave. `delays`:
+    each wave's own seconds (a scripted fight's, `fightwaves.py`), else `delay` for
+    every wave; a wave whose seconds differ from `delay` keeps them on its record."""
     from . import templates as tm
     name = str(name or "").strip()
     if not name:
@@ -164,7 +193,10 @@ def build(d, at, name, waves=3, start_signal="", finished_signal="", destruct_si
     finished = tm.check_name("signal", finished_signal)
     destruct = tm.check_name("signal", destruct_signal) if str(destruct_signal or "").strip() else ""
     delay, radius = float(delay), int(radius)
-    if delay < 0:
+    each = [float(x) for x in delays] if delays else [delay] * waves
+    if len(each) != waves:
+        raise ValueError(f"{waves} waves need {waves} wave seconds, not {len(each)}.")
+    if delay < 0 or min(each) < 0:
         raise ValueError("The seconds before a wave appears cannot be below 0.")
     if radius < 1:
         raise ValueError("Hears within must be at least 1.")
@@ -182,15 +214,7 @@ def build(d, at, name, waves=3, start_signal="", finished_signal="", destruct_si
     tm.hear(d, coord, radius)
     gens = []
     for k, wave_sig in enumerate(sig["waves"], 1):
-        g = tm.new_generator(d, f"{name} Wave {k}", False, 0)
-        D.set_prop(g, D.INT, M.INIT_GENERATED, 0)
-        D.set_prop(g, D.INT, M.MAX_GENERATED, 0)
-        D.set_prop(g, D.INT, tm.DESTROY_TYPE, tm.DESTRUCT["Destroy"])
-        tm.hear(d, g, radius, new=True)
-        _set(g, RECEIVE, wave_sig, [_act(GENERATE, delay=delay)])
-        if destruct:
-            _set(g, RECEIVE, destruct, [_act(DELETE_SELF)])
-        gens.append(g)
+        gens.append(wave_generator(d, name, k, wave_sig, each[k - 1], radius, destruct))
 
     count, progress, armed, passed = sig["count"], sig["progress"], sig["armed"], sig["passed"]
     _set(coord, RECEIVE, start, [_act(SET_MY_COMPLETIONS, message=count, amount=0),
@@ -208,7 +232,7 @@ def build(d, at, name, waves=3, start_signal="", finished_signal="", destruct_si
     _set(coord, QUEST_FAILURE, zero, [_act(ERASE_MY, message=armed)])
 
     def ask(k):
-        return _act(INQ_MY_SOLVES, message=f"{passed}@{k}-{k}", min=k, max=k)
+        return ask_passed(passed, k)
     _set(coord, QUEST_SUCCESS, armed, [_act(STAMP_MY, message=passed), _act(ERASE_MY, message=progress),
                                        _act(ERASE_MY, message=armed), ask(waves)])
     _set(coord, QUEST_FAILURE, armed, [_act(STAMP_MY, message=armed)])
@@ -219,7 +243,7 @@ def build(d, at, name, waves=3, start_signal="", finished_signal="", destruct_si
             _set(coord, QUEST_FAILURE, f"{passed}@{k}-{k}", [ask(k - 1)])
 
     said = [f"A new generator {d.label(holder.class_id)} holds the waves: as soon as it is in the world it makes "
-            f"the coordinator and the {waves} wave generator(s), and makes again any that are gone every "
+            f"the coordinator and the {counted(waves, 'wave generator')}, and makes again any that are gone every "
             f"{HOLDER_REGEN:g} seconds."]
     for w in [coord] + gens:
         said += D.add_spawn(d, holder.class_id, w.class_id, 1)
@@ -231,7 +255,7 @@ def build(d, at, name, waves=3, start_signal="", finished_signal="", destruct_si
         else:
             when = f"when every creature of wave {k - 1} is dead"
         said.append(f"Wave {k}: {when} the coordinator sends \"{sig['waves'][k - 1]}\", and "
-                    f"{d.label(g.class_id)} makes its creatures {delay:g} seconds later.")
+                    f"{d.label(g.class_id)} makes its creatures {each[k - 1]:g} seconds later.")
     said.append(f"After wave {waves}: when its last creature is dead the coordinator sends \"{finished}\".")
     said.append(f"Add the creatures of each wave under its generator with \"+ Add\": each is given "
                 f"\"Generation: LocalSignal {sig['spawned']}\" and \"Death: LocalSignal {sig['killed']}\" so the "
@@ -245,7 +269,7 @@ def build(d, at, name, waves=3, start_signal="", finished_signal="", destruct_si
         said.append("No self-destruct signal: the coordinator and the waves stay until their landblock unloads.")
     said.append(f"The marks \"{count}\", \"{progress}\", \"{armed}\" and \"{passed}\" are in the coordinator's "
                 f"memory only and must not be quests in the server's quest table.")
-    said.append("Timeline: " + " ".join(timeline(waves, delay, BEAT, start, finished)))
+    said.append("Timeline: " + " ".join(timeline(waves, delay, BEAT, start, finished, each)))
 
     values = {"name": name, "waves": waves, "start_signal": start, "finished_signal": finished,
               "destruct_signal": destruct, "delay": delay, "radius": radius}
@@ -255,10 +279,28 @@ def build(d, at, name, waves=3, start_signal="", finished_signal="", destruct_si
                                  "spawned": sig["spawned"], "killed": sig["killed"], "reported": []}
     for k, w in enumerate(gens, 1):
         d.made_by[w.class_id] = {"template": KEY, "values": values, "role": f"{WAVE} {k}", "group": g}
+        if each[k - 1] != delay:         # its own seconds (`wave_delay`); equal to every wave's, nothing more
+            d.made_by[w.class_id]["delay"] = each[k - 1]
     if at is None:
         d.start = holder.class_id
         return said
     return said + tm._attach(d, at, holder)
+
+
+def wave_delay(made, wcid):
+    """A wave generator's seconds from its record: its own (a scripted fight's wave given seconds of its own,
+    `fightwaves.py`), else the waves' one number."""
+    rec = (made or {}).get(wcid) or {}
+    if rec.get("delay") is not None:
+        return float(rec["delay"])
+    v = rec.get("values") or {}
+    return float(v.get("delay") if v.get("delay") is not None else DELAY)
+
+
+def wave_of(made, group, k):
+    """The WCID of wave `k`'s generator of a waves group, or None."""
+    return next((w for w, r in (made or {}).items() if isinstance(r, dict) and r.get("template") == KEY
+                 and r.get("group") == group and r.get("role") == f"{WAVE} {int(k)}"), None)
 
 
 # ---- keeping the creatures reporting --------------------------------------------------
@@ -297,10 +339,10 @@ def _drop_action(w, category, message):
 
 
 def under_waves(d, group):
-    """The WCIDs a group's wave generators make."""
+    """The WCIDs a group's wave generators make, a wave's further groups' (`fightgroups.py`) too."""
     out = []
     for wcid, rec in d.made_by.items():
-        if rec.get("group") == group and str(rec.get("role", "")).startswith(WAVE):
+        if rec.get("group") == group and str(rec.get("role", "")).startswith((WAVE, GROUP + " ")):
             for c in _children(d, wcid):
                 if c not in out:
                     out.append(c)

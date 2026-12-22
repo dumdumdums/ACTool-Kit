@@ -282,7 +282,7 @@ class ManyTab:
         names = tuple(npcmany.names_from(self.many_names.toPlainText())) if self.many_page is not None else ()
         if not names or names == self.many_saved:
             return []
-        return [f"{len(names)} NPC{'s' if len(names) != 1 else ''} on the Many tab, not saved"]
+        return [f"{len(names)} NPC{'s' if len(names) != 1 else ''} on the Many tab"]
 
     def many_held_wcids(self):
         """The WCIDs of the batch on the tab while it is not saved: no other panel offers them

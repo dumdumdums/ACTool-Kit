@@ -191,6 +191,7 @@ from .common import (ALL_MODELS, ALL_SETUPS, ANIMATED, BASE, BASE_KEY, BASE_LIBR
                      DONOR_LIBRARIES, DONOR_SHARES, DONOR_VIEW_LEAST, Elided, GEAR, ICON, K, KIND_KEY, mod_file_ids,
                      MORE, NO_EDITS, NO_PROJECT, NO_TABLE, NO_TABLE_ALONE, NOTHING_CHANGED, OBJECTS, OWN_TABLE,
                      PICK_PROJECT, PLAY_RATE, PLAYER, PLAYER_BOX, PLAYER_SETUP, PROJECT, PROJECT_KEY, QUICK_SAVE, ROW,
+                     TRANS_DECIMALS, TRANS_LABEL, TRANS_STEP, TRANS_TIP,
                      THUMB, WEENIE_LIBRARIES)
 from .lists import FavouriteTools, id_list, Ids
 from .libraries import Libraries
@@ -416,7 +417,7 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         if dat:
             self.open(dat)
         else:
-            self.status.setText("Set the client's portal dat to begin: Folders ▸ Client portal dat")
+            self.status.setText(places.to_begin())
 
     def _build_workers(self):
         """The dat's worker and the library shelf, each on a thread of its own, and the timers."""
@@ -640,11 +641,27 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         self.player_scene = None          # the player body's Scene, read once per dat (`show_player`)
         self.player_number = 0            # the newest asked for: an older answer is dropped
         self._player_state()
+        # the weenie's Translucency, the model drawn with it:
+        # a label and its box kept together when the row wraps
+        self.trans = QDoubleSpinBox()
+        self.trans.setRange(0.0, 1.0)
+        self.trans.setDecimals(TRANS_DECIMALS)
+        self.trans.setSingleStep(TRANS_STEP)
+        self.trans.setToolTip(TRANS_TIP)
+        self.trans.valueChanged.connect(self._translucency_changed)
+        self.trans_label = QLabel(TRANS_LABEL)
+        self.trans_label.setToolTip(TRANS_TIP)
+        self.trans_label.setBuddy(self.trans)
+        trans_box = QWidget()
+        trans_row = QHBoxLayout(trans_box)
+        trans_row.setContentsMargins(0, 0, 0, 0)
+        trans_row.addWidget(self.trans_label)
+        trans_row.addWidget(self.trans)
         self.pose_label = QLabel("Pose:")
         self.pose_label.setVisible(False)     # shown only for a Setup with several poses
         self.pose.setVisible(False)
         for w in (self.pose_label, self.pose, reset_view, reset_all, self.high, self.highlight,
-                  self.effects_box, self.player_box):
+                  self.effects_box, self.player_box, trans_box):
             row.addWidget(w)
         self.parts = PartMap(self.icon_of, fit=self.fit_parts)
         self.parts.picked.connect(self.pick_part)
@@ -879,6 +896,7 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
             path = self.places.get(places.DAT)
             if path and path != self.dat_path:
                 self.open(path)
+            self._view_words()          # what to do first: set a dat, or pick a model
         elif key == places.HIGHDAT:
             # the highres dat changed: read the dat again with it, as for a new portal dat
             if self.dat_path and self.places.get(places.HIGHDAT) != ((self.index or {}).get("highres") or ""):
@@ -900,12 +918,13 @@ class ModelsPanel(Staging, Libraries, Playing, WeenieLook, Shown, Surfaces, QWid
         n = self.names
         if n.shipped:
             parts.append(f"names from the shipped library ({n.weenies:,} weenies)"
-                         + ("" if self.weenie_folder else ": Folders ▸ Weenie folder"))
+                         + ("" if self.weenie_folder else ": Folders ▸ Other folders (optional) ▸ Weenie folder"))
         elif n.weenies:
             parts.append(f"{n.weenies:,} weenies")
         elif not self.weenie_folder:
-            parts.append("no weenie folder: Folders ▸ Weenie folder")
-        tip.append("Weenie folder: " + (self.weenie_folder or "none set (Folders ▸ Weenie folder)"))
+            parts.append("no weenie folder: Folders ▸ Other folders (optional) ▸ Weenie folder")
+        tip.append("Weenie folder: " + (self.weenie_folder or "none set (Folders ▸ Other folders (optional) ▸ Weenie "
+                   "folder)"))
         if not self.mod_folder:
             parts.append("no mod folder: Folders ▸ Clothing mod folder")
             tip.append("Clothing mod: no folder (Folders ▸ Clothing mod folder)")

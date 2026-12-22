@@ -25,6 +25,7 @@ import os
 import re
 from collections import namedtuple
 
+from ..counting import counted
 from .. import readfile
 from ..enums._generated import ENUMS
 from ..weenie.sqlread import parse
@@ -139,6 +140,7 @@ def lines(pairs, facts, names, limit=5):
                     "recipe is looked at (Player_Use.cs:139-145)."))
     if len(refused) > limit:
         res.append(("problem", "use-refused",
-                    f"{len(refused) - limit} more pair(s) in this cook book are refused "
+                    f"{counted(len(refused) - limit, 'more pair')} in this cook book "
+                    f"{'is' if len(refused) - limit == 1 else 'are'} refused "
                     "the same way."))
     return res + out

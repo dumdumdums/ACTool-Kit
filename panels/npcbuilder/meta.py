@@ -4,7 +4,7 @@ from core.panes import HEADINGS, INSPECTOR, MIDDLE, Part
 
 PANEL = PanelSpec(
     id="npcs",
-    title="NPC Builder",
+    title="NPC",
     blurb="Make the look of an NPC of any race - body, face, colours - and save it as a new "
           "NPC in the current project",
     order=45,

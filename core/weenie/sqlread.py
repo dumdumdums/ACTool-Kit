@@ -46,6 +46,7 @@ Nov 14 2026).
 import os
 import re
 
+from ..counting import counted
 from .. import readfile
 from .model import EmoteSet, Weenie
 from .schema import WEENIE_TABLES
@@ -491,7 +492,7 @@ class _Reader:
                 at = None
             fields, inline, cmt, row_end = self._row()
             if len(fields) != len(cols):
-                self.err(f"{table}: a row has {len(fields)} value(s) but the column list names {len(cols)}",
+                self.err(f"{table}: a row has {counted(len(fields), 'value')} but the column list names {len(cols)}",
                          self.row_at, table)
             row = {c: _value(v, self, at) for c, v, at in zip(cols, fields, self.field_at)}
             if inline:

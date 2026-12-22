@@ -172,12 +172,11 @@ class Composer(QWidget):
             self.from_weenie.setEnabled(False)
             self.from_weenie.setToolTip(FROM_ALONE_TIP)
             self.add.setToolTip(PUT_ALONE_TIP)
-            self.alone_line = QLabel(ALONE_LINE)
+            self.alone_line = theme.secondary(QLabel(ALONE_LINE))
             self.alone_line.setWordWrap(True)
             f = self.alone_line.font()
             f.setPointSizeF(f.pointSizeF() * 0.9)
             self.alone_line.setFont(f)
-            self.alone_line.setStyleSheet(f"color: {theme.DIM};")
 
         self.note = QLabel("")
         self.note.setWordWrap(True)

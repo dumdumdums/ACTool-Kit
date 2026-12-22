@@ -49,13 +49,11 @@ the order the rows are listed.
 as the encounter builder's own per-project records are (`links.save_made`); never in a
 project's folders.
 """
-import json
 import os
 from dataclasses import dataclass, field
 
-from . import settings
+from . import keptfile, settings
 from .landblock import landblockfiles
-from .safewrite import write_text
 from .encounter import canvas as cv
 from .encounter import model as M
 
@@ -286,14 +284,16 @@ def _pattern_line(enc, part, f, why=""):
                 f"where the pattern's middle should be. It hears signals only from things on its own landblock "
                 f"within {r} m of it.")
     return (f"The run of the AoE pattern {f.name}, which a boss starts.{joined} Placed on its own it never starts: "
-            f"give the boss a generator row for it and a Generate emote (the AoE Hot Spots Generators page says "
+            f"give the boss a generator row for it and a Generate emote (the AoE hot spots tab says "
             f"how), and do not place it.")
 
 
-def from_encounter(enc, root, name=None, names=None, source=""):
+def from_encounter(enc, root, name=None, names=None, source="", also=None):
     """The Group of what the encounter under `root` needs standing (module docstring).
     `enc` is a linked `model.Encounter` (the project's folders read, or a saved
-    encounter's weenies, `from_saved`); `names` {WCID: name} of weenies it lacks."""
+    encounter's weenies, `from_saved`); `names` {WCID: name} of weenies it lacks;
+    `also` {WCID: why} of what stands for it though nothing joins it to the tree (a
+    scripted fight's way in, `core/encounter/fightgate.py`), each a row of its own."""
     tree = _tree(enc, root)
     joined = _joined(enc, tree)
     makers = _makers(enc)
@@ -321,6 +321,12 @@ def from_encounter(enc, root, name=None, names=None, source=""):
         whole.update(_tree(enc, wcid))
 
     row(root)
+    for wcid, why in (also or {}).items():   # stands for the tree, nothing joining it: said as what it is for
+        if wcid in listed or enc.part(wcid) is None:
+            row(wcid, why)
+            continue
+        listed.add(wcid)
+        rows.append(Row(wcid, enc.part(wcid).name, ITEM, f"It {why}. Place it where players go into the room.", True))
     for wcid, why in joined.items():
         if not makers.get(wcid):
             row(wcid, why)
@@ -573,14 +579,7 @@ def _file():
 
 
 def _read():
-    try:
-        with open(_file(), encoding="utf-8") as fh:
-            data = json.load(fh)
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict) or data.get("version") != VERSION:
-        return {}
-    return data.get("projects") or {}
+    return keptfile.read(_file(), VERSION)
 
 
 def load(project):
@@ -595,14 +594,20 @@ def load(project):
 
 
 def save(project, groups):
-    """Keep the project's list (none: the project's entry goes)."""
-    projects = _read()
+    """Keep the project's list (none: the project's entry goes). OSError when it cannot be kept
+    (`core/keptfile.py`): not written, or the file there does not read."""
+    projects = keptfile.read_to_save(_file(), VERSION)
     if groups:
         projects[project or ""] = [g.blob() for g in groups]
     else:
         projects.pop(project or "", None)
-    os.makedirs(os.path.dirname(_file()), exist_ok=True)
-    write_text(_file(), json.dumps({"version": VERSION, "projects": projects}, indent=1), "utf-8", "\n")
+    keptfile.write(_file(), VERSION, projects)
+
+
+def put_first(groups, group):
+    """`groups` with `group` first, in place of one with the same key (the one whose Place button
+    opened the tab; his item 30, Dec 20)."""
+    return [group] + [g for g in groups if g.key != group.key]
 
 
 def put(groups, group):

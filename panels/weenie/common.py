@@ -6,9 +6,13 @@ module holds what).
 """
 import re
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QStyledItemDelegate
+from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer
+from shiboken6 import isValid
+from PySide6.QtWidgets import (QAbstractItemDelegate, QAbstractItemView, QApplication, QComboBox, QStyle,
+                               QStyledItemDelegate, QStyleOptionButton, QStyleOptionViewItem)
 
+from core import choices as CH
+from core import choicewindow as CW
 from core.propmeta import ENUMS, PROPERTY_OWNERS, is_flags, value_choices, value_enum_for
 from core.flagpicker import FlagEdit, put as put_flags
 from core.search import attach_search, resolve_combo
@@ -53,12 +57,65 @@ def default_for(table):
     return 0
 
 
+def commit_open(*tables):
+    """A cell editor still open in any of these tables is committed and closed. A button
+    clicked beside a table leaves its editor open and the typed value unapplied, and every
+    Add, Remove or library button fills the table again, which threw the value away. Each button runs this first, never
+    `refresh` (the commit ends in one). `None`s are skipped."""
+    for table in tables:
+        if table is None:
+            continue
+        idx = table.currentIndex()
+        editor = table.indexWidget(idx) if idx.isValid() else None
+        if editor is not None and table.state() == QAbstractItemView.EditingState:
+            table.commitData(editor)
+            table.closeEditor(editor, QAbstractItemDelegate.NoHint)
+
+
+DOTS_WIDTH = 24                  # the "…" drawn at the right of a value cell with a window of choices
+
+
+class _Names:
+    """A name library as the mapping `treasuretables.summary` reads (`get`)."""
+
+    def __init__(self, lookup):
+        self.lookup = lookup
+
+    def get(self, wcid, default=None):
+        return self.lookup(wcid) or default
+
+
+class _EnterCommits(QObject):
+    """Return or Enter in a drop-down's open list picks the item, and then commits the cell and closes its
+    editor, as Enter does with the list shut. Qt's list takes the key itself, so the cell stayed open."""
+
+    def __init__(self, box, delegate):
+        super().__init__(box)
+        self.box = box
+        self.delegate = delegate
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.KeyPress and event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            QTimer.singleShot(0, self.finish)       # after the list has picked and shut
+        return False
+
+    def finish(self):
+        if isValid(self.box):
+            self.delegate.commitData.emit(self.box)
+            self.delegate.closeEditor.emit(self.box)
+
+
 class ValueDelegate(QStyledItemDelegate):
     """An editable combo for values that have known options; a plain field otherwise.
 
     Editable on purpose. ACE's enums do not cover every value content uses - flags
     combine, and some values in circulation are declared nowhere in ACE - so the list
     suggests rather than restricts.
+
+    The properties `core.choices` names (note 41) have no drop-down: the
+    cell holds the typed number, and a "…" drawn at its right (and beside the field while
+    it is edited, `core.choicewindow.ChoiceEdit`) opens the window of choices
+    (`choose_for`). A value no list holds is kept as typed, as before.
     """
 
     def __init__(self, panel, table):
@@ -76,7 +133,92 @@ class ValueDelegate(QStyledItemDelegate):
             return [(True, "True"), (False, "False")], False
         return value_choices(owner, ty), is_flags(owner, ty)
 
+    def _spec(self, row):
+        rows = self.panel.rows_for(self.table)
+        if row >= len(rows):
+            return None
+        return CH.spec_for(PROPERTY_OWNERS[self.table], rows[row].get("type"))
+
+    def _bits(self):
+        return 64 if self.table == "weenie_properties_int64" else 32
+
+    def editable(self):
+        t = getattr(self.panel, "tables", {}).get(self.table)
+        return t is not None and t.editTriggers() != QAbstractItemView.NoEditTriggers
+
+    def rows_maker(self, spec):
+        """What the window lists, made again whenever it asks (after his own is added):
+        names from the panel's name library, the current project's own treasure tables
+        from the scan the Project service keeps (`choices.project_tables`), never read
+        from its folders here."""
+        lib = self.panel.name_library() if hasattr(self.panel, "name_library") else None
+        names = _Names(lib.lookup) if lib is not None else None
+        project = self.panel._current_project() if hasattr(self.panel, "_current_project") else None
+        survey = getattr(getattr(self.panel, "projects", None), "survey", None)
+        mine = CH.project_tables(survey, project.name) if project is not None else []
+        return lambda: CH.rows_of(spec, names, mine)
+
+    def choose_for(self, row, value=None):
+        """Open the window of choices for this row's property, on `value` (the cell's own
+        number when None); the number chosen, or None."""
+        spec = self._spec(row)
+        if spec is None:
+            return None
+        if value is None:
+            item = self.panel.tables[self.table].item(row, 1)
+            value = _as_number(item.text()) if item is not None else None
+            value = value if isinstance(value, int) and not isinstance(value, bool) else None
+        got = CW.choose(spec, self.rows_maker(spec), value, self.panel, bits=self._bits())
+        if hasattr(self.panel, "redescribe"):
+            self.panel.redescribe()         # a value of his own may have been added or removed
+        return got
+
+    def choose_in_cell(self, row):
+        """The "…" in the cell: the window, and what is chosen into the cell as if typed."""
+        got = self.choose_for(row)
+        if got is not None:
+            item = self.panel.tables[self.table].item(row, 1)
+            if item is not None:
+                item.setText(str(got))
+        return got
+
+    def _dots(self, rect):
+        return QRect(rect.right() - DOTS_WIDTH + 1, rect.top() + 1, DOTS_WIDTH - 1, rect.height() - 2)
+
+    def paint(self, painter, option, index):
+        spec = self._spec(index.row()) if self.editable() else None
+        if spec is None:
+            return super().paint(painter, option, index)
+        opt = QStyleOptionViewItem(option)
+        opt.rect = option.rect.adjusted(0, 0, -DOTS_WIDTH, 0)
+        super().paint(painter, opt, index)
+        but = QStyleOptionButton()
+        but.rect = self._dots(option.rect)
+        but.text = CW.DOTS
+        but.state = QStyle.State_Enabled | QStyle.State_Raised
+        widget = option.widget
+        style = widget.style() if widget is not None else QApplication.style()
+        style.drawControl(QStyle.CE_PushButton, but, painter, widget)
+        return None
+
+    def editorEvent(self, event, model, option, index):
+        if (event.type() == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton
+                and self.editable() and self._spec(index.row()) is not None
+                and self._dots(option.rect).contains(event.position().toPoint())):
+            self.choose_in_cell(index.row())
+            return True
+        if (event.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick)
+                and self.editable() and self._spec(index.row()) is not None
+                and self._dots(option.rect).contains(event.position().toPoint())):
+            return True                       # the press of a click on the "…": no editor opens under it
+        return super().editorEvent(event, model, option, index)
+
     def createEditor(self, parent, option, index):
+        spec = self._spec(index.row())
+        if spec is not None:
+            ed = CW.ChoiceEdit(spec, lambda v, r=index.row(): self.choose_for(r, v), parent, bits=self._bits())
+            ed.picked.connect(lambda _v, e=ed: (self.commitData.emit(e), self.closeEditor.emit(e)))
+            return ed
         choices, flags = self._choices(index.row())
         if flags:
             # A bitfield is several choices in one number, so it gets a tick list
@@ -92,6 +234,8 @@ class ValueDelegate(QStyledItemDelegate):
         # Searchable for the same reason the property list is: CharacterTitleId
         # offers 895 values, and scrolling to one is not a way to find it.
         attach_search(box, "Type to search values")
+        # Enter in the open drop-down list only closes the list: the editor stays open
+        box.view().installEventFilter(_EnterCommits(box, self))
         return box
 
     def _enum_for(self, row):
@@ -101,6 +245,10 @@ class ValueDelegate(QStyledItemDelegate):
         return value_enum_for(PROPERTY_OWNERS[self.table], rows[row].get("type"))
 
     def setEditorData(self, editor, index):
+        if isinstance(editor, CW.ChoiceEdit):
+            current = index.data(Qt.DisplayRole)
+            editor.field.setText("" if current is None else str(current))
+            return None
         if isinstance(editor, FlagEdit):
             editor.set_value(_as_number(index.data(Qt.DisplayRole)))
             return None
@@ -114,7 +262,11 @@ class ValueDelegate(QStyledItemDelegate):
             editor.setEditText("" if current is None else str(current))
 
     def setModelData(self, editor, model, index):
-        if isinstance(editor, FlagEdit):
+        if isinstance(editor, CW.ChoiceEdit) and not editor.spec.flags:
+            # the number as typed: a value no list holds is kept, as a plain cell keeps it
+            model.setData(index, editor.text(), Qt.EditRole)
+            return None
+        if isinstance(editor, (FlagEdit, CW.ChoiceEdit)):
             note = put_flags(editor, model, index)
             if note:
                 self.panel.status.setText(f"Not changed: {note}")
@@ -163,6 +315,7 @@ def _as_number(text):
 
 STOCK = "stock:"                 # ACE's own weenie read: "stock:<WCID>", as Property search's rows
 SQL_TAB = "SQL"
+EVERY_TAB = "Every tab of this weenie"       # the arrow at the end of the sub tabs, while they do not all fit
 PCAP_KIND = "pcap weenies"          # core/baselibbuild.py PCAP: the library's supplement
 WHOSE_PCAP = "The PCAP weenie"
 EDIT_TEMPLATE = "Edit this template"

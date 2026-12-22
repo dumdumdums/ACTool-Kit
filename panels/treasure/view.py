@@ -25,10 +25,11 @@ from PySide6.QtWidgets import (QCompleter, QComboBox, QDialog, QRadioButton, QDo
                                QPushButton, QSpinBox, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
+from core.counting import counted
 from core import pathsay, projectfolders, prompts, safewrite, settings, templateproject
 from core.enums._generated import ENUMS
 from core import rightclick
-from core.roomy import Flow, narrow, scrolling
+from core.roomy import Flow, narrow, scrolling, wrapping_row
 from core.weenie import slots as slotlib
 from core.weenie import treasuretables as tt
 
@@ -414,7 +415,7 @@ class TreasurePanel(QWidget):
                         add_sets(it.sub, child, it)
         add_sets(lay.sets, None, None)
         if lay.tail:
-            node = QTreeWidgetItem([f"Never rolled by ACE: {len(lay.tail)} row(s) after a stray "
+            node = QTreeWidgetItem([f"Never rolled by ACE: {counted(len(lay.tail), 'row')} after a stray "
                                     "\"returns to the level above\" (see Checks)"])
             node.setSizeHint(0, QSize(-1, h))
             self.tree.addTopLevelItem(node)
@@ -652,7 +653,7 @@ class TreasurePanel(QWidget):
         self._changed()
         how = (f"sharing {tt.pct(left)}: {tt.pct(each)} each" if share and left > 0 else
                "at 0: the set was already at 100%" if share else "at 0")
-        said = f"Added {len(new)} row(s) to the set, {how}"
+        said = f"Added {counted(len(new), 'row')} to the set, {how}"
         self.say(said)
         return said
 
@@ -824,7 +825,7 @@ class TreasurePanel(QWidget):
         did = WIELDED_DID if self.table.kind == "wielded" else DEATH_DID
         what = "wielded" if self.table.kind == "wielded" else "death"
         if handoff is None:
-            said = "No Weenie panel to put it on"
+            said = "No weenie tab to put it on"
         else:
             said = handoff.send_look({"name": f"{what} treasure table {t}",
                                       "rows": [("weenie_properties_d_i_d", did, t)]})
@@ -899,7 +900,8 @@ class SlotPicker(QDialog):
             self.slot.addItem(f"{words} - {self.slots.count(bit)}", bit)
         f.addWidget(self.slot)
         self.filter = QLineEdit()
-        self.filter.setPlaceholderText("Filter by name, WCID or coverage")
+        self.filter.setPlaceholderText("Name or WCID")
+        self.filter.setToolTip("Filter by name, WCID or coverage")
         self.filter.setMinimumWidth(120)
         f.addWidget(self.filter)
         v.addWidget(top)
@@ -926,18 +928,17 @@ class SlotPicker(QDialog):
         holder = scrolling(rule)
         holder.setFixedHeight(self.fontMetrics().height() * 4 + 10)
         v.addWidget(holder)
-        bar = QWidget()
-        f = Flow(bar)
+        ticks, ends = [], []
         for text, fn in (("Tick all shown", lambda: self.tick_shown(True)),
                          ("Untick all shown", lambda: self.tick_shown(False)),
                          ("Add ticked to the set", self.add_ticked),
                          ("Close", self.hide)):
             b = QPushButton(text)
             b.clicked.connect(fn)
-            f.addWidget(b)
+            (ends if fn in (self.add_ticked, self.hide) else ticks).append(b)
             if text.startswith("Add"):
                 self.add_btn = b
-        v.addWidget(bar)
+        v.addWidget(wrapping_row(*ends, left=ticks))
         self.said = QLabel(self.slots.problem)
         v.addWidget(self.said)
         self.slot.currentIndexChanged.connect(lambda _i: self.fill())

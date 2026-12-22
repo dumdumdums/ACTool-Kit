@@ -10,6 +10,7 @@ import os
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QListWidgetItem
 
+from core.counting import counted
 from core import placealone, placeedit, placement, placephysics, settings, linkable, prompts
 from core.landblock import landblockfiles
 
@@ -54,8 +55,8 @@ class Editing:
             return
         self.start_building(self.mode())
         if self.mode() is LOOKING and self.landblock is not None:
-            self.say("Locked: things can be looked at and picked, not moved. Choose "
-                     f"\"{MODES[1][1]}\" to edit again.")
+            self.say("Locked: things can be looked at and picked, not moved. Press "
+                     "\"Lock: on\", over the map, to edit again.")
 
     def start_building(self, mode, generator=None):
         """Begin anew: nothing (LOOKING), this landblock's instances, or a generator's
@@ -362,6 +363,17 @@ class Editing:
                     item.setToolTip(getattr(what, "tip", str(what)))
                     item.setSizeHint(ROW)
                     self.checks.addItem(item)
+            at = {it.value("guid"): k for k, it in enumerate(b.items)}
+            for guid, what in self._again_lines(None):      # a fight's start made once
+                k = at.get(guid)
+                if k is None:
+                    continue
+                wcid = b.items[k].value("weenie_Class_Id")
+                item = QListWidgetItem(f"{wcid} {self.name_of(wcid)}: {what} ({b.items[k].where()})")
+                item.setToolTip(what.tip)
+                item.setData(Qt.UserRole, k)
+                item.setSizeHint(ROW)
+                self.checks.addItem(item)
         for i in sorted(self.flagged):
             k = self._item_of(i)
             if k is None:
@@ -583,10 +595,10 @@ class Editing:
         self.anchor_picked = True
         self._edited()
         b.name_step(what[:1].lower() + what[1:], None, None)
-        said = what + (f"; its {n} row(s) relative to it moved with it" if n else
+        said = what + (f"; its {counted(n, 'row')} relative to it moved with it" if n else
                        "; it has no rows relative to it")
         if stay:
-            said += f"; its {stay} row(s) at exact spots stayed where they are"
+            said += f"; its {counted(stay, 'row')} at exact spots stayed where they are"
         if a.guid is not None and self.new_gen is None:
             said += (f". Its own landblock instance 0x{a.guid:08X} is written where it now "
                      "stands by Show SQL and Save as…")
@@ -709,7 +721,7 @@ class Editing:
             self._edited()
             self._did(f"the generator's {said}", before=None, after=None)
             if n:
-                self._say_pick(f"The generator's {said}; its {n} row(s) relative to it moved with it")
+                self._say_pick(f"The generator's {said}; its {counted(n, 'row')} relative to it moved with it")
             return
         k = what[1]
         cell, (x, y, _z), _rot = b.pose(b.items[k])
@@ -736,7 +748,7 @@ class Editing:
         b.delete(gone)
         self.sel_item = None
         self._edited()
-        self._did("taken away", "Taken away" + (f", with {b.dropped - before} link row(s) naming it"
+        self._did("taken away", "Taken away" + (f", with {counted(b.dropped - before, 'link row')} naming it"
                                                 if b.dropped > before else ""), before=gone, after=None)
 
     def duplicate_picked(self):

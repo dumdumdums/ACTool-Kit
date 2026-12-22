@@ -6,6 +6,7 @@ A part of `ProjectsPanel` (its methods), split out of `view.py` (`view.py`'s doc
 says how the panel works).
 """
 import os
+from core.counting import counted
 from core import projects as pj
 from core.pathsay import said as native
 
@@ -34,7 +35,10 @@ class Files:
             return
         folder, rel = got
         name = self.current()
-        changed = self.projects.registry.mark_reference(name, [rel + "/"], on)
+        try:
+            changed = self.projects.registry.mark_reference(name, [rel + "/"], on)
+        except pj.ProjectError as err:
+            return self._refused(err)
         where = os.path.join(folder, rel.replace("/", os.sep))
         self.say((f"{where} is reference: what is in it now, and what lands in it later, raises no "
                   "problem and takes no number." if on else f"{where} is no longer reference.")
@@ -73,17 +77,17 @@ class Files:
             # (a new range for each run, or the range a run touches)
             items = [f"Stretch {r.text()} to cover them" for r in ranges] + [CLAIM_APART]
             pick = self.ask_choice("Add WCIDs to the ranges",
-                                   f"Which range of \"{name}\" takes the {plan.count:,} WCID(s) to add?",
+                                   f"Which range of \"{name}\" takes the {counted(plan.count, 'WCID')} to add?",
                                    items)
             if pick is None:
                 return self.say("No range was changed.")
             if pick < len(ranges):
                 return self._stretch(name, pick, wcids)
-        if not self.confirm("Add WCIDs to the ranges", f"Add {plan.count:,} WCID(s) to the ranges of "
+        if not self.confirm("Add WCIDs to the ranges", f"Add {counted(plan.count, 'WCID')} to the ranges of "
                             f"\"{name}\"?\n\n" + "\n".join(plan.lines())):
             return self.say("No range was changed.")
         done = self.projects.registry.claim_wcids(name, wcids, floor=self.hold_floor)
-        self.say(f"Added {done.count:,} WCID(s) to the ranges of {name}."
+        self.say(f"Added {counted(done.count, 'WCID')} to the ranges of {name}."
                  + (f" {len(done.refused)} refused: inside another project's range." if done.refused else "")
                  + self._joined())
         self.refresh(pick=name)
@@ -101,7 +105,7 @@ class Files:
                             + "\n".join(plan.lines())):
             return self.say("No range was changed.")
         done = reg.stretch_range(name, index, wcids, floor=self.hold_floor)
-        self.say(f"The range is now {done.first:,} to {done.last:,}: {len(done.covered):,} WCID(s) added."
+        self.say(f"The range is now {done.first:,} to {done.last:,}: {counted(len(done.covered), 'WCID')} added."
                  + (f" {len(done.refused)} refused: inside another project's range." if done.refused else "")
                  + self._joined())
         self.refresh(pick=name)

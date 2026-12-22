@@ -8,6 +8,7 @@ change in behaviour.
 import copy
 import os
 
+from core.counting import counted
 from core.landblock import landblockfiles
 from core import (baseace, placeedit, placeland, placement, placephysics, placescenery,
                   settings, places as places_mod)
@@ -83,7 +84,7 @@ class LandblockShown:
         self.want_spells.emit()             # the Traps tab's spell lists, from the portal dat
         rows = got["landblocks"]
         dungeons = sum(1 for r in rows if r[1] == cells.DUNGEON)
-        self.say(f"{dungeons:,} dungeon landblock(s); {len(rows) - dungeons:,} more with "
+        self.say(f"{counted(dungeons, 'dungeon landblock')}; {len(rows) - dungeons:,} more with "
                  f"cells (the insides of buildings, or no LandblockInfo). Pick one.")
         if self.landblock is not None:
             # one was opened while the dats were still being read (base ACE's list, or a
@@ -128,6 +129,7 @@ class LandblockShown:
             self.relayout()        # no plan is coming to make what is edited: make it here
             self._update_edit_state()
             self._say_landblock()
+            self.fit()                      # opened: framed; not again on later edits
             return
         self.say(f"Reading landblock {self.dungeon_names.label(lb)}…")
         self.want_plan.emit(lb, self._spots())
@@ -161,8 +163,8 @@ class LandblockShown:
                      f"under the roof): drawn dimmed, not offered to build on")
         # the landblock's name goes in front when it is said (_say_landblock): a name
         # typed or found later is then said too
-        counted = len(plan.cells) - len(getattr(plan, "past", ()))
-        self.plan_said = f"{counted:,} cells{refused}, {len(plan.levels)} level(s)" + shell
+        cells = len(plan.cells) - len(getattr(plan, "past", ()))
+        self.plan_said = f"{cells:,} cells{refused}, {counted(len(plan.levels), 'level')}" + shell
         land = getattr(plan, "land", None)
         self.plan_land_said = ""
         if land is not None:                 # open land (core/placeland.py)
@@ -255,12 +257,12 @@ class LandblockShown:
         if self.building is not None and not self.building.changed():
             self.building = None              # built again from what is now loaded
         n = len(got.instances) + len(got.generators)
-        note = f"; {len(got.problems)} problem(s): {got.problems[0]}" if got.problems else ""
+        note = f"; {counted(len(got.problems), 'problem')}: {got.problems[0]}" if got.problems else ""
         if shown is not None and self.base_shown is None:
             note += "; " + self.base_said     # base's rows went: this file replaces them
         self.relayout()
-        self.say(f"Read {len(got.instances):,} landblock instance(s) and "
-                 f"{len(got.generators):,} generator row(s){note}" if n or note
+        self.say(f"Read {counted(len(got.instances), 'landblock instance')} and "
+                 f"{counted(len(got.generators), 'generator row')}{note}" if n or note
                  else "Nothing placed in that SQL")
 
     def clear_placements(self):
@@ -314,7 +316,7 @@ class LandblockShown:
             return ""
         if baseace.library() is None:
             return baseace.library_said()
-        return "Base ACE is not available to this panel."
+        return "Base ACE is not available here."
 
     def _gate(self):
         """Show the Landblock page's tools or, with no landblock folder known, the
@@ -398,7 +400,7 @@ class LandblockShown:
                 and not self.told_no_folders:
             self.told_no_folders = True
             said += ("; generators are drawn without what they spawn until a weenie folder "
-                     "is set (Folders \u25b8 Weenie folder)")
+                     "is set (Folders \u25b8 Other folders (optional) \u25b8 Weenie folder)")
         note = self._land_note()
         self.say(said + (f"; {note}" if note else ""))
         self.landblock_line = self.said
@@ -426,7 +428,7 @@ class LandblockShown:
         bad = (f"; {len(got.unread):,} did not read whole ({os.path.basename(got.unread[0][0])}: "
                f"{got.unread[0][1]})") if got.unread else ""
         where = self.baseace.said(baseace.LANDBLOCKS).split(": ", 1)[-1]
-        self.say(f"Base ACE: {len(got.where):,} landblocks in {got.files:,} file(s), from "
+        self.say(f"Base ACE: {len(got.where):,} landblocks in {counted(got.files, 'file')}, from "
                  f"{where}{bad}")
         self._want_base_file()
         self.copy_when_listed()             # a Make project copy asked before the listing came is made now

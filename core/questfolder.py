@@ -14,7 +14,8 @@ the shelf Explorer ▸ Quests (`shelf`); the second, "Quest rows" (the quest fil
 Quests/Events SQL Editor's (`core/questrows.py`, step 7).
 
 **A quest's path** (`quest_path`) is what the row and its tab are found by: the NPC's file for a
-quest an NPC of the project gives (one graph an NPC, `quests._join`), else the quest's own row file,
+quest an NPC of the project gives (one graph an NPC, `quests._join`; a quest a second NPC finishes is its giver's,
+the finisher's file finding it too, `finds`), else the quest's own row file,
 else `QUEST_KEY` and its name (a kill quest string no NPC uses, with no file of its own). Every
 quest of a reading has a path of its own.
 
@@ -45,6 +46,7 @@ TAB = "Quest"                           # the middle part a quest opens in (`met
 QUEST_KEY = "quest:"                    # a quest's path when it has no file of its own
 NO_NPC = "no NPC"
 ROW = "{name} · {kind} · {npc}"
+FINISHED_BY = " \u2192 "                # "<quest> · <kind> · <giver> → <finisher>" ("A second NPC")
 NO_PROJECT = "No project: pick one with the Project picker on the top bar, and its quests are listed here."
 NONE_FOUND = "No quests in {name}'s folders yet. + New ▸ Quest… starts one."
 OPEN = "Open"
@@ -62,11 +64,20 @@ def quest_path(reading, g):
     return QUEST_KEY + g.name
 
 
+def finds(reading, g, path):
+    """Whether `path` is a file of quest `g`: its own path, or its second NPC's file ("A second NPC")."""
+    f = reading.facts.get(g.finisher) if g.finisher else None
+    return bool(path) and os.path.normpath(path) in {quest_path(reading, g)} | (
+        {os.path.normpath(f.path)} if f is not None and f.path else set())
+
+
 def quests_of(reading):
     """The rows for the Explorer: one per quest of the reading, in its order."""
     from core.encounter import quests as Q
     return [((), "", ROW.format(name=g.name, kind=Q.KIND_WORDS[Q.shape_of(g)],
-                                npc=reading.label(g.npc) if g.npc else NO_NPC), quest_path(reading, g))
+                                npc=(reading.label(g.npc) if g.npc else NO_NPC)
+                                + (FINISHED_BY + reading.label(g.finisher) if g.finisher else "")),
+             quest_path(reading, g))
             for g in reading.quests]
 
 

@@ -165,7 +165,7 @@ PLACES = (
           "the dat's ClothingBases, and a look you save is written into it, live on the server at once.",
           "The CustomClothingBase mod's folder"),
     Place(WEENIES, "Weenie folder", FOLDER,
-          "The weenies the Weenie panel lists, and whose names name the Appearance editor's "
+          "The weenies the Library lists, and whose names name the Appearance editor's "
           "Setups, models and textures.",
           "The weenie folder"),
     Place(EXTRAWEENIES, "Extra weenie folders", FOLDER,
@@ -296,9 +296,20 @@ def short(path, room=32):
     return "…" + sep + tail
 
 
+def menu_path(key):
+    """Where a place is set, as its rows stand in the Folders menu: "Folders \u25b8 Client portal dat",
+    "Folders \u25b8 Other folders (optional) \u25b8 Weenie folder"."""
+    return "Folders \u25b8 " + ("" if key in MAIN else f"{OTHER_TITLE} \u25b8 ") + BY_KEY[key].label
+
+
 def hint(key):
     """Which Folders entry sets a place, in words a status line can carry."""
-    return f"set it in Folders \u25b8 {BY_KEY[key].label}"
+    return f"set it in {menu_path(key)}"
+
+
+def to_begin():
+    """What a screen that can do nothing without the client's dat says, and no more: what to set and where."""
+    return f"Set the client's portal dat to begin: Folders \u25b8 {BY_KEY[DAT].label}"
 
 
 def said(key, what, path=""):

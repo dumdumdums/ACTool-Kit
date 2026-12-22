@@ -26,7 +26,7 @@ from core.projects import norm
 
 _HOLDERS = weakref.WeakSet()
 
-PANEL_WHERE, TAB_WHERE = "the Weenies panel", "its weenie tab"
+PANEL_WHERE, TAB_WHERE = "the weenie's tab", "its weenie tab"
 REFUSED = "{file} has changes not saved in {where}: save them, or Edit ▸ Discard changes…, there first."
 OVERTAKEN_TITLE = "Save over it?"
 OVERTAKEN = ("{file} was saved from {where} after this weenie was opened here.\n\n"

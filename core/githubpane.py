@@ -51,6 +51,7 @@ from PySide6.QtCore import QTimer, Qt, QUrl
 from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidget,
                                QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea, QVBoxLayout,
                                QWidget)
+from .counting import counted
 from core import baselib, baseupdate, emotefiles
 from core import safewrite
 from core import github, githubhistory, githubsignin, githubsync, githubuse, githubwindows
@@ -522,7 +523,7 @@ class GitHubPane(QWidget):
             kept = {p: s for p, s in link.files.items() if p in local or not p.startswith(
                 (githubsync.MOD_FOLDER + "/", githubsync.ENCOUNTERS + "/", githubsync.QUESTS + "/"))}
             n = githubsync.changed_here(githubsync.Link(link.repo, link.branch, link.commit, kept), local)
-        row.setText(f"{name}: {link.repo} · " + (f"{n} file(s) changed here since the last upload" if n
+        row.setText(f"{name}: {link.repo} · " + (f"{counted(n, 'file')} changed here since the last upload" if n
                                                   else "nothing changed here since the last upload"))
 
     # ---- the questions put to the user (each replaced by a test) -------------------------
@@ -605,6 +606,23 @@ class GitHubPane(QWidget):
                 return True
         return False
 
+    def _keep_link(self, name, link):
+        """The version the folder is level with, kept; when it cannot be, said in a box - the files
+        are where they should be by now, and the next step would compare them all as changed."""
+        try:
+            githubsync.keep_link(name, link)
+        except OSError as err:
+            self.tell("Not remembered", f"Everything was done, but which version {name} is level with could not be "
+                                        f"remembered: {err.strerror or err}.")
+
+    def _take_project_file(self, name, root, pf, parts):
+        """The repo's project file taken (`githubsync.apply_project_file`), what could not be kept said."""
+        try:
+            githubsync.apply_project_file(self.projects.registry, name, root, pf, parts)
+        except OSError as err:
+            self.tell("Not all taken", f"The project file's ranges and lists for {name} could not all be kept: "
+                                       f"{err.strerror or err}.")
+
     def _github_failed(self, title, error, repo):
         """Say a repo step's failure. With a browser sign-in, a repo not found or not
         written to is most likely one AC Toolkit has not been let use: the window says so
@@ -672,8 +690,8 @@ class GitHubPane(QWidget):
                                   lambda job: githubsync.upload(client, token, remote, chosen, note, job))
         if error:
             return self._github_failed("Not uploaded", error, remote.repo)
-        githubsync.keep_link(project.name, new)
-        self.say(f"Uploaded {len(chosen)} file(s) to {remote.repo} as a new version: \"{note}\"."
+        self._keep_link(project.name, new)
+        self.say(f"Uploaded {counted(len(chosen), 'file')} to {remote.repo} as a new version: \"{note}\"."
                  + (f" {len(changes) - len(chosen)} left out." if len(chosen) < len(changes) else ""))
         self.fill_github()
 
@@ -781,9 +799,9 @@ class GitHubPane(QWidget):
         if error:
             return self.tell("Not attached", error)
         if pf is not None:
-            githubsync.apply_project_file(self.projects.registry, project.name, root, pf, parts)
-        githubsync.keep_link(project.name, githubsync.level(remote))
-        said = (f"Attached {project.name} to {remote.repo}: {count} file(s) written"
+            self._take_project_file(project.name, root, pf, parts)
+        self._keep_link(project.name, githubsync.level(remote))
+        said = (f"Attached {project.name} to {remote.repo}: {counted(count, 'file')} written"
                 + (f"; the project file set {githubsync.summary(pf)}." if pf is not None else
                    "; the repo has no project file, so no ranges were set."))
         self._said_first(said, project.name, root)
@@ -805,7 +823,7 @@ class GitHubPane(QWidget):
             return self._github_failed("Not attached", error, repo)
         remote = compared.remote
         if compared.same():
-            githubsync.keep_link(project.name, githubsync.level(remote))
+            self._keep_link(project.name, githubsync.level(remote))
             return self._said_first(f"Attached {project.name} to {remote.repo}: every file is the same in your "
                                     "folder and in the repo, so nothing was written.", project.name, root)
         window = githubwindows.CompareWindow(project.name, compared, self)
@@ -817,10 +835,10 @@ class GitHubPane(QWidget):
             return self.say(f"Not attached: nothing was written, and {project.name} has no repo.")
         n = len(compared.only_here) + len(compared.only_repo) + len(compared.different)
         if choice == githubwindows.KEEP_MINE:
-            githubsync.keep_link(project.name, githubsync.level(remote))
+            self._keep_link(project.name, githubsync.level(remote))
             return self._said_first(f"Attached {project.name} to {remote.repo}, keeping your folder: nothing was "
-                                    f"written, and the {n} file(s) that differ go to {remote.repo} at your next "
-                                    "Upload….", project.name, root)
+                                    f"written, and the {counted(n, 'file that differs goes', 'files that differ go')} "
+                                    f"to {remote.repo} at your next Upload….", project.name, root)
         # his: asked once more, before anything is written or attached
         if not self.confirm(githubwindows.TAKE_THEIRS, self.taking_said(project.name, compared)):
             return self.say(f"Not attached: nothing was written, and {project.name} has no repo.")
@@ -962,10 +980,10 @@ class GitHubPane(QWidget):
         repo = compared.remote.repo
         ranges = pf in compared.different or pf in compared.only_repo
         if n:
-            text = f"Replace {n} file(s) in {name} with {repo}'s" + (f", and add the {m} file(s) only in the repo"
-                                                                     if m else "") + "? Your copies go to the bin."
+            text = f"Replace {counted(n, 'file')} in {name} with {repo}'s" + (
+                f", and add the {counted(m, 'file')} only in the repo" if m else "") + "? Your copies go to the bin."
         elif m:
-            text = f"Add the {m} file(s) only in {repo} to {name}? None of your files is replaced."
+            text = f"Add the {counted(m, 'file')} only in {repo} to {name}? None of your files is replaced."
         else:
             text = f"Take {repo}'s ranges for {name}? No file is written."
         return text + (f" {repo}'s ranges are then asked about where they run into another project's."
@@ -1019,9 +1037,9 @@ class GitHubPane(QWidget):
             self.projects.reread(project.name)
             return self.tell("Get the latest stopped", error)
         if pf is not None:
-            githubsync.apply_project_file(self.projects.registry, project.name, root, pf, parts)
-        githubsync.keep_link(project.name, githubsync.level(latest.remote))
-        said = (f"Took the latest from {latest.remote.repo}: {len(done)} file(s) changed." if done else
+            self._take_project_file(project.name, root, pf, parts)
+        self._keep_link(project.name, githubsync.level(latest.remote))
+        said = (f"Took the latest from {latest.remote.repo}: {counted(len(done), 'file')} changed." if done else
                 f"{project.name} is level with {latest.remote.repo}: nothing to take.")
         if pf is not None:
             said += f" The project file changed and was taken: {githubsync.summary(pf)}."
@@ -1190,7 +1208,8 @@ class GitHubPane(QWidget):
         if not self.confirm(githubwindows.STEP_BACK.rstrip("…"),
                             f"Restore {project.name} to the upload of {upload.when} "
                             f"(\"{upload.first_line() or 'no note'}\")?\n\n"
-                            f"{len(takes)} file(s) in its folder change" + (f": {', '.join(bits)}" if bits else "")
+                            f"{counted(len(takes), 'file')} in its folder "
+                            f"{'changes' if len(takes) == 1 else 'change'}" + (f": {', '.join(bits)}" if bits else "")
                             + ". Every file replaced or removed goes to the bin first."
                             + (" The project's ranges and lists are set as that upload had them." if
                                step.latest.project_changed else "")
@@ -1220,10 +1239,10 @@ class GitHubPane(QWidget):
             self.tell("Restore stopped", self._needs_github(error))
             return False
         if pf is not None:
-            githubsync.apply_project_file(self.projects.registry, project.name, root, pf, parts)
-        githubsync.keep_link(project.name, githubsync.level(step.head))
-        said = (f"Restored {project.name} to the upload of {upload.when}: {len(done)} file(s) changed, the old "
-                "ones in the bin" + ("; the project file's ranges taken" if pf is not None else "")
+            self._take_project_file(project.name, root, pf, parts)
+        self._keep_link(project.name, githubsync.level(step.head))
+        said = (f"Restored {project.name} to the upload of {upload.when}: {counted(len(done), 'file')} changed, the "
+                f"old ones in the bin" + ("; the project file's ranges taken" if pf is not None else "")
                 + ". It goes to GitHub as a new version at your next Upload.")
         self._after_restore(githubhistory.written(step, root), said, project.name)
         return True

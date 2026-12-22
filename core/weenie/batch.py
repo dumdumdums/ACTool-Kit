@@ -91,6 +91,7 @@ import copy
 import os
 from dataclasses import dataclass, field
 
+from ..counting import counted
 from .. import projectsql
 from ..propmeta import ENUMS
 from .identity import filename_for, suggest_class_name, trim_name
@@ -341,7 +342,7 @@ def body_creature_type(heritage):
     """The CreatureType a body of this heritage has: the NPC Builder's own rule
     (`core.npc.race_creature_type` picks in `CHOSEN_CREATURE_TYPES`: Gear Knight,
     Empyrean, Penumbraen -> Shadow, Undead), else Human, which the shipped library's stock
-    NPCs of every other heritage carry (80% or more; panels/npcbuilder/CLAUDE.md, "Creature
+    NPCs of every other heritage carry (80% or more; docs/NPC Builder.md, "Creature
     types"). A Lugian is Human there too: its four stock NPCs are."""
     from ..npc import CHOSEN_CREATURE_TYPES
     return CHOSEN_CREATURE_TYPES.get(heritage, HUMAN)
@@ -455,7 +456,7 @@ class Plan:
 
 def wcids(spec, lk):
     """The WCID of each copy: first + k * step, but a number that is taken (a file in an assigned
-    folder, ACE-World's own weenie, a range of another project) or that
+    folder, a project's Plan, ACE-World's own weenie, a range of another project) or that
     ACE's recipes read as a stock item (`core.projects.recipe_alias`) is passed over, a step at a
     time, as "next free" does. A number outside 1 to MAX_WCID, or a
     step of 0, is left as it is (`check` says so). the first copy skips as well."""
@@ -549,10 +550,11 @@ class Lookup:
     in_folder            {wcid: [paths]} the target folder's own weenies
     class_names          {class name: wcid} taken in the folder and the registry
     exists(path)         whether a file is there
+    planned(wcid)        (project, row name) of a project's Plan holding it, no file yet, or None
     """
 
     def __init__(self, who_has=None, stock_name=None, project="", ranges=None,
-                 other_range=None, in_folder=None, class_names=None, exists=None):
+                 other_range=None, in_folder=None, class_names=None, exists=None, planned=None):
         self.who_has = who_has or (lambda wcid: [])
         self.stock_name = stock_name or (lambda wcid: None)
         self.project, self.ranges = project, ranges or []
@@ -560,12 +562,16 @@ class Lookup:
         self.in_folder = in_folder or {}
         self.class_names = class_names or {}
         self.exists = exists or os.path.exists
+        self.planned = planned or (lambda wcid: None)
 
     def taken(self, wcid):
-        """Whether a copy passes over this number: a file in an assigned folder has it, it is
+        """Whether a copy passes over this number: a file in an assigned folder has it, a
+        project's Plan holds it (`core/projectplan.py`), it is
         ACE-World's own, it is in another project's range, or ACE's recipes read it as a stock item.
         The target folder's own files (`in_folder`) are not passed over: a copy there is warned of
         and asks "Replace files?" as before."""
+        if self.planned(wcid):
+            return True
         return bool(self.who_has(wcid) or self.stock_name(wcid) is not None
                     or self.other_range(wcid) or _alias(wcid))
 
@@ -655,7 +661,7 @@ def check(src, spec, rows, lk):
                          "match, in ACE's own spelling.")
     own = _self_refs(src)
     if own:
-        notes.append(f"{own} row(s) name this weenie's own WCID ({src.class_id}) as another "
+        notes.append(f"{counted(own, 'row names', 'rows name')} this weenie's own WCID ({src.class_id}) as another "
                      "weenie; in the copies they still name the original.")
     return notes
 

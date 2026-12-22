@@ -6,7 +6,7 @@ pick"). No Qt here: the window asks for the file and opens the tab (`shell/frame
 
 - an EmoteScript file by its ".es" ending, as the EmoteScript tab's own Open a file… and the ES
   folder take one (`core/esfiles.py`, `SUFFIX`);
-- every `.sql` by its statements, through `core.projectsql.classify_file`, the reader a project's
+- every `.sql`, and a blank placeholder's file (`core.folderwalk.PLACEHOLDER`), by its statements, through `core.projectsql.classify_file`, the reader a project's
   folders are sorted by (never by the folder's name): the table of its first INSERT, or with none
   its first DELETE. `weenie` is a weenie, `landblock_instance` (and its links) a landblock,
   `recipe`/`cook_book` a recipe, `treasure_wielded`/`treasure_death` a treasure table, `quest` a
@@ -35,7 +35,8 @@ _BY_TABLE = {"weenie": WEENIE, "landblock_instance": LANDBLOCK, "landblock_insta
              "encounter": SPAWNS, "spell": SPELL}
 _BY_KIND = {S.RECIPE: RECIPE, S.TREASURE: TREASURE, S.QUEST: QUEST, S.EVENT: EVENT}
 
-FILTER = "Files the toolkit opens (*.sql *.es);;SQL (*.sql);;EmoteScript (*.es);;All files (*)"
+FILTER = ("Files the toolkit opens (*.sql *.es *.placeholder);;SQL (*.sql);;EmoteScript (*.es);;"
+          "Blank placeholders (*.placeholder);;All files (*)")
 NOT_A_KIND = "{file} was not opened: {what}. The toolkit opens weenies, landblocks, recipes, treasure " \
              "tables, quest rows, events and EmoteScript files."
 

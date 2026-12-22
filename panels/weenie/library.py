@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QListWidget,
                                QListWidgetItem, QPlainTextEdit, QPushButton,
                                QSplitter, QTabWidget, QVBoxLayout, QWidget)
 
+from core.counting import counted
 from core import rightclick, settings, theme
 from core.search import score
 from core.weenie import emotedocs
@@ -230,7 +231,7 @@ class EmoteLibrary(QTabWidget):
         self.snippets.set_rows(rows)
         self.snippet_folder = folder
         self.snippets.note.setText(
-            f"{len(rows)} snippet(s) in {os.path.basename(folder) or folder}"
+            f"{counted(len(rows), 'snippet')} in {os.path.basename(folder) or folder}"
             if rows else "No .es files in that folder")
         return len(rows)
 

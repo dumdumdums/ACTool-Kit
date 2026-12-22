@@ -295,8 +295,8 @@ def _check_branches(weenie):
                     out.append(Finding(
                         ERROR,
                         f"{tname} branches to {where} with quest {msg!r}, and the "
-                        f"{named[0][0]} set(s) here carry {have_q} instead - so "
-                        f"this branch finds nothing. The two have to read the same.",
+                        f"{named[0][0]} {'set here carries' if len(named) == 1 else 'sets here carry'} {have_q} "
+                        f"instead - so this branch finds nothing. The two have to read the same.",
                         i, "EmoteManager.GetEmoteSet"))
                 else:
                     out.append(Finding(

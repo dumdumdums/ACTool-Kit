@@ -385,6 +385,22 @@ def sync_files(sql_paths, bin=None):
     return out
 
 
+def would_write(pairs):
+    """How many `.es` copies saving these files would write: `pairs` is [(path, the SQL text)];
+    a file that is not a weenie, or has no emotes and no copy, counts none. Worked out before
+    anything is written, the number `sync_files` then makes true."""
+    from .weenie import sqlread
+    n = 0
+    for path, text in pairs:
+        try:
+            w = sqlread.parse(text.replace("\r\n", "\n"), path)
+        except Exception:                # noqa: BLE001  a quest, an event, a fight file: no .es
+            continue
+        if plan(path, w.emotes).action == "write":
+            n += 1
+    return n
+
+
 def passed_by(done):
     """[(the .es path, why)] for what `sync_files` did not write: for a panel's list of
     files passed by."""

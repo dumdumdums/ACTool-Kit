@@ -88,7 +88,7 @@ class Unsaved:
             except Exception:
                 continue
             if key in held:
-                return next((t for t, *_ in self._alive({entry[4]})), None) or "another panel"
+                return next((t for t, *_ in self._alive({entry[4]})), None) or "another tab"
         return None
 
     def pending(self, within=None):

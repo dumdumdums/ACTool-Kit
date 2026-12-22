@@ -205,7 +205,10 @@ the generator counts and the emote set picking; the rest:
   creature is a human (Setup 0x02000001 and its tables) with the Stopgap
   controller's attributes, vitals, skills and body parts and a plain creature's
   physics (ACE-World's 7 Drudge Skulker: PhysicsState ReportCollisions and
-  Gravity, Stuck), level 1, but not Attackable. Its WCID comes from the project's
+  Gravity, Stuck), level 1, but not Attackable - except a Scripted fight's wave or boss
+  creature, made Attackable (`attackable`, decision 4: "/smite all"
+  kills only a creature that is Attackable, `Command/Handlers/AdminCommands.cs:719`,
+  so a fight of placeholders could not be played through). Its WCID comes from the project's
   Placeholders band where it has one, else from the band of what it stands in
   for, and its file goes into the project's Weenies/Placeholders folder
   (`core/projectfolders.py`): the author's, "create a placeholders folder and
@@ -214,7 +217,8 @@ the generator counts and the emote set picking; the rest:
   each helper is a Creature because the mechanic needs one - a monster's
   awareness for the checker and the counters, a creature's own quest registry or
   a creature generator's regeneration for the generators - and wears the human
-  Setup his do; none is seen but in `/adminvision` or can be attacked):
+  Setup his do; none is seen but in `/adminvision` or can be attacked, but the
+  arrival generator given a line, drawn tiny instead, below):
   - *Starts when a player arrives* (`arrival_start`; his "Room 1 Start Gen" and
     "Room 1 Start"). The checker is the player check's, waking on a player
     (above). The creature it wakes for is the emote's target
@@ -230,9 +234,40 @@ the generator counts and the emote set picking; the rest:
     sends the start signal and stamps the mark (StampMyQuest, kept in the
     creature's memory: `QuestManager.cs:33, 144-167, 484-488`); the off signal
     erases it (`:407-430`). A zero-delay set runs to its end at once
-    (`EmoteManager.cs:1623-1640`). It keeps one checker: the row is made on top
-    of the generator (where_Create OnTop: `Entity/GeneratorProfile.cs:297-298,
-    418-426`, no slope check, unlike Specific `:346`).
+    (`EmoteManager.cs:1623-1640`). **The line told to players** (the "and says"
+    text, when one is typed) is a LocalBroadcast from the generator, sent to
+    every player whose client knows the generator (`EmoteManager.cs:849-853`,
+    `WorldObject_Networking.cs:1415-1445`) - but skipped for each player while
+    the sender has Visibility true, unless the player is in `/adminvision`
+    (`:1439-1440`). A Visibility generator's line reached no player, so a
+    generator given a line is not hidden by Visibility: it is drawn at a
+    hundredth of its size (DefaultScale 0.01), with UiHidden and the Setup his
+    own Room 1 controller uses (0x02000D79), as the Scripted fight's Taunt
+    Controller and ender are (`fightchance.make_controller`, `fightends`). A
+    DirectBroadcast could not do it: the set runs on hearing the checker's
+    signal, so its target is the checker (`Landblock.cs:986-999`,
+    `EmoteManager.cs:2056-2059`), not a player (`:327-334` sends only to a
+    player target). Nothing else Visibility does touches it (`grep` at
+    7aab12b: tracking, broadcasts, combat pets' targets, which skip it as not
+    Attackable anyway, `CombatPet.cs:108`). With no line typed the generator is
+    written as before, Visibility and all. It keeps one checker, made 0.05 m above the
+    generator: the row is where_Create Specific (4)
+    with obj_Cell_Id 0 and origin_Z 0.05 (`CHECKER_LIFT`), which ACE reads as an offset
+    from the generator's Location (`Spawn_Specific`, `Entity/GeneratorProfile.cs:
+    321-350` at 7aab12b: no ObjCellId, so `Generator.Location` plus OriginX/Y/Z,
+    turned by the generator's rotation under use_generator_rotation_offset, on by
+    default, `Managers/PropertyManager.cs:608`; an offset straight up is not changed by
+    a turn about the vertical; the facing the row's angles, W 1, times the
+    generator's only for GeneratorType Relative; then VerifyLandblock and, outdoors,
+    VerifyWalkableSlope, `:346`, `:428-447`). OriginX and OriginY are written 0, not
+    left out: `Location.PositionX + Biota.OriginX ?? 0` adds before the `??`, so a
+    null offset would put the checker at x 0 (`:344`). It was OnTop (`Spawn_Default`,
+    `:296-299, 419-427`: the generator's own Location): a Start Gen with a line was
+    read standing 0.0003 m under the floor after its first spawn, where a full-size body is
+    refused in strips of the room, so its later checkers were never made and the
+    fight started once a landblock load. A fight saved before this keeps OnTop until
+    saved again; the Landblock editor warns where that row will not be made again
+    (`core/placeworld.py`, `start_checker`).
   - *Counts the players in an area* (`count_players`). The generator scatters counters within its
     GeneratorRadius (float 43) of itself (where_Create Scatter,
     `GeneratorProfile.cs:288-289, 352-393`). A counter is a checker whose
@@ -375,6 +410,7 @@ from ..weenie.identity import camel
 from . import draft as D
 from . import model as M
 from . import wiring as W
+from . import unseen as U
 
 _PI, _PB, _PF = D._PI, D._PB, D._PF
 _PS, _PD = D._PS, D._PD
@@ -1050,20 +1086,23 @@ PLACEHOLDER = "Placeholder"           # its Template: the Project panel counts i
 # Weenies/Placeholders folder (`Draft.path_of`, `core/projectfolders.py`)
 
 
-def placeholder(d, at, name, kind="creature", count=1):
+def placeholder(d, at, name, kind="creature", count=1, attackable=False):
     """A stub weenie under `name`, spawned by `at`: a real, loadable weenie that
-    expects to be saved over (module docstring)."""
+    expects to be saved over (module docstring). `attackable`: a Scripted fight's wave or boss creature, which
+    can be killed (Attackable True); any other placeholder cannot."""
     if kind not in STUB_KINDS:
         raise ValueError("A placeholder is a creature or an item.")
     name = str(name or "").strip()
     if not name:
         raise ValueError("Give the placeholder the name the real weenie will have.")
     if kind == "creature":
-        w = _creature(d, name, STUB_CREATURE_INTS, STUB_CREATURE_BOOLS,
+        bools = [(k, True) if k == "Attackable" and attackable else (k, v) for k, v in STUB_CREATURE_BOOLS]
+        w = _creature(d, name, STUB_CREATURE_INTS, bools,
                       _BOTH_FLOATS + [("HeartbeatInterval", 5)], CHECK_GEN_SKILLS, [b[0] for b in _BODY], True,
                       kind=(PLACEHOLDERS, CREATURES), label=PLACEHOLDER)
-        what = ("a human at level 1 that cannot be attacked (Attackable False), so a stand-in cannot be killed "
-                "and trip a deaths counter")
+        what = ("a human at level 1 that can be attacked (Attackable True), so the fight can be played through"
+                if attackable else "a human at level 1 that cannot be attacked (Attackable False), so a stand-in "
+                "cannot be killed and trip a deaths counter")
     else:
         w = d.new_weenie(name, GENERIC, kind=(PLACEHOLDERS, ITEMS), label=PLACEHOLDER)
         for table, owner, values in ((D.INT, _PI, STUB_ITEM_INTS), (D.BOOL, _PB, STUB_ITEM_BOOLS),
@@ -1073,8 +1112,8 @@ def placeholder(d, at, name, kind="creature", count=1):
         what = "an item that can be picked up, looking like Base ACE's Hulking Rabbit Pelt"
     d.stubs[w.class_id] = kind
     said = [f"A placeholder {d.label(w.class_id)}: {what}. It is a real weenie the server loads, "
-            f"written to {d.path_of(w.class_id)} with the rest of the draft; open it in the Weenie "
-            f"panel and save the real {kind} over it, and it stops being a placeholder."]
+            f"written to {d.path_of(w.class_id)} with the rest of the draft; open it in a weenie "
+            f"tab and save the real {kind} over it, and it stops being a placeholder."]
     if at is not None:
         said += D.add_spawn(d, at, w.class_id, int(count))
     return said
@@ -1125,12 +1164,12 @@ def creature_regen(d, at, every=CREATURE_REGEN):
             f"{float(every):g} seconds while it lives (RegenerationInterval {float(every):g})."]
 
 
-def _weenie_or_stub(d, wcid, name, kind):
+def _weenie_or_stub(d, wcid, name, kind, attackable=False):
     """The weenie picked, or a placeholder made now under the name given."""
     if wcid is not None:
         return [], int(wcid)
     before = set(d.new)
-    said = placeholder(d, None, name, kind)
+    said = placeholder(d, None, name, kind, attackable=attackable)
     return said, next(iter(set(d.new) - before))
 
 
@@ -1150,11 +1189,37 @@ def hear_stop_event(d, at, signal, event, radius=RADIUS):
     return hear_event(d, at, signal, event, False, radius)
 
 
-def add_child(d, at, how=SPAWN, wcid=None, name="", kind="creature", count=1, chance=1.0, close=False):
+def wave_generator(d, at):
+    """Whether `at` is a wave's generator, or a wave's further group's (`waves`' roles "wave N", "group N B")."""
+    rec = d.made_by.get(at) if at is not None else None
+    parts = str(rec.get("role") or "").split() if isinstance(rec, dict) else []
+    return (len(parts) == 2 and parts[0] == "wave" and parts[1].isdigit()) or (
+        len(parts) == 3 and parts[0] == "group" and parts[1].isdigit())
+
+
+def boss_generator(d, at):
+    """Whether `at` is a fight's boss generator: a signal generator (the "signal" template's record in `Draft.made_by`)
+    hearing the signal a waves holder sends when its last wave is dead - the test `fightsteps.work_out` names the
+    "Boss" step by, so the form's boss generator and one made by hand on the boxes are the same."""
+    rec = d.made_by.get(at) if at is not None else None
+    if not isinstance(rec, dict) or rec.get("template") != "signal":
+        return False
+    heard = M.signal_key(str((rec.get("values") or {}).get("signal") or ""))
+    return bool(heard) and any(
+        isinstance(r, dict) and r.get("role") == "holder" and heard == M.signal_key(
+            str((r.get("values") or {}).get("finished_signal") or ""))
+        for r in d.made_by.values())
+
+
+def add_child(d, at, how=SPAWN, wcid=None, name="", kind="creature", count=1, chance=1.0, close=False,
+              attackable=False):
     """One "+ Add" of a creature or an item: the weenie `wcid`, or a placeholder
     named `name` when it is None; under `at` as a spawn row or as a drop on
-    death; with no `at`, it is where a new tree starts."""
-    said, wcid = _weenie_or_stub(d, wcid, name, kind)
+    death; with no `at`, it is where a new tree starts. `attackable`: its placeholder Attackable (`placeholder`);
+    one under a wave's generator or a fight's boss generator always is (`wave_generator`, `boss_generator`),
+    so a wave or boss built by hand on the boxes writes what the form writes."""
+    attackable = attackable or wave_generator(d, at) or boss_generator(d, at)
+    said, wcid = _weenie_or_stub(d, wcid, name, kind, attackable)
     if at is None:
         d.start = wcid
         return said
@@ -1198,10 +1263,13 @@ def _text(text):
     return text
 
 
-def hear_say(d, at, signal, text, radius=RADIUS):
+def hear_say(d, at, signal, text, radius=RADIUS, show=False):
+    """`show`: a weenie hidden with Visibility is drawn tiny instead (`unseen.after_line`;
+    the builder's own always is), so players see the line."""
     text = _text(text)
-    return _hears(d, at, signal, radius, D.action(0, LOCAL_BROADCAST, message=text),
+    said = _hears(d, at, signal, radius, D.action(0, LOCAL_BROADCAST, message=text),
                   f"players who can see it are told \"{text}\"", "LocalBroadcast")
+    return said + U.after_line(d, at, d.weenie(at), show)
 
 
 def script_id(script):
@@ -1253,10 +1321,11 @@ def death_send(d, at, signal=""):
     return _dies(d, at, D.action(0, LOCAL_SIGNAL, message=sig), f"it sends \"{sig}\"", "LocalSignal")
 
 
-def death_say(d, at, text):
+def death_say(d, at, text, show=False):
     text = _text(text)
-    return _dies(d, at, D.action(0, LOCAL_BROADCAST, message=text),
+    said = _dies(d, at, D.action(0, LOCAL_BROADCAST, message=text),
                  f"players who can see it are told \"{text}\"", "LocalBroadcast")
+    return said + U.after_line(d, at, d.weenie(at), show)
 
 
 def death_stop_event(d, at, event):
@@ -1342,7 +1411,7 @@ def count_deaths(d, at, done_signal, children=None, name="Death Counter", reset_
     if at is not None:
         said += D.add_spawn(d, at, w.class_id, 1)
     if kids is None:
-        return said + [f"{d.label(w.class_id)} counts nothing yet: on the Build page, its box's Signal menu, "
+        return said + [f"{d.label(w.class_id)} counts nothing yet: on the Scripted fight tab, its box's Signal menu, "
                        f"\"{COUNT_THESE}\", ticks the creatures whose deaths it counts."]
     return said + wait_for_deaths(d, at, kids, done_signal, w.class_id, "", radius, reset_signal)
 
@@ -1864,7 +1933,7 @@ def once_plan(d, at):
         if not d.editable(g):
             return gens, (f"{d.name_of(g) or g} is Base ACE's, so it cannot be changed here: make a copy for "
                           f"this project on its box, or choose \"{AGAIN}\".")
-        back = M.ever_made(enc, g, near)[1]
+        back = [b for b in M.ever_made(enc, g, near)[1] if b not in gens]    # those go too
         if back:
             return gens, (f"{d.name_of(g) or g} is made again by {_names_of(d, back)} after it is removed, "
                           f"so it would come back: choose \"{AGAIN}\".")
@@ -2012,11 +2081,13 @@ def _once_off(d, at, sig):
 
 INQ_QUEST = _ET["InqQuest"]                              # 21
 STAMP_QUEST = _ET["StampQuest"]                          # 22
-ON_TOP = ENUMS["RegenLocationType"]["OnTop"]             # 1
 SCATTER = ENUMS["RegenLocationType"]["Scatter"]          # 2
+SPECIFIC = ENUMS["RegenLocationType"]["Specific"]        # 4
+CHECKER_LIFT = 0.05                                      # the start's checker, this far above its generator
 OFF = M.EVENT_STATES["Off"]                              # 3
 ARRIVAL_SIGHT = 10.0                                     # his checker's VisualAwarenessRange
 ARRIVAL_REGEN = 10.0                                     # his start generator's RegenerationInterval
+SAYER_SETUP = 0x02000D79                                 # his Room 1 controller's Setup: a generator that says a line
 COUNTERS, COUNT_RADIUS, COUNT_REGEN = 10, 5.0, 0.5       # his counter generator's
 DEFAULT_SIGHT = 18                                       # Monster_Awareness.VisualAwarenessRange_Default
 MOST_BANDS = 9
@@ -2027,24 +2098,35 @@ def _without(pairs, *names):
     return [(n, v) for n, v in pairs if n not in names]
 
 
-def _helper_gen(d, name, init, mx, regen, hears):
+def _helper_gen(d, name, init, mx, regen, hears, seen=False):
     """A Creature generator as his are: the player check's generator's weenie
-    with these counts and this RegenerationInterval."""
+    with these counts and this RegenerationInterval. `seen`: not hidden by
+    Visibility, so what it says reaches players (the module docstring, "The line
+    told to players"), but drawn tiny and UiHidden."""
     ints = _without(CHECK_GEN_INTS, "MaxGeneratedObjects", "InitGeneratedObjects") + [
         ("MaxGeneratedObjects", int(mx)), ("InitGeneratedObjects", int(init))]
     if hears:
         ints += [("HearLocalSignals", 1), ("HearLocalSignalsRadius", CHECK_RADIUS)]
     floats = _without(CHECK_GEN_FLOATS, "RegenerationInterval") + [("RegenerationInterval", float(regen)),
                                                                    ("HeartbeatInterval", 5)]
-    gen = _creature(d, name, ints, CHECK_GEN_BOOLS, floats, CHECK_GEN_SKILLS, [b[0] for b in _BODY], True)
+    bools = CHECK_GEN_BOOLS
+    if seen:
+        bools = [b for b in CHECK_GEN_BOOLS if b[0] != "Visibility"] + [("UiHidden", True)]
+        floats = floats + [("DefaultScale", 0.01)]
+    gen = _creature(d, name, ints, bools, floats, CHECK_GEN_SKILLS, [b[0] for b in _BODY], True)
+    if seen:
+        D.set_prop(gen, D.DID, _PD["Setup"], SAYER_SETUP)
     for n, v in CHECK_STRINGS:
         D.set_prop(gen, D.STRING, _PS[n], v)
     return gen
 
 
-def _helper_row(d, gen, wcid, init, mx, where, delay=0):
+def _helper_row(d, gen, wcid, init, mx, where, delay=0, up=0.0):
+    """`up`: a Specific row's offset straight up from the generator (origin_Z)."""
     r = D.gen_row(gen.class_id, wcid, 1)
     r["init_Create"], r["max_Create"], r["where_Create"], r["delay"] = int(init), int(mx), where, delay
+    if up:
+        r["origin_Z"] = up
     D._refresh_comment(d, r)
     gen.tables[D.GENERATOR] = [r]
 
@@ -2082,20 +2164,23 @@ def arrival_start(d, at, stem, signal, off_signal, text="", sight=ARRIVAL_SIGHT)
     if sight <= 0:
         raise ValueError("How far the checker sees must be above 0.")
     text = str(text or "").strip()
-    gen = _helper_gen(d, f"{stem} Gen", 1, 2, ARRIVAL_REGEN, True)
+    gen = _helper_gen(d, f"{stem} Gen", 1, 2, ARRIVAL_REGEN, True, seen=bool(text))
     chk = _creature(d, stem, CHECKER_INTS + [("HearLocalSignals", 1), ("HearLocalSignalsRadius", CHECK_RADIUS)],
                     CHECKER_BOOLS, CHECKER_FLOATS + [("VisualAwarenessRange", float(sight))], CHECKER_SKILLS,
                     CHECKER_BODY, False)
     _set(chk, NEW_ENEMY, None, [D.action(0, LOCAL_SIGNAL, message=wake), D.action(1, DELETE_SELF)])
-    _helper_row(d, gen, chk.class_id, 1, 2, ON_TOP, 0.5)
+    _helper_row(d, gen, chk.class_id, 1, 2, SPECIFIC, 0.5, up=CHECKER_LIFT)
     asked = f"{mark}@NotYet"
     _set(gen, RECEIVE, wake, [D.action(0, INQ_MY, message=asked)])
     _set(gen, QUEST_FAILURE, asked, ([D.action(0, LOCAL_BROADCAST, message=text)] if text else [])
          + [D.action(0, LOCAL_SIGNAL, message=signal), D.action(0, STAMP_MY, message=mark)])
     _set(gen, RECEIVE, off, [D.action(0, ERASE_MY, message=mark)])
-    said = [f"A new generator {d.label(gen.class_id)}: a Creature nobody sees or can attack. It keeps one "
+    looks = (f"a Creature nobody can attack, drawn at a hundredth of its size (DefaultScale 0.01) and UiHidden. It "
+             f"is not hidden with Visibility, as ACE sends nothing an invisible weenie says to a player, and it "
+             f"tells players the line" if text else "a Creature nobody sees or can attack")
+    said = [f"A new generator {d.label(gen.class_id)}: {looks}. It keeps one "
             f"checker standing on it (InitGeneratedObjects 1, MaxGeneratedObjects 2; its row 1 at a time, at "
-            f"most 2, made on top of it), made at its first regeneration and again, after one has gone, at "
+            f"most 2, made {CHECKER_LIFT:g} m above it), made at its first regeneration and again, after one has gone, at "
             f"the next (RegenerationInterval {ARRIVAL_REGEN:g}).",
             f"A new checker {d.label(chk.class_id)}: a Creature no player sees or can attack, that never "
             f"moves. A player within {sight:g} of it (VisualAwarenessRange) wakes it - when the player moves, "
@@ -2103,7 +2188,7 @@ def arrival_start(d, at, stem, signal, off_signal, text="", sight=ARRIVAL_SIGHT)
             f"deletes itself.",
             f"On hearing \"{wake}\" (within {CHECK_RADIUS}) the generator asks itself whether the room is "
             f"started (InqMyQuest \"{mark}\"). Not yet: "
-            + (f"players who can see it are told \"{text}\" (LocalBroadcast), " if text else "")
+            + (f"players near it are told \"{text}\" (LocalBroadcast), " if text else "")
             + f"it sends \"{signal}\" and marks itself started (StampMyQuest). Started already: nothing. So "
               f"\"{signal}\" is sent once, by the first player to arrive.",
             f"On hearing \"{off}\" it forgets that it started (EraseMyQuest): the next player to wake a "
@@ -2845,6 +2930,8 @@ _DEATH_SIG = Param("signal", "Its death sends (optional)", "signal", "",
 _EVENT = Param("event", "Event", "event", "", "The server event's name")
 _TEXT = Param("text", "It says", "text", "", "Shown to players who can see it (LocalBroadcast)")
 _NODES = Param("nodes", "Boxes", "nodes", ())
+# asked by the "say" steps' form only on a weenie hidden with Visibility not the builder's own (`unseen.warning`)
+SHOW = Param("show", U.SHOW_LABEL, "check", False, U.SHOW_TIP)
 TEMPLATES += [
     Template("child", "A creature or an item", "A weenie under the box: found by WCID or name, or a "
              "placeholder when it is not made yet.", add_child,
@@ -2872,7 +2959,7 @@ TEMPLATES += [
     Template("hear_pass", "On hearing a signal, pass it on", "It sends another signal when it hears one.",
              hear_pass_on, [_SIG, Param("send", "Then send", "signal", "")], needs_node=True),
     Template("hear_say", "On hearing a signal, say something", "Players who can see it are told a line.",
-             hear_say, [_SIG, _TEXT], needs_node=True),
+             hear_say, [_SIG, _TEXT, SHOW], needs_node=True),
     Template("hear_effect", "On hearing a signal, play an effect", "It plays one of ACE's PlayScript "
              "effects on itself.", hear_effect,
              [_SIG, Param("script", "Effect", "choice", "Explode", "PhysScript: ACE's PlayScript, by name",
@@ -2891,13 +2978,15 @@ TEMPLATES += [
              "each generator ticked makes its rows on hearing it.", death_start, [_DEATH_SIG, _NODES],
              needs_node=True),
     Template("death_say", "When it dies, say something", "Players who can see it are told a line.",
-             death_say, [_TEXT], needs_node=True),
+             death_say, [_TEXT, SHOW], needs_node=True),
     Template("death_stop_event", "When it dies, stop an event", "Its death stops a server event.",
              death_stop_event, [_EVENT], needs_node=True),
     Template("death_generate", "When it dies, spawn its own rows", "Its death makes one more pass over its "
              "own spawn rows.", death_generate, [], needs_node=True),
     Template("death_activate", "When it dies, activate what it is linked to", "Its death activates the "
              "door it is linked under, or the generator that made it.", death_activate, [], needs_node=True),
+    Template("show_lines", U.MENU, "Visibility is taken off and it is drawn at a hundredth of its size, UiHidden, "
+             "so players see the lines it says.", U.show_lines, [], needs_node=True),
 ]
 _SIGHT = "VisualAwarenessRange (float 31), times the server's mob_awareness_range"
 TEMPLATES += [
@@ -2911,7 +3000,8 @@ TEMPLATES += [
               Param("off_signal", "The off signal that arms it again", "signal", "",
                     "Sent by what ends the room: after it, the next player to arrive starts the room again"),
               Param("text", "Tell players nearby (optional)", "text", "",
-                    "A line shown to players who can see it as the room starts (LocalBroadcast)"),
+                    "A line shown to players near it as the room starts (LocalBroadcast); the generator is "
+                    "then drawn tiny, not hidden by Visibility"),
               Param("sight", "Sees players within", "decimal", ARRIVAL_SIGHT, _SIGHT)]),
     Template("count_players", "Counts the players in an area",
              "Counters scattered round a generator: each player who comes near is marked once and one "
@@ -3012,8 +3102,8 @@ TEMPLATES += [
 AOE_START, AOE_STOP = "Start it", "Stop it"
 AOE_DETAIL = ("It is made by the box you add it to, or, added to a creature or a building block, by the generator "
               "above that box. It hears the signal only from things on its own landblock within 70 m of it, and the "
-              "pattern hears it only on the same landblock within the pattern's own reach (70 m as the AoE Hot Spots "
-              "Generators page writes it). On a creature, its death signal is offered: the creature is given it if it "
+              "pattern hears it only on the same landblock within the pattern's own reach (70 m as the AoE hot spots "
+              "tab writes it). On a creature, its death signal is offered: the creature is given it if it "
               "has none. On a deaths counter, the signal it sends when every death is counted is offered.")
 
 
@@ -3027,7 +3117,7 @@ def aoe_signal(f, start):
         return f.start
     if not f.stop:
         raise ValueError(f"{f.name} was written before patterns could be stopped, so it hears no stop signal. "
-                         f"Write it again on the AoE Hot Spots Generators page, under another name, to stop it "
+                         f"Write it again on the AoE hot spots tab, under another name, to stop it "
                          f"from here.")
     return f.stop
 
@@ -3053,8 +3143,8 @@ def _aoe_set(d, w, start, pattern, sig):
     from . import patterns as PT
     f = PT.find(d.applied(), pattern)
     if f is None:
-        raise ValueError(f"There is no pattern named \"{pattern}\" in this project: make it on the AoE Hot Spots "
-                         f"Generators page and write its files first.")
+        raise ValueError(f"There is no pattern named \"{pattern}\" in this project: make it on the AoE hot spots "
+                         f"tab and write its files first.")
     send = aoe_signal(f, start)
     if M.signal_key(send) == M.signal_key(sig):
         raise ValueError(f"It would hear \"{sig}\" and send the same signal: pick another signal to listen to.")
@@ -3145,10 +3235,10 @@ TEMPLATES += [
 ]
 TEMPLATES += [
     Template("aoe", "Starts or stops an AoE",
-             "A building block that starts or stops a pattern of the AoE Hot Spots Generators page when it hears a "
+             "A building block that starts or stops a pattern of the AoE hot spots tab when it hears a "
              "signal: a deaths counter's, a creature's death, or any other.", aoe,
              [Param("pattern", "The pattern", "pattern", "",
-                    "One of the project's patterns, made on the AoE Hot Spots Generators page"),
+                    "One of the project's patterns, made on the AoE hot spots tab"),
               Param("action", "It", "radio", AOE_START, "", (AOE_START, AOE_STOP),
                     "Start: it runs as the page set it. Stop: everything it made goes at once, and it can be "
                     "started again."),

@@ -77,7 +77,7 @@ SAVE_TIP = ("Write the NPC again into the file it was saved to, under the same W
 SAVE_AS_TIP = ("Save it as a new NPC: into the current project's NPCs folder under its next free WCID, never over a "
                "file. Before it is saved, the same as Save.")
 EXPORT_WORDS, EXPORT_TIP = "Export ▸", "Export: the 3D view's picture as a PNG"
-HEADING = "NPC Builder"
+HEADING = "NPC"
 MANY_FIRST = "Open the Many heading and type the names first: Save all N NPCs saves the NPCs listed there"
 NEW_WORDS, NEW_TIP = "New ▸", "New: an NPC, a weenie, or a project"
 UNDO_WORDS, REDO_WORDS = "Undo", "Redo"
@@ -256,7 +256,7 @@ class NpcTab(SideBlock, EmotesTab, NpcBuilder):
 
     def file_rows(self):
         """File on a new NPC's tab: New ▸, Save, Save as…, Save everything not saved,
-        Export ▸ (Save picture as PNG…), then under "NPC Builder" Copy what an NPC does…, Quest
+        Export ▸ (Save picture as PNG…), then under "NPC" Copy what an NPC does…, Quest
         from a template…, Save as template… and Save all N NPCs - on every heading, each greyed
         with its reason where it has nothing to act on."""
         super().file_rows()                 # today's greying and tips, which the rows read

@@ -24,9 +24,15 @@ both in). Its Scene is built on the worker as any Setup's, bare and in its rest 
 (`show_player`), and kept; ticking it again only hands the view what is kept. It is a reference only:
 nothing of it is in the swaps, a template, a ClothingBase, a weenie or the unsaved look, and it is
 never picked. With no dat, or a dat without that Setup, the box is greyed and its tip says why.
+
+**Translucency**: the box
+"Translucency:" draws the base model with it as it is typed or stepped (core.view3d `set_translucency`),
+0 solid to 1 not drawn, as ACE sends PropertyFloat 76. The player body, the donor and the particles are
+not faded. What it starts at and where it is written is the weenie's (`weenielook.py`, `apptab.py`).
 """
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon, QImage, QPixmap
+from core.counting import counted
 from core import settings
 from core.dat import slots
 from core.dat.scenes import Scene
@@ -136,13 +142,12 @@ class Shown:
             cloth = scene.wear["cloth"]
             said = (f"{scene.wear['body']} (0x{scene.wear['setup']:08X})"
                     + (f" wearing {self.label_of(cloth)}" if cloth else "")
-                    + f": {len(scene.parts)} part(s), "
+                    + f": {counted(len(scene.parts), 'part')}, "
                       f"{sum(len(p[3]) for p in scene.parts):,} triangles")
         else:
             kind, oid = self.target
             said = (f"{'Setup' if kind == 'setup' else 'Model'} 0x{oid:08X}: "
-                    f"{len(scene.parts)} part(s), "
-                    f"{sum(len(p[3]) for p in scene.parts):,} triangles")
+                    f"{counted(len(scene.parts), 'part')}, {sum(len(p[3]) for p in scene.parts):,} triangles")
         self._take_effects(scene)
         g = self.fx_data if self.fx_key is not None and self.fx_key == scene.effects_key else None
         if not scene.batches and scene.wear is None:
@@ -256,6 +261,12 @@ class Shown:
         self.player_scene = scene
         if self.player_box.isChecked() and self.player_box.isEnabled():
             self.view.set_beside(scene)
+
+    # ---- Translucency -------------------------------------------------
+    def _translucency_changed(self, value):
+        """The base model drawn at the Translucency typed or stepped. Nothing else is told: File and
+        the window ask `unsaved_work` (`weenielook.py`) each time they are opened."""
+        self.view.set_translucency(value)
 
     def _pose(self, *_a):
         if self._filling or self.pose.currentData() is None:

@@ -24,17 +24,19 @@ refilled with the kind's offer when the kind changes. OK greyed while the type b
 """
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QIcon, QIntValidator, QPalette
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QFormLayout, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QFormLayout, QGridLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMessageBox, QPushButton, QRadioButton, QToolButton,
                                QVBoxLayout, QWidget)
 
 from core import projectfolders as PF
+from core import windowfit
 from core import theme
 from core.sharedpanes import INFO_SIZE, info_pixmap
 from core import templateproject
 from core import treasurerows as TR
 from core.weenie import deathwords
 from core.weenie import treasuretables as tt
+from core.roomy import button_row
 
 TITLE = "New treasure table"
 KIND, START, TYPE = "Kind", "Start from", "Treasure type"
@@ -190,22 +192,19 @@ class NewTableWindow(QDialog):
         self.why = QLabel("")
         self.why.setWordWrap(True)
         v.addWidget(self.why)
-        row = QHBoxLayout()
-        row.addStretch(1)
         self.ok = QPushButton(OK)
         self.ok.setDefault(True)
         self.ok.clicked.connect(self._done)
         self.cancel = QPushButton(CANCEL)
         self.cancel.clicked.connect(self.reject)
-        row.addWidget(self.ok)
-        row.addWidget(self.cancel)
-        v.addLayout(row)
+        v.addLayout(button_row(self.ok, self.cancel))
         self.kind_group.buttonToggled.connect(lambda _b, on: on and self._kind_changed())
         self.start_group.buttonToggled.connect(lambda _b, on: on and self._fill())
         self.search.textChanged.connect(lambda _t: self._fill())
         self.list.currentItemChanged.connect(lambda *_a: self._check())
         self.type_box.textChanged.connect(lambda _t: self._check())
         self.list.itemDoubleClicked.connect(lambda _i: self._done())
+        windowfit.keep_room(self)
         self._kind_changed()
         self.resize(520, self.sizeHint().height())
 

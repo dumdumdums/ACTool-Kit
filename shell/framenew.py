@@ -15,16 +15,17 @@ from core.services import hand
 
 from .framewords import (NEW_WEENIE, NEW_WEENIE_TIP, NEW_LATER, NEW_FOLDER,
                          NOT_MADE, NEW_FIGHT, FIGHT_OWNER, NEW_FIGHT_TIP, FIGHT_EMPTY, FIGHT_SAVED, FIGHT_ASK,
-                         FIGHT_EMPTY_WORDS, FIGHT_SAVED_WORDS, FIGHT_NOT_MADE, NEW_QUEST, QUEST_OWNER,
-                         QUEST_PART, NEW_QUEST_TIP, NO_QUEST_TIP, QUEST_NOT_MADE, QUEST_NPC_WINDOW,
-                         QUEST_NPC_CANCELLED, QUEST_NONE_WAITING, QUEST_OPENED, NEW_ROW, ROW_OWNER, ROW_PART,
+                         FIGHT_PARTS, FIGHT_PARTS_WORDS, FIGHT_EMPTY_WORDS, FIGHT_SAVED_WORDS, FIGHT_NOT_MADE,
+                         FIGHT_FILE, FIGHT_FILE_WORDS,
+                         NEW_QUEST, QUEST_OWNER,
+                         QUEST_PART, NEW_QUEST_TIP, NO_QUEST_TIP, QUEST_NO_PROJECT, NEW_ROW, ROW_OWNER, ROW_PART,
                          NEW_ROW_TIP, NO_ROW_TIP, ROW_NOT_MADE, NEW_EVENT, EVENT_PART, NEW_EVENT_TIP,
                          NO_EVENT_TIP, EVENT_NOT_MADE, NEW_TREASURE, TREASURE_OWNER, TREASURE_PART,
                          NEW_TREASURE_TIP, NO_TREASURE_TIP, TREASURE_NOT_MADE, NEW_RECIPE, RECIPE_OWNER,
                          RECIPE_PART, NEW_RECIPE_TIP, NO_RECIPE_TIP, RECIPE_NOT_MADE, WEENIE_OWNER, NEW_NPC,
                          NPC_OWNER, NEW_NPC_TIP, NPC_NOT_MADE, NO_NPC_TAB, NPC_STARTED, NEW_ES, NEW_ES_TIP,
                          NEW_AOE, AOE_OWNER, AOE_TITLE, NEW_AOE_AFTER, NEW_AOE_TIP, NO_AOE_TIP, NO_AOE_TAB,
-                         NOT_OPENED, OUTLINE_OWNER)
+                         NOT_OPENED, OUTLINE_OWNER, FOR_ROLE, FOR_NOTE, FOR_KINDS, FOR_NOT_MADE, FOR_NOT_OPENED)
 
 
 class FrameNew:
@@ -35,23 +36,27 @@ class FrameNew:
         return self.open_item(WEENIE_OWNER, path or "", base=None if path else base)
 
     def _ask_new_fight(self):
-        """Which start a new scripted fight takes: FIGHT_EMPTY, FIGHT_SAVED, or None for Cancel."""
+        """Which start a new scripted fight takes: FIGHT_EMPTY, FIGHT_SAVED, FIGHT_PARTS, FIGHT_FILE (a fourth, Dec 18: a fight file), or None for Cancel."""
         from PySide6.QtWidgets import QMessageBox
         m = QMessageBox(QMessageBox.Question, "Scripted fight", FIGHT_ASK, parent=self)
         empty = m.addButton(FIGHT_EMPTY_WORDS, QMessageBox.AcceptRole)
         saved = m.addButton(FIGHT_SAVED_WORDS, QMessageBox.AcceptRole)
+        parts = m.addButton(FIGHT_PARTS_WORDS, QMessageBox.AcceptRole)
+        from_file = m.addButton(FIGHT_FILE_WORDS, QMessageBox.AcceptRole)
         m.addButton(QMessageBox.Cancel)
         m.setDefaultButton(empty)
         m.exec()
         got = m.clickedButton()
-        return FIGHT_EMPTY if got is empty else FIGHT_SAVED if got is saved else None
+        return {empty: FIGHT_EMPTY, saved: FIGHT_SAVED, parts: FIGHT_PARTS, from_file: FIGHT_FILE}.get(got)
 
     def new_fight(self):
-        """+ New ▸ Scripted fight… and File ▸ New's row: an empty box or a saved encounter (today's
-        saved encounters' window, until the Library), in a new Scripted fight tab. Its id, or None."""
+        """+ New ▸ Scripted fight… and File ▸ New's row: an empty box, a saved encounter (today's
+        saved encounters' window, until the Library), From its parts (the tab's form, `fightform.py`) or
+        From a fight file… (the tab asks which, `fighttab.from_fight_file`), in a new Scripted fight tab.
+        Its id, or None."""
         ask = getattr(self, "ask_new_fight", None) or self._ask_new_fight      # a suite answers for him
         got = ask()
-        if got not in (FIGHT_EMPTY, FIGHT_SAVED):
+        if got not in (FIGHT_EMPTY, FIGHT_SAVED, FIGHT_PARTS, FIGHT_FILE):
             self.say(FIGHT_NOT_MADE)
             return None
         return self.open_item(FIGHT_OWNER, "", new={"start": got})
@@ -224,56 +229,22 @@ class FrameNew:
             return None
         return self.open_item(RECIPE_OWNER, "", new=dict(got), part=RECIPE_PART)
 
-    def _ask_new_quest(self):
-        from core import questnew
-        return questnew.ask_new(self, self.services.get("projects"))
-
     def new_quest(self):
-        """+ New ▸ Quest…, File ▸ New ▸ Quest…, the New tab's row and a Quest tab's File ▸ New quest…: the
-        New quest window over whatever is open; its answer opened as a Quest tab, or + New ▸ NPC… for its
-        New NPC…. The tab id, or None with the line saying why."""
-        ask = getattr(self, "ask_new_quest", None) or self._ask_new_quest      # a suite answers for him
-        got = ask()
-        if not got:
-            self.say(QUEST_NOT_MADE)
+        """+ New ▸ Quest…, File ▸ New ▸ Quest…, the New tab's row and a Quest tab's File ▸ New quest…: an empty Quest tab at once, in the current project, its
+        NPC, kind and name picked on its cards (`QuestPage.start_empty`). With no project nothing opens and the line
+        says so. The tab id, or None."""
+        projects = self.services.get("projects")
+        current = projects.current() if projects is not None else None
+        if not current:
+            self.say(QUEST_NO_PROJECT)
             return None
-        if got.get("new_npc"):
-            return self._new_npc_for_quest(got)
-        return self.open_item(QUEST_OWNER, "", new=dict(got), part=QUEST_PART)
+        return self.open_item(QUEST_OWNER, "", new={"empty": True}, part=QUEST_PART)
 
-    def _new_npc_for_quest(self, typed):
-        """The New quest window's New NPC…: the New NPC window and its tab, with
-        the quest's kind and name typed kept; once that NPC is saved a new Quest tab opens with it, as if he had
-        picked it in the New quest window (`quest_npc_made`). Held until that NPC is saved, the New NPC window
-        or the tab's Cancel is used, or its tab is closed: no timer. The NPC tab's id, or None."""
-        ask = getattr(self, "ask_new_npc", None) or self._ask_new_npc      # a suite answers for him
-        got = ask()
-        if not got:
-            self.say(QUEST_NPC_WINDOW)
-            return None
-        kept = {"kind": typed.get("kind"), "name": typed.get("name") or "", "project": typed.get("project") or ""}
-        tid = self.open_item(NPC_OWNER, "", new=dict(got, quest=kept["name"], project=kept["project"]))
-        if tid is None:
-            return None                              # the line says why
-        self._quest_after = dict(kept, tid=tid)
-        h = self.services.get("handoff")
-        if h is not None:
-            h.accept_npc_made(self.quest_npc_made, shows=tid)
+    def _wait_on(self, tid):
+        """An NPC's tab a quest waits on (a Quest tab's New NPC…): closed unsaved,
+        the quest that asked is told so (`close_tab`, the hand-off's `made_waiting`). Its id."""
+        self._made_tab = tid
         return tid
-
-    def quest_npc_made(self, made):
-        """The NPC made for the New quest window's quest (`core.handoff.send_npc_made`): a new Quest tab with
-        that NPC, kind and name, shown; Cancel says no quest was started. What it did, in words."""
-        pend, self._quest_after = self._quest_after, None
-        if pend is None:
-            return QUEST_NONE_WAITING
-        if made.get("cancelled"):
-            self.say(QUEST_NPC_CANCELLED)
-            return QUEST_NPC_CANCELLED
-        tid = self.open_item(QUEST_OWNER, "", new={"npc": int(made["wcid"]), "kind": pend["kind"],
-                                                   "name": pend["name"], "project": pend["project"]},
-                             part=QUEST_PART)
-        return QUEST_OPENED if tid is not None else QUEST_NOT_MADE
 
     def _aoe_offered(self):
         """Whether the Encounters panel offers its tab of its own, AoE hot spots."""
@@ -297,24 +268,53 @@ class FrameNew:
             self.say(said)
         return tid
 
-    def _ask_new_weenie(self, start):
+    def _ask_new_weenie(self, start, note="", kinds=()):
         from core.weenie import newweenie
-        return newweenie.ask_new(self, self.services.get("projects"), start)
+        return newweenie.ask_new(self, self.services.get("projects"), start, note, kinds)
 
     def _ask_rename_weenie(self, path, wcid=None):
         from core.weenie import newweenie
         return newweenie.ask_rename(self, self.services.get("projects"), path, wcid)
 
-    def new_weenie(self, path=None):
+    def new_weenie(self, path=None, note=""):
         """+ New ▸ Weenie…, File ▸ New ▸ Weenie… and Duplicate (`path`, the weenie to
-        start from): the New weenie window over whatever is open; what it answers is made and
+        start from; `note`, a line the window shows under its heading: a scripted fight's Duplicate): the
+        New weenie window over whatever is open; what it answers is made and
         opened as a tab. The tab id, or None with the line saying why."""
         ask = getattr(self, "ask_new_weenie", None) or self._ask_new_weenie     # a suite answers for him
-        got = ask(("file", os.path.normpath(path)) if path else None)
+        start = ("file", os.path.normpath(path)) if path else None
+        got = ask(start, note) if note else ask(start)
         if not got:
             self.say(NOT_MADE)
             return None
         return self.open_item("weenie", "", new=got)
+
+    def new_weenie_for(self, req):
+        """A Quest tab's New… on a role card (`core.handoff.send_new_weenie_for`; his drawing of Dec 17): the New
+        weenie window over the Quest tab, listing only the kinds the role takes (`kinds`) and a line saying what it
+        is for; the weenie made and written (Create writes it, as + New ▸ Weenie… does) opened as its tab, then sent
+        back to the Quest tab that asked, which is shown again (`send_made`). Cancelled, or not made: sent back as
+        cancelled. What it did, in words."""
+        h = self.services.get("handoff")
+        role = FOR_ROLE.get(req.get("role"), "a weenie")
+        q = req.get("quest") or ""
+        note = FOR_NOTE.format(role=role, quest=f"the quest {q}" if q else "the quest",
+                               kinds=FOR_KINDS.get(tuple(req.get("kinds") or ()), ""))
+        ask = getattr(self, "ask_new_weenie", None) or self._ask_new_weenie     # a suite answers for him
+        got = ask(None, note, tuple(req.get("kinds") or ()))
+        if not got:
+            return h.send_made({"cancelled": True}) if h is not None else FOR_NOT_MADE
+        tid = self.open_item("weenie", "", new=got)
+        w = self.part_tabs[tid][1] if tid in self.part_tabs else None
+        path = getattr(w, "path", None) if w is not None else None
+        if not path:
+            said = self._line.toolTip()
+            if h is not None:
+                h.send_made({"cancelled": True})
+            self.say(FOR_NOT_OPENED.format(why=said) if said else FOR_NOT_MADE)
+            return FOR_NOT_OPENED.format(why=said)
+        return h.send_made({"wcid": int(got["wcid"]), "path": path, "name": got.get("name") or ""}) \
+            if h is not None else ""
 
     # ---- + New ▸ NPC…: the New NPC window, then a new NPC's tab (step 4, piece 1) ---------------
     def _ask_new_npc(self):
@@ -341,4 +341,5 @@ class FrameNew:
                                                   "project": str(req.get("project") or "")})
         if tid is None:
             return NO_NPC_TAB
+        self._wait_on(tid)
         return NPC_STARTED.format(what=f"the quest {q}" if q else "a new quest")

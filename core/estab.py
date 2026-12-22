@@ -50,7 +50,8 @@ import os
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
-from core import fileact, history, safewrite
+from .counting import counted
+from core import fileact, history, safewrite, saveasks
 from core.fileact import FileRow
 from core.problems import ERROR, Problem
 from core.projects import norm
@@ -90,7 +91,7 @@ NOT_SAVED = "{file} was not saved: {why}"
 NOT_READ = "{file} could not be opened: {why}"
 RELOADED = "Read {file} again from disk."
 LINE = "Line {line}"
-READS = "{sets} set(s); every line reads"
+READS = "{sets}; every line reads"
 DOES_NOT_READ = "{n} line{s} that do{es} not read: the bottom dock's Problems lists them"
 NO_SQL = ("{title} is an EmoteScript file: it has no SQL Preview. Save writes the file's text as it is, and a "
           "weenie takes a script from its own Emotes tab")
@@ -142,6 +143,8 @@ class EsTab(QWidget):
         self.whose = (library or {}).get("whose") or ""
         self.library_item = (library or {}).get("item") or ""
         self.saved_text, self.newline, self.bom = "", "\n", False
+        self.held = saveasks.Held()       # the file as this tab last read or wrote it
+        self.held.take(self.path)
         self._modified = False
         self.confirm = self._ask          # a suite answers for him by replacing these
         self.ask_open = self._ask_open
@@ -236,6 +239,7 @@ class EsTab(QWidget):
             return self._said(NOT_SAVED.format(file=name, why=safewrite.why(exc, target))) and False
         self.read_only, self.whose, self.library_item = False, "", ""
         self.path = target
+        self.held.take(target)
         self.banner.hide()
         self.editor.setReadOnly(False)
         self._say_source()
@@ -285,6 +289,7 @@ class EsTab(QWidget):
     def moved_to(self, path):
         """The file was renamed (the Explorer's Rename…): this tab holds it under its new name."""
         self.path = os.path.normpath(path)
+        self.held.take(self.path)
         self.history.start(self.text(), saved=not self.modified())
         self._lights()
         self._say_source()
@@ -312,7 +317,7 @@ class EsTab(QWidget):
     def _check(self):
         script = self.edit.recheck()
         n = len(script.errors)
-        self.status.setText(READS.format(sets=len(script.sets)) if not n else
+        self.status.setText(READS.format(sets=counted(len(script.sets), "set")) if not n else
                             DOES_NOT_READ.format(n=n, s="" if n == 1 else "s", es="es" if n == 1 else ""))
         self.dock_changed.emit()
         return script
@@ -454,12 +459,20 @@ class EsTab(QWidget):
             write_text(path, self.text(), self.newline, self.bom)
         except OSError as exc:
             return safewrite.why(exc, path)
+        self.held.take(path)
         return None
+
+    def ask_disk_changed(self, path):
+        """The question before Save goes over the file changed on disk (a suite answers in its place)."""
+        return saveasks.ask_changed(self, path, "this script", reload=True)
 
     def save(self):
         """Write the file, the text as typed. Whether it was written."""
         if self.read_only:
             self._said(READ_ONLY.format(whose=self.whose))
+            return False
+        if not saveasks.may_go_over(self.held, self.path, self.ask_disk_changed, lambda: self.reload(asked=True),
+                                    self.status.setText):
             return False
         why = self._write(self.path)
         name = os.path.basename(self.path)
@@ -512,11 +525,12 @@ class EsTab(QWidget):
         if tell is not None:
             tell(self.path)
 
-    def reload(self):
+    def reload(self, asked=False):
         """File ▸ Reload from disk: the file read again, asked first when it has changes."""
         name = os.path.basename(self.path)
-        if self._modified and not fileact.may_reload(self, name):
+        if self._modified and not asked and not fileact.may_reload(self, name):
             return False
+        self.held.take(self.path)
         try:
             text, self.newline, self.bom = read_text(self.path)
         except (OSError, UnicodeDecodeError) as exc:
@@ -540,6 +554,7 @@ class EsTab(QWidget):
         except (OSError, UnicodeDecodeError):
             return False
         self.path, self.newline, self.bom = path, newline, bom
+        self.held.take(path)
         self._show(text, saved=True)
         self._say_source()
         fileact.changed(self.services, self.tab_id)

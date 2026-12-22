@@ -61,7 +61,7 @@ from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (QFileDialog, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLabel,
                                QMessageBox, QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
-from core import fileact, freshview, history, pathsay, projectfolders, sqlcolour
+from core import fileact, freshview, history, pathsay, projectfolders, saveasks, sqlcolour
 from core.recipe import recipestock
 from core.recipe import recipenew as RN
 from core.recipe import reciperows as RR
@@ -76,6 +76,7 @@ from core.recipe import cook
 from core.recipe.sqlread import RecipeError, SqlParseError, parse_file
 from core.recipe.recipewidgets import NameIndex
 from core.roomy import Pages, scrolling
+from core.weenie import backslash
 
 from .cookbook import CookTab
 from .view import AS_TEMPLATE, COOK_TAB, MODS_TAB, REFRESH_MS, SAVE, SAVE_AS, RecipePanel, ask
@@ -137,7 +138,7 @@ MAKE_COPY_TIP = ("Make this recipe the project's own, under the same id: editabl
                  "project's recipes folder, where it replaces Base ACE's on the server")
 OPEN_SOURCE, OPEN_TARGET = "Open crafting item", "Open target item"
 OPEN_TIP = "Open {words} as a weenie tab"
-NOT_CHOSEN = "No {what} is chosen yet: the Cook Book on the Recipe page picks it"
+NOT_CHOSEN = "No {what} is chosen yet: \"Cook Book\" on the Recipe page picks it"
 NOT_FOUND = "{wcid} is in neither the project's weenies nor Base ACE's"
 NO_OPENER = "No weenie tabs in this window to open it in."
 RANGE_PROBLEM = "Recipe id {id} is inside the recipe id range of {others}: Save writes it all the same."
@@ -193,6 +194,7 @@ class RecipeTab(RecipePanel):
         self.name_index = NameIndex(self.names)
         self.projects = services.get("projects")
         self.rf, self.path, self._let_go, self.from_stock = None, None, False, False
+        self.held = saveasks.Held()    # the file as this tab last read or wrote it
         self.stock_id = None              # the id of the Base ACE recipe this one is a copy of (`_made`)
         self.folder, self._scan, self._scanned, self._scanned_folder = "", None, None, None
         self._skipped, self._index, self._facts, self._facts_thread = [], None, {}, None
@@ -223,6 +225,7 @@ class RecipeTab(RecipePanel):
         said = ""
         if path:
             self.path = os.path.normpath(path)
+            self.held.take(self.path)
             try:
                 rf = parse_file(self.path)
             except (RecipeError, SqlParseError, OSError, UnicodeDecodeError, KeyError, ValueError) as exc:
@@ -276,12 +279,14 @@ class RecipeTab(RecipePanel):
         start, src, rid = new.get("start") or "empty", new.get("from"), new.get("id")
         rf, what = None, ""
         try:
-            if start in ("template", "file") and src:
+            if start in ("template", "file", "copy") and src:
                 rf = parse_file(src)
                 if rf.recipe is None:
                     raise RecipeError("it only deletes a recipe")
                 rf.path = None
-                what = f"the template {os.path.basename(src)}" if start == "template" else f"{self.whose}'s recipe"
+                what = (f"the template {os.path.basename(src)}" if start == "template"
+                        else f"recipe {rf.recipe_id} ({os.path.basename(src)})" if start == "copy"
+                        else f"{self.whose}'s recipe")
             elif start == "base" and src is not None:
                 entry = self._stock_entry(int(src))
                 if entry is None:
@@ -680,6 +685,7 @@ class RecipeTab(RecipePanel):
             return False
         self._let_facts_go()
         self.path, self.stock_id, self._doing = path, None, None
+        self.held.take(path)
         self.opened_id, self.saved = rf.recipe_id, copy.deepcopy(rf)
         self.new_said, self.offered, self._note, self.id_note = "", None, "", ""
         if self.projects is not None:
@@ -763,6 +769,8 @@ class RecipeTab(RecipePanel):
         hard = self.hardcoded_words()
         if hard:
             out.append(Problem(WARNING, hard, place))
+        for said in backslash.troubles(self.rf):
+            out.append(Problem(ERROR, f"Save is held: {said}", place))
         for p in getattr(self, "found", ()):
             out.append(Problem(LEVELS.get(p.severity, NOTE), p.text, p.where or place))
         return out
@@ -966,12 +974,22 @@ class RecipeTab(RecipePanel):
             self._note += " " + hard
         return True
 
+    def ask_disk_changed(self, path):
+        """The question before Save goes over the recipe's file changed on disk (a test answers in its place)."""
+        return saveasks.ask_changed(self, path, "this recipe", reload=True)
+
     def _write(self, path):
         """The recipe written to `path` (refused in the Base ACE folder), the folder made when it is the
         project's and not there yet; then this tab's file, Undo's saved mark, the scans told and one line."""
         inside = self._in_base(path)
         if inside:
             self.tell(NOT_SAVED.format(why=IN_BASE.format(folder=inside)))
+            return False
+        held = backslash.troubles(self.rf)
+        if held:
+            self.tell(NOT_SAVED.format(why=". ".join(held)))
+            return False
+        if not saveasks.may_go_over(self.held, path, self.ask_disk_changed, lambda: self.reload(asked=True), self.tell):
             return False
         self._gate_id(path)
         folder = os.path.dirname(path)
@@ -997,6 +1015,7 @@ class RecipeTab(RecipePanel):
         was, old_id = self.path, self.opened_id
         renamed = was is not None and norm(was) != norm(path) and os.path.exists(was) and old_id != self.rf.recipe_id
         self.path, self.rf.path, self.opened_id = path, path, self.rf.recipe_id
+        self.held.take(path)
         self.saved = copy.deepcopy(self.rf)
         self.dropped, self.from_stock, self.new_said = False, False, ""
         self.history.mark_saved()
@@ -1014,12 +1033,13 @@ class RecipeTab(RecipePanel):
         self.tell(line)
         return True
 
-    def reload(self):
+    def reload(self, asked=False):
         """File ▸ Reload from disk: the recipe read again, asking first when it has changes not saved."""
         if not self.path:
             return False
-        if self.dirty and not fileact.may_reload(self, f"Recipe {self.rf.recipe_id}"):
+        if self.dirty and not asked and not fileact.may_reload(self, f"Recipe {self.rf.recipe_id}"):
             return False
+        self.held.take(self.path)
         try:
             rf = parse_file(self.path)
         except (RecipeError, SqlParseError, OSError, UnicodeDecodeError, KeyError, ValueError) as exc:
@@ -1037,7 +1057,7 @@ class RecipeTab(RecipePanel):
     def unsaved_work(self):
         if self.closed or not self.dirty:
             return []
-        return [f"the recipe {self.rf.recipe_id}, not saved"
+        return [f"the recipe {self.rf.recipe_id}"
                 + (f" ({os.path.basename(self.path)})" if self.path else " (new)")]
 
     def has_unsaved(self):

@@ -45,13 +45,15 @@ from core.templatelist import TemplateList
 
 USE_TEMPLATE = "Quest from a template…"
 SAVE_TEMPLATE = "Save as template…"
-USE_TIP = ("Start the quest from a quest template, kept by Encounters' Quest builder or by Save as template: its kind, "
+USE_TIP = ("Start the quest from a quest template, kept by the Quest tab or by Save as template: its kind, "
            "lines and numbers fill this tab, and you pick the items and rewards. The template is not changed; "
            "nothing is written until the NPC is saved.")
 SAVE_TIP = ("Keep this quest as a template in your templates folder: its kind, lines, timers and numbers, with the "
-            "items and rewards left as blanks to fill when it is used. The same templates the Quest builder lists.")
-NEEDS_BOXES = ("It needs boxes only Encounters' Quest builder has (creatures that drop the item, or the item's "
+            "items and rewards left as blanks to fill when it is used. The same templates the Quest tab lists.")
+NEEDS_BOXES = ("It needs boxes only the Quest tab has (creatures that drop the item, or the item's "
                "pick-up timer): use it there.")
+NEEDS_TWO = ("A second NPC finishes its quest, which only the Quest tab writes (both NPCs together): use it "
+             "there.")
 
 
 class NpcActionTemplates:
@@ -76,6 +78,8 @@ class NpcActionTemplates:
     # ---- Use a copy -------------------------------------------------------------------------
     def template_why(self, t):
         """Why the tab cannot hold template `t`, in words, or ""."""
+        if any(b.key == QT.FINISHER for b in t.blanks):        # "A second NPC"
+            return NEEDS_TWO
         return NEEDS_BOXES if (t.droppers or t.item_timer) else ""
 
     def _template_blocked(self, path):
@@ -100,7 +104,7 @@ class NpcActionTemplates:
         dlg.setWindowTitle(USE_TEMPLATE.rstrip("…"))
         v = QVBoxLayout(dlg)
         head = loose(QLabel("Pick a quest template: its kind, lines and numbers fill the Actions tab, then you pick the "
-                            "items and rewards. These are the templates of Encounters' Quest builder too. "
+                            "items and rewards. These are the Quest tab's templates too. "
                             "Nothing is written."))
         head.setWordWrap(True)
         v.addWidget(head)

@@ -25,7 +25,12 @@ ACEmulator/ACE @ 212e05e, paths under `Source/ACE.Server/` unless said):
   So `fit_counts` keeps Max at least what the always-made rows want at once,
   lowers it with them when it was exactly that, and keeps Init equal to Max for a
   generator that makes everything when it starts, or at most Max otherwise (a
-  generator whose Init is above Max has Max raised to Init, `:56-68`).
+  generator whose Init is above Max has Max raised to Init, `:56-68`). Max also
+  holds each always-made row's max_Create past one pick (`surplus`): every pick is
+  cut to the generator's free places, MaxGeneratedObjects less what is alive
+  (fork 7aab12b, `:298-306`), so a row of 3 at a time and at most 18 under a Max
+  of 3 never has more than 3 alive; Init stays one pass's, so it still starts
+  with 3 and a signal's Generate still makes 3 more.
 * **Where a new row's spawn appears.** `where_Create` Specific (4) with cell 0 and
   a zero offset puts it at the generator's own position, facing as the row's
   own angles say (north, as written here) unless the generator's GeneratorType
@@ -74,6 +79,7 @@ import datetime
 import os
 from dataclasses import dataclass
 
+from ..counting import counted
 from ..propmeta import ENUMS
 from .. import emotefiles, safewrite
 from ..weenie import sqlread
@@ -101,6 +107,7 @@ TEMPLATE = _PS["Template"]                                  # 5: hand label
 LABELS = {GENERATORS: "Generator", CONTROLS: "Controller", LEVERS: "Lever"}
 
 NEW, CHANGED, EVENT, QUEST = "new weenie", "changed weenie", "new event file", "new quest file"
+FIGHT = "fight file"           # a Scripted fight tab's fight file, one more file of the write (`fightfile.py`, `Draft.also`)
 
 _EMOTE_FIELDS = ("weenie_Class_Id", "style", "substyle", "quest", "vendor_Type", "min_Health",
                  "max_Health")
@@ -172,7 +179,7 @@ def add_actions(w, category, quest, actions):
         top = max((a.get("order") or 0 for a in es.actions), default=-1)
         for i, a in enumerate(actions, top + 1):
             es.actions.append(dict(a, order=i))
-    return f"added to its {len(have)} existing set(s)"
+    return f"added to its {counted(len(have), 'existing set')}"
 
 
 def has_action(w, category, quest, etype, message=None):
@@ -217,6 +224,21 @@ def want(w):
                if not s.placeholder and s.probability == -1)
 
 
+def surplus(w):
+    """How many more the always-made rows may hold than one pass makes: each row's
+    max_Create past what one pick of it makes (`want`), -1 (no limit of its own)
+    counting nothing. The generator's MaxGeneratedObjects must hold these too, or ACE
+    cuts every pick to its free places and "3 at a time, at most 18" never has more
+    than 3 alive (`WorldObject_Generators.cs:298-306, 325-331`, 7aab12b)."""
+    return sum(max(0, s.max - need_at_once(s)) for s in (_spawn(r) for r in w.rows(GENERATOR))
+               if not s.placeholder and s.probability == -1 and s.max is not None and s.max > 0)
+
+
+def room(w):
+    """(`want`, `surplus`): what a step passes to `fit_counts` as `before`."""
+    return want(w), surplus(w)
+
+
 def counts_of(w):
     return get_prop(w, INT, M.MAX_GENERATED) or 0, get_prop(w, INT, M.INIT_GENERATED) or 0
 
@@ -228,6 +250,7 @@ class EventFile:
     name: str
     state: int
     path: str
+    by_row: bool = False       # written for a when's or an outcome's row: goes when no row needs it (fightsignals)
 
     @property
     def sql(self):
@@ -256,7 +279,7 @@ UNDO_LIMIT = 200               # steps kept: as a weenie tab's (`core.history.LI
 
 @dataclass
 class Change:
-    kind: str                  # NEW, CHANGED or EVENT
+    kind: str                  # NEW, CHANGED, EVENT, QUEST or FIGHT
     path: str
     sql: str
     wcid: int = None
@@ -296,12 +319,16 @@ class Draft:
         self.events = {}           # event key -> EventFile
         self.quests = {}           # quest name folded -> QuestFile (`add_quest`)
         self.origin = {}           # wcid -> (path, bytes read) of a changed weenie's file
-        self.written = {}          # wcid -> the SQL `write_one` wrote for it: not listed again until it changes
+        self.written = {}          # wcid -> the SQL `write_one` (or a write that stopped part-way, `settle`) wrote for it: not listed again until it changes
+        self.put = {}              # an event's or quest's file this draft wrote -> its SQL: not listed again until it changes, and its own to go over
+        self.also_due = False      # the one more file (`also`) was not written the last time
         self.stubs = {}            # wcid -> "creature" or "item": a placeholder the draft made
         self.off = {}              # wcid -> [links.Entry] switched off and remembered (links.py)
         self.copies = {}           # wcid -> the stock WCID it is the project's copy of (copies.py)
         self.made_by = {}          # wcid -> {"template", "values", "role", "group", ...}: the template that
         #                            made it, with its answers (templates.call; kept for the project, links.py)
+        self.also = None           # (draft) -> [Change] the user writes with the draft's files: a Scripted fight tab's
+        #                            fight file (`fightfile.change`), worked out from the draft as it stands, so Undo needs nothing
         self._undo = []
         self._redo = []            # the states Undo stepped back from, latest last (`redo`)
         self._group = None         # the group of the last step, when it may take in the next (`apply`)
@@ -466,12 +493,14 @@ class Draft:
         self.weenies[wcid] = w
         return w
 
-    def is_full(self, w):
+    def is_full(self, w, mx=None):
         """Whether the generator makes as many as it may hold when it starts: as
-        a template made it, or with Init (above 0) at least its Max."""
+        a template made it, or with Init (above 0) at least its Max (`mx`: its
+        Max less its rows' surplus, `fit_counts`)."""
         if w.class_id in self.full:
             return self.full[w.class_id]
-        mx, init = counts_of(w)
+        have, init = counts_of(w)
+        mx = have if mx is None else mx
         return init > 0 and init >= mx
 
     # -- new weenies -------------------------------------------------------
@@ -497,7 +526,7 @@ class Draft:
                                         | set(also) | self.reserved, kind=kind, by=self.hold_key)
             if c is None:
                 raise ValueError(f"The project \"{self.own_project}\" has no free WCID left in its "
-                                 f"ranges: give it another range in the Project panel.")
+                                 f"ranges: give it another range on the Project tab.")
             return c
         c = int(self.first_wcid)
         while (c in self.weenies or c in also or c in self.reserved
@@ -675,16 +704,43 @@ class Draft:
                                   problem=roundtrip_problem(path, self.origin[wcid][1], self.lookups)))
         for key in sorted(self.events):
             f = self.events[key]
-            out.append(Change(EVENT, f.path, event_sql(f.name, f.state, self.when), None, f.name,
-                              exists=os.path.exists(f.path)))
+            self._list_row(out, EVENT, f, event_sql(f.name, f.state, self.when))
         if self.quests:
             from .. import questevent as qe
             for key in sorted(self.quests):
                 f = self.quests[key]
-                out.append(Change(QUEST, f.path, qe.quest_sql(qe.Quest(f.name, f.min_delta, f.max_solves, "",
-                                                                      stamp(self.when))),
-                                  None, f.name, exists=os.path.exists(f.path)))
+                self._list_row(out, QUEST, f, qe.quest_sql(qe.Quest(f.name, f.min_delta, f.max_solves, "",
+                                                                    stamp(self.when))))
+        if (out or self.also_due) and self.also is not None:   # one more file of the same write, never one alone
+            out += self.also(self)
         return out
+
+    def _list_row(self, out, kind, f, sql):
+        """An event's or a quest's file for `changes`, unless this draft wrote it so already."""
+        had = self.put.get(_file_key(f.path))
+        if had != sql:
+            out.append(Change(kind, f.path, sql, None, f.name, exists=had is None and os.path.exists(f.path)))
+
+    def settle(self, written):
+        """After a write that left files out: each weenie whose file is in `written` is treated
+        as `write_one` treats its own - no longer new nor a placeholder, its file the one the
+        draft read - so the draft that is kept lists only what is still to be written."""
+        keys = {_file_key(p) for p in written}
+        wr = self.writer()
+        for wcid in list(self.weenies):
+            path = self.path_of(wcid)
+            if path is None or _file_key(path) not in keys:
+                continue
+            try:
+                with open(path, "rb") as fh:
+                    raw = fh.read()
+            except OSError:
+                continue                    # gone since: still to be written
+            self.new.discard(wcid)
+            self.stubs.pop(wcid, None)
+            self.origin[wcid] = (path, raw)
+            self.written[wcid] = wr.write(self.weenies[wcid])
+        self._applied = None
 
     def write_one(self, wcid):
         """Write one new weenie's file, and nothing else: the rest of the draft stays
@@ -781,7 +837,10 @@ class Draft:
                 nl = self.weenies[c.wcid].newline or "\n"
                 bom = raw.startswith(b"\xef\xbb\xbf")
             else:
-                if os.path.exists(c.path) and not ask(f"{c.path} is already there. Replace it?"):
+                # the fight's own file is written over without a question: it is worked out from these files
+                # and an event's or quest's this draft wrote itself, before a write that stopped part-way
+                if c.kind != FIGHT and _file_key(c.path) not in self.put and os.path.exists(c.path) \
+                        and not ask(f"{c.path} is already there. Replace it? What it holds now is lost."):
                     skipped.append((c.path, "a file of that name is already there"))
                     continue
                 nl, bom = "\n", False
@@ -791,12 +850,22 @@ class Draft:
                 safewrite.write_text(c.path, c.sql, "utf-8-sig" if bom else "utf-8", nl)
             except OSError as err:
                 skipped.append((c.path, err.strerror or str(err)))
+                if c.kind == FIGHT:
+                    self.also_due = True
                 continue
+            if c.kind == FIGHT:
+                self.also_due = False
+            elif c.kind in (EVENT, QUEST):
+                self.put[_file_key(c.path)] = c.sql
             written.append(c.path)
         # Each weenie's EmoteScript copy, once its file is written (core/emotefiles.py); one
         # he edited by hand is kept, and said with the files passed by.
         skipped += emotefiles.passed_by(emotefiles.sync_files(written))
         return written, skipped
+
+
+def _file_key(path):
+    return os.path.normcase(os.path.abspath(path))
 
 
 def roundtrip_problem(path, raw, lookups=None):
@@ -828,9 +897,16 @@ def roundtrip_problem(path, raw, lookups=None):
 def fit_counts(d, w, before):
     """Keep MaxGeneratedObjects and InitGeneratedObjects consistent with the
     rows (module docstring). `before` is what the always-made rows wanted
-    before the edit. Returns a plain sentence of what changed, or ''."""
-    full = d.is_full(w)
-    mx, init = counts_of(w)
+    before the edit, `room(w)` (a plain number: `want` alone, no surplus).
+    Returns a plain sentence of what changed, or ''.
+
+    The rule is worked on one pass's numbers, then the rows' surplus is added to
+    Max: a Max that already held the surplus before the edit has it taken off
+    first, one that did not (written before this rule) is read as one pass's."""
+    before, extra = before if isinstance(before, tuple) else (before, 0)
+    mx_all, init = counts_of(w)
+    mx = mx_all - extra if extra and mx_all - extra >= before else mx_all
+    full = d.is_full(w, mx) if mx != mx_all else d.is_full(w)
     cap = init if init > 0 and (mx <= 0 or mx < init) else mx
     after = want(w)
     live = [r for r in w.rows(GENERATOR) if r.get("weenie_Class_Id") != M.PLACEHOLDER]
@@ -842,8 +918,9 @@ def fit_counts(d, w, before):
     if live and new_mx <= 0:
         new_mx = 1
     new_init = new_mx if full else min(init, new_mx)
+    new_mx += surplus(w)
     said = []
-    for pid, label, old, new in ((M.MAX_GENERATED, "MaxGeneratedObjects", mx, new_mx),
+    for pid, label, old, new in ((M.MAX_GENERATED, "MaxGeneratedObjects", mx_all, new_mx),
                                  (M.INIT_GENERATED, "InitGeneratedObjects", init, new_init)):
         if old != new or (get_prop(w, INT, pid) is None and new):
             set_prop(w, INT, pid, new)
@@ -865,7 +942,7 @@ def add_spawn(d, parent, child, count=1, probability=-1):
     if probability != -1 and not 0 < float(probability) <= 1:
         raise ValueError("The chance is -1 (always) or a number above 0 up to 1.")
     w = d.weenie(parent)
-    before = want(w)
+    before = room(w)
     r = gen_row(parent, child, count, probability)
     _refresh_comment(d, r)
     w.tables.setdefault(GENERATOR, []).append(r)
@@ -888,7 +965,7 @@ def _row(w, row):
 def remove_spawn(d, parent, row):
     w = d.weenie(parent)
     rows = _row(w, row)
-    before = want(w)
+    before = room(w)
     gone = rows.pop(row)
     if not rows:
         w.tables.pop(GENERATOR, None)
@@ -908,7 +985,7 @@ def set_counts(d, parent, row, init, mx, probability=None):
         raise ValueError("How many at a time cannot be more than at most.")
     w = d.weenie(parent)
     rows = _row(w, row)
-    before = want(w)
+    before = room(w)
     r = rows[row]
     r["init_Create"], r["max_Create"] = init, mx
     if probability is not None:
@@ -1020,8 +1097,8 @@ def add_drop(d, parent, child, chance=1.0, stack=1, close=False):
                     + (f", and is made {real * 100:.6g}% of the time, not {chance * 100:g}%" if
                        abs(real - chance) > 1e-6 else "")
                     + f". To have it rolled on its own, close the set before it with a \"nothing\" row "
-                      f"(WCID 0, ContainTreasure, shade {1 - left_open:.6g}) in the Weenie panel's "
-                      f"create list.")
+                      f"(WCID 0, ContainTreasure, shade {1 - left_open:.6g}) in the create list on its weenie "
+                      f"tab.")
     return said
 
 
@@ -1090,7 +1167,7 @@ def set_emotes(d, wcid, sets):
     before = len(w.emotes)
     w.emotes = list(sets)
     d._applied = None
-    return [f"{d.label(wcid)}: its emotes are replaced from the script, {before} set(s) by {len(w.emotes)}. "
+    return [f"{d.label(wcid)}: its emotes are replaced from the script, {counted(before, 'set')} by {len(w.emotes)}. "
             f"Not written yet."]
 
 

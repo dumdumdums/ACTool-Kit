@@ -172,7 +172,7 @@ def plan(names, wcids, run=True, does=None, pattern="", face=None, faces_=None, 
         problems.append(f"The name \"{nm}\" is there twice: each NPC needs its own.")
     if not where_why and len(wcids) < len(names) <= LIMIT:
         problems.append(f"Too few free NPC numbers in the project: {len(wcids)} for {len(names)} NPCs. "
-                        "Give it a larger range in the Project panel.")
+                        "Give it a larger range on the Project tab.")
     has_quest = bool(does is not None and npcaction.build(does, lookup_names).quests)
     copies, quest_seen, quest_twice = [], {}, []
     for k, nm in enumerate(names[:LIMIT], 1):

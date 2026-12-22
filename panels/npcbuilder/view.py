@@ -265,8 +265,8 @@ class NpcBuilder(Window, LookSteps, Reading, Filling, Pictures, Clicks, Showing,
         n = self.typed.count()
         kept = f" ({n} row{'s' if n != 1 else ''} kept as typed in the SQL tab)" if n else ""
         if self.saved_wcid() is not None:           # saved already: it has changes since, it is not new
-            return [f"{self.name.text().strip()} has changes not saved{kept}"]
-        return [f"a new NPC, {self.name.text().strip()}, not saved{kept}"]
+            return [f"{self.name.text().strip()} has changes{kept}"]
+        return [f"a new NPC, {self.name.text().strip()}{kept}"]
 
     def new_save_unsaved(self):
         if not self.new_unsaved():

@@ -73,8 +73,8 @@ class PlaceLink:
             self.read()
 
     def _arrived(self, token, got):
-        if token != self.reader.latest():
-            return
+        if token != self.reader.latest() or getattr(self.page.panel, "closed", False):
+            return                      # a Quest tab closed, its widgets gone before Python frees it
         self.placed = got if isinstance(got, dict) else {}
         self.read_once = True
         self.page.place_known()
@@ -163,7 +163,11 @@ class PlaceLink:
             return self.page.say(why or "There is nothing shown to place.")
         project = self.page.project_now()
         h = self.page.panel.handoff
-        said = h.send_to_place({"project": project.name if project is not None else "", "group": group.blob()})
+        req = {"project": project.name if project is not None else "", "group": group.blob()}
+        lb = self.page.landblock_now() if hasattr(self.page, "landblock_now") else None
+        if lb is not None:
+            req["landblock"] = int(lb)  # a Scripted fight's Where (`core/encounter/fightstarts.py`)
+        said = h.send_to_place(req)
         self.page.say(said)
         return said
 

@@ -94,6 +94,7 @@ import dataclasses
 import os
 from dataclasses import dataclass, field
 
+from .counting import counted
 from . import emotewords as W
 from .weenie import sqlread
 from .weenie.emoterules import chances
@@ -1092,7 +1093,8 @@ def remove_action(tree, sid, index, branches=None):
     sets = list(tree.weenie.emotes)
     sets[i] = es
     sets, sids = _without(tree, drop, sets, tree.sids)
-    said = f"Taken away: {W.action_words(a, tree.names)}." + (f" {len(drop)} set(s) only it led to taken away too."
+    said = f"Taken away: {W.action_words(a, tree.names)}." + (f" {counted(len(drop), 'set')} only it led to taken away "
+           f"too."
                                                    if drop else "")
     return _new_tree(tree, sets, sids, [sid], said)
 
@@ -1231,8 +1233,8 @@ def remove_trigger(tree, key, branches=None):
     `branches` is KEEP or DROP."""
     key = tuple(key)
     if key and key[0] == "quest":
-        raise Refused("This trigger is the weenie's own quest, its Quest string (PropertyString 33): take that off in "
-                      "the Weenie panel, or take its sets away one by one here.")
+        raise Refused("This trigger is the weenie's own quest, its Quest string (PropertyString 33): take that off on "
+                      "the weenie's tab, or take its sets away one by one here.")
     g = _graph(tree.weenie)
     idx = g.roots.get(key)
     if not idx:
@@ -1241,7 +1243,7 @@ def remove_trigger(tree, key, branches=None):
     drop = _ask_or(tree, lost, branches, W.trigger_words(tree.weenie.emotes[idx[0]].fields, tree.names))
     sets, sids = _without(tree, list(idx) + drop)
     said = f"Taken away: {W.trigger_words(tree.weenie.emotes[idx[0]].fields, tree.names)}" + \
-           (f", and {len(drop)} set(s) only it led to." if drop else ".")
+           (f", and {counted(len(drop), 'set')} only it led to." if drop else ".")
     return _new_tree(tree, sets, sids, (), said)
 
 
@@ -1254,7 +1256,7 @@ def remove_set(tree, sid, branches=None):
     drop = _ask_or(tree, lost, branches, f"This {CN(es.fields.get('category'))} set")
     sets, sids = _without(tree, [i] + drop)
     return _new_tree(tree, sets, sids, (), f"Taken away: a {CN(es.fields.get('category'))} set" +
-                     (f", and {len(drop)} set(s) only it led to." if drop else "."))
+                     (f", and {counted(len(drop), 'set')} only it led to." if drop else "."))
 
 
 def add_alternative(tree, sid):
@@ -1322,7 +1324,7 @@ def rename_branch(tree, sid, index, key):
     q = _own_quest(tree.weenie)
     if q is not None and ci(q) == ci(old) and cats & set(_Q2):
         raise Refused(f"{W.quoted(old)} is this weenie's own quest (PropertyString 33) too, which runs these sets "
-                      f"when it is picked up, opened or passed through: change that in the Weenie panel first.")
+                      f"when it is picked up, opened or passed through: change that on the weenie's tab first.")
     if ci(key) != ci(old):
         clash = [es for es in tree.weenie.emotes if CN(es.fields.get("category")) in cats
                  and ci(es.fields.get("quest")) == ci(key)]
@@ -1447,7 +1449,7 @@ def plan(tree, project=None, projects=None, lk=None, listed=(), open_folders=())
     kind = PF.kind_of_sql(out.text, tree.weenie.type)
     folder = PF.folder_for(project, PF.WEENIES, kind)
     if folder is None:
-        out.refused.append(f"Project {project.name} has no folder yet: assign one in the Project panel.")
+        out.refused.append(f"Project {project.name} has no folder yet: assign one on the Project tab.")
         return out
     out.folder = folder
     out.path = os.path.join(folder, filename_for(tree.wcid, tree.name))

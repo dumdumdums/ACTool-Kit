@@ -36,7 +36,7 @@ text - so Ctrl+Z in a box takes back what was typed there. Ctrl+Z and Ctrl+Y any
 the tab are the tab's (`core.history.claim_keys`, his "a", Dec 2), and the boxes' own undo
 is off where it would compete (the Script box and the SQL tab's).
 
-**Cost** (`panels/weenie/CLAUDE.md`, "Current state", has the figures): every step deep-
+**Cost** (`docs/Weenie panel.md`, "Current state", has the figures): every step deep-
 copies the weenie and compares it with the last; nothing is written as SQL.
 """
 import copy
@@ -44,6 +44,7 @@ import os
 
 from PySide6.QtWidgets import QAbstractItemDelegate, QAbstractItemView, QApplication
 
+from core.counting import counted
 from core import history
 from core.fileact import FileRow
 from core.dat import tailor
@@ -305,7 +306,7 @@ class Undoing:
             st = self.scripttab                            # the text as it was, typed or written: not written again
             st.path, st.applied, st._dirty = None, None, False
             st.edit.show_text(script)
-            st.status.setText(f"{len(weenie.emotes)} set(s) from the weenie")
+            st.status.setText(f"{counted(len(weenie.emotes), 'set')} from the weenie")
             st.recheck()
             self.sqltab.reset()
             modified = self._history().modified()

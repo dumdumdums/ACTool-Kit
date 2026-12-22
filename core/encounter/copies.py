@@ -51,8 +51,9 @@ from . import links as lk
 from . import templates as tm
 
 COPY, OWN, MADE = "copy", "own", "made"
+PROJECT = "project"     # the project's own weenie copied for a new fight, since another fight uses it (fightparts.used_by)
 NEED_BASE = ("Copying needs the weenie's SQL, and no folder read holds it: the Base ACE library is "
-             "missing and no Base ACE folder is set (Folders ▸ Base ACE folder).")
+             "missing and no Base ACE folder is set (Folders ▸ Other folders (optional) ▸ Base ACE folder).")
 
 
 def missing_said(wcid, base_folders):
@@ -152,9 +153,10 @@ def next_wcid(d, kind):
     return d.take_wcid(kind)
 
 
-def make_copy(d, path, stock_wcid):
+def make_copy(d, path, stock_wcid, own=False):
     """Copy the weenie in `path` into the draft under the project's next free
-    WCID (module docstring). Returns (new WCID, sentences)."""
+    WCID (module docstring). Returns (new WCID, sentences). `own`: the weenie is
+    the project's own (`PROJECT`), copied because another fight uses it."""
     src, kind = read_source(path)
     w = copy.deepcopy(src)
     wcid = d.take_wcid(kind)
@@ -168,8 +170,10 @@ def make_copy(d, path, stock_wcid):
     d._applied = None
     refs = sum(1 for t in (D.GENERATOR, "weenie_properties_create_list") for r in w.rows(t)
                if r.get("weenie_Class_Id"))
-    said = [f"{d.label(wcid)} is the project's own copy of Base ACE's {stock_wcid}: every row of it under the "
-            f"new WCID, its class name {w.class_name}, its name kept (rename it in the Weenie panel); "
+    whose = f"the project's {stock_wcid}, which another fight uses (that one is left as it is)" if own else \
+        f"Base ACE's {stock_wcid}"
+    said = [f"{d.label(wcid)} is the project's own copy of {whose}: every row of it under the "
+            f"new WCID, its class name {w.class_name}, its name kept (rename it on its weenie tab); "
             f"it is written to {d.path_of(wcid)} with the rest of the draft."]
     if refs or D.get_prop(w, D.DID, D._PD["WieldedTreasureType"]):
         said.append("What the copy itself makes, carries or wields still names Base ACE weenies: "
@@ -180,11 +184,13 @@ def make_copy(d, path, stock_wcid):
 def add_copied(d, template, at, values, how, stock_wcid, path=None, lenient=False):
     """One step: the stock weenie picked, made the project's (`how` COPY, from
     `path`), the copy already made (MADE), or ACE's own (OWN), then the
-    template with that WCID."""
+    template with that WCID. PROJECT: the project's own weenie in `path` copied
+    as COPY copies a stock one (the Scripted fight form, for a creature another
+    fight uses)."""
     said = []
     values = dict(values)
-    if how == COPY:
-        wcid, said = make_copy(d, path, stock_wcid)
+    if how in (COPY, PROJECT):
+        wcid, said = make_copy(d, path, stock_wcid, own=how == PROJECT)
         values["wcid"] = wcid
     elif how == MADE:
         wcid = copy_made(d, stock_wcid)
@@ -195,3 +201,27 @@ def add_copied(d, template, at, values, how, stock_wcid, path=None, lenient=Fals
     else:
         values["wcid"] = int(stock_wcid)
     return said + tm.call(d, template, at, values, lenient=lenient)
+
+
+def copy_in_place(d, parent, row, how, stock_wcid, path=None):
+    """One step: the Base ACE weenie that row `row` of `parent`'s generator rows makes, made the project's (`how`
+    COPY, from `path`) or the copy the draft already made (MADE), and that one row made to name it; every other
+    column of the row kept. The canvas's "What it does, and when…" on a Base ACE box asks first, as "+ Add" does
+    (`panels/encounters/build.py`, `whens`): a Base ACE weenie's emotes are never changed. Returns sentences."""
+    w = d.weenie(parent)
+    rows = D._row(w, row)
+    r = rows[row]
+    if r.get("weenie_Class_Id") != int(stock_wcid):
+        raise ValueError(f"{d.label(parent)} row {row + 1} does not make {stock_wcid} any more. Nothing was changed.")
+    if how == COPY:
+        wcid, said = make_copy(d, path, stock_wcid)
+    elif how == MADE:
+        wcid = copy_made(d, stock_wcid)
+        if wcid is None:
+            raise ValueError(f"The draft has no copy of {stock_wcid} any more.")
+        said = [f"{d.label(wcid)}, the copy of {stock_wcid} already made, is used again."]
+    else:
+        raise ValueError(f"Base ACE's {stock_wcid} cannot be changed here: make a copy for the project first.")
+    r["weenie_Class_Id"] = wcid
+    D._refresh_comment(d, r)
+    return said + [f"{d.label(parent)} row {row + 1} now makes {d.label(wcid)} in place of Base ACE's {stock_wcid}."]

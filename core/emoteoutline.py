@@ -66,6 +66,7 @@ from core import rightclick
 from core import settings
 from core.enums._generated import ENUMS
 from core.roomy import Flow, loose, narrow, scrolling
+from core import theme
 
 NO_WEENIE_YET = "No weenie is open here yet."
 NOTHING_YET = "Nothing yet: \"+ line\", \"+ reward\", \"+ test\" or \"+ other\" adds the first."
@@ -856,8 +857,8 @@ class OutlineEditor:
             if len(role[3]) == 1:
                 return role[3][0], None
             if not role[3]:
-                raise T.Refused("This branch of its own quest has no set yet: one is made in the Weenie panel's "
-                                "Script tab, or the Quest builder.")
+                raise T.Refused("This branch of its own quest has no set yet: one is made on the weenie's Emotes tab, "
+                                "Script, or on the Quest tab.")
             raise T.Refused(f"This branch has {len(role[3])} replies picked by chance: pick the one to add to.")
         raise T.Refused(PICK_FIRST)
 
@@ -1032,7 +1033,7 @@ class OutlineEditor:
             why = "\n".join(x for x in tip[1:] if not x.startswith("ACE:"))
         if why:
             lab = _label(why, box)
-            lab.setStyleSheet(f"color: {GREY};")
+            theme.secondary(lab)
             lay.addWidget(lab)
         kind = role[0]
         try:
@@ -1045,7 +1046,7 @@ class OutlineEditor:
             elif kind == "branch":
                 self._adv_branch_boxes(role)
             elif kind == "ownbranch":
-                lay.addWidget(_label("Its own quest is its Quest property, set in the Weenie panel: this branch runs "
+                lay.addWidget(_label("Its own quest is its Quest property, set on the weenie's tab: this branch runs "
                                      "when it is picked up, opened or passed through.", box))
             elif kind == "empty":
                 lay.addWidget(_label(NOTHING_YET, box))
@@ -1309,7 +1310,7 @@ class OutlineEditor:
             return
         t = self.adv_tree
         if key and key[0] == "quest":
-            self.adv_box_lay.addWidget(_label("Its own quest is its Quest property, set in the Weenie panel.",
+            self.adv_box_lay.addWidget(_label("Its own quest is its Quest property, set on the weenie's tab.",
                                               self.adv_boxes))
             return
         f = t.set(sids[0]).fields

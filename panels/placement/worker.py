@@ -17,6 +17,7 @@ import time
 
 from PySide6.QtCore import QObject, Signal, Slot
 
+from core.counting import counted
 from core import baseace, dungeonnames, placeedit, placeguids, placeland, placelist, placement, placeworld
 from core.landblock import landblocklist
 from core.dat import cells, models, spelltable
@@ -246,7 +247,7 @@ class Worker(QObject):
         facts, gens = placement.facts_from_files(paths, wanted)
         missing = len(set(wanted) - set(facts))
         real = [f for f in folders if f != baseace.LIBRARY]
-        where = f"{len(real)} folder(s)" + (" and the Base ACE library"
+        where = f"{counted(len(real), 'folder')}" + (" and the Base ACE library"
                                              if len(real) != len(folders) else "")
         said = (f"{len(facts):,} of the {len(wanted):,} weenies placed found in {where}"
                 + (f"; {missing:,} not found" if missing else ""))

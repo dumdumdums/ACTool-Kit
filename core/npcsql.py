@@ -465,13 +465,13 @@ def typed_race(cat, typed_w, before, race, sex, donor=False):
         if v in cat and not cat[v].get("creature"):
             rid = v
         else:
-            refused[HERITAGE] = f"Race {v} (HeritageGroup) is not a race the NPC Builder offers: {KEPT_LOOK}"
+            refused[HERITAGE] = f"Race {v} (HeritageGroup) is not a race the NPC tab offers: {KEPT_LOOK}"
     elif RACE_WORD in touched and a.get(RACE_WORD, ABSENT) is not ABSENT:
         found = [k for k, r in cat.items() if not r.get("creature") and _norm(r["name"]) == _norm(a[RACE_WORD])]
         if found:
             rid = found[0]
         else:
-            refused[RACE_WORD] = f"Race '{a[RACE_WORD]}' (string 4) is not a race the NPC Builder offers: {KEPT_LOOK}"
+            refused[RACE_WORD] = f"Race '{a[RACE_WORD]}' (string 4) is not a race the NPC tab offers: {KEPT_LOOK}"
     sexes = cat[rid]["sexes"] if rid in cat else race["sexes"]
     words = {_norm({1: "Male", 2: "Female"}.get(k, s["name"])): k for k, s in sexes.items()}
     if GENDER in touched and a.get(GENDER, ABSENT) is not ABSENT:

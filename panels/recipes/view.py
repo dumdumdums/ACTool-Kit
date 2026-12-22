@@ -53,6 +53,7 @@ from core.roomy import Flow
 from .groups import GroupBox
 from .rows import RequirementTable
 from core.recipe.recipewidgets import NumEdit, PickCombo, WcidEdit
+from core import theme
 
 K = "panel.recipes."
 AS_TEMPLATE = "Save as template…"
@@ -206,7 +207,7 @@ class RecipePanel(QWidget):
         self.pair_label = QLabel("")
         self.pair_label.setWordWrap(True)
         self.pair_button = QPushButton("Set the Cook Book pairs...")
-        self.pair_button.setToolTip("Go to the \"Cook Book\" page: the crafting item and the items "
+        self.pair_button.setToolTip("Go to \"Cook Book\": the crafting item and the items "
                                     "it is used on")
         self.pair_button.clicked.connect(lambda _c=False: self.tabs.setCurrentWidget(self.cook_tab))
         rl.addWidget(self.pair_label)
@@ -302,8 +303,7 @@ class RecipePanel(QWidget):
         if not self.show_ignored.isChecked():   # hidden only: shown, it comes with its layout, not as a window
             box.hide()
         rl.addWidget(box)
-        self.credit = QLabel(CREDIT)
-        self.credit.setEnabled(False)          # dimmed: a credit, not a control
+        self.credit = theme.secondary(QLabel(CREDIT))      # dimmed: a credit, not a control
         self.credit.setWordWrap(True)
         lay.addWidget(self.credit)
         lay.addStretch(1)

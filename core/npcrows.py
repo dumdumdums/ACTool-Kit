@@ -109,7 +109,7 @@ GROUP_TIPS = {"line": "Add a line it says: to the player, a system message, or a
 SHORT = {P.TALK_TO: "Talk to me", P.FLAG: "Talks by a quest done elsewhere", P.BRING: "Bring me an item",
          P.GIVE: "Hand in an item", P.GIVE_ALWAYS: "Hand in an item, every time", P.KILL: "Kill creatures",
          P.KILL_ONE: "Kill a creature", P.BOSS: "Kill the boss", P.KILL_COUNT: "Kill task",
-         P.KILL_COUNT_GATED: "Kill task behind a gate"}
+         P.KILL_COUNT_GATED: "Kill task behind a gate", P.ACCEPT: "Marks the player, behind a level gate"}
 HINT = "In a line, %n is the NPC's name and %s the player's."
 FIXED_TIP = "Part of how the quest works: kept where it is, never taken off or moved here."
 OTHER_TIP = "A row of a kind not edited here ({name}): kept as written."
@@ -436,6 +436,9 @@ class QuestParts(QWidget):
         v.addWidget(self.switch)
         self.kind_line = self._label("")
         v.addWidget(self.kind_line)
+        self.why_line = self._label("")             # why the steps readings refused it (`set_why`), nothing when not said
+        self.why_line.hide()
+        v.addWidget(self.why_line)
         self.name_label = QLabel("Quest name", self)
         v.addWidget(self.name_label)
         self.name_box = QLineEdit(self)
@@ -500,7 +503,7 @@ class QuestParts(QWidget):
         self.counter_row = QWidget(self)
         f = Flow(self.counter_row, gap=4)
         self.copy_counter = QPushButton("Copy", self.counter_row)
-        self.copy_counter.setToolTip("Copy the value to paste on each creature, in the Weenie panel.")
+        self.copy_counter.setToolTip("Copy the value to paste on each creature, on its weenie tab.")
         self._copy_fn = copy_counter
         if copy_counter is not None:
             self.copy_counter.clicked.connect(lambda: copy_counter(self.counter()))
@@ -530,6 +533,12 @@ class QuestParts(QWidget):
         lab = loose(QLabel(text, self))
         lab.setWordWrap(True)
         return lab
+
+    def set_why(self, text):
+        """The line under the quest type saying why the quest is lists; "" hides it."""
+        self.why_line.setText(text or "")
+        self.why_line.setToolTip(text or "")
+        self.why_line.setVisible(bool(text))
 
     # ---- the editor of the picked row ---------------------------------------------------------
     def _make_editor(self):

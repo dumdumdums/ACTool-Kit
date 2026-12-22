@@ -13,10 +13,14 @@ panel shown.
   buttons, `MouseNav`; the tabs are dragged to another order), one tab per open panel (× closes
   it, asking first about that panel's unsaved work; the tabs overflow to Qt's arrow
   buttons, never a scroll bar), the Modified marker (lit while the panel shown holds
-  unsaved work) and Save, which runs what Ctrl+S runs (`run_key("save")`): greyed only
+  unsaved work), the Inspector button (a glyph, left of Modified: lit while the right pane is open, a
+  click folds it, or shows it open when folded or closed; greyed with a reason while the tab shown hides
+  the pane; `inspector_clicked`, Dec 18) and Save, which runs what Ctrl+S runs (`run_key("save")`): greyed only
   when the panel shown has no Save at all, its tip saying why; lit when the panel's
   Save is greyed, its tip and a click saying what is missing.
-- **The icon bar** down the left: Content, Library, Search and GitHub. Content is a toggle: it folds its pane when lit and shows it open when folded or closed
+- **The icon bar** down the left: Home, Plan, Content, Library, Search and GitHub. Home ("Home and Plan",
+  piece 7) opens the Home tab and Plan (piece 2) the current project's plan, each as a tab in the middle
+  (`ICON_TABS`, the panels `home` and `plan` opened whole), leaving the left pane as it is; each is lit exactly while its tab is the one in front, the left pane's button lit as before. Content is a toggle: it folds its pane when lit and shows it open when folded or closed
   (`icon_clicked`). The Content pane: the Explorer's tree (`core/explorer.py`, each top
   folder a panel's Content part, built from `core` as the window starts), alone since step 14 took
   out the old Panels list (the Projects tab opens from Project ▸ Projects tab…). Library
@@ -39,11 +43,11 @@ panel shown.
   middle part; a tab that has `weenie_opener` is lent a way to open a weenie as a weenie tab
   (`_open_weenie_tab`, its "Open weenie"). AoE hot spots… (step 6, after Scripted fight…) opens the
   Encounters panel's tab of its own, or shows it, on a new pattern at once (`new_aoe`; the tab keeps a
-  pattern not written and says so). Quest… (step 6, piece 3, after Recipe…) opens the New quest window
-  (`new_quest`, `core/questnew.py`) and its answer as a Quest tab, Encounters' second middle part
-  ("Quest", `open_item`'s `part`; a tab remembers which part it is, `_tab_part`, so each is found as
-  its own), or + New ▸ NPC… for its New NPC…; a tab that has `quest_maker` is lent it (its File ▸ New
-  quest…). Quest row… (step 7, piece 1, after Quest…) asks the row's name in a small window
+  pattern not written and says so). Quest… (step 6, piece 3, after Recipe…) opens an empty Quest tab at once
+  (`new_quest`, of the New quest window: "skipped all together"), Encounters' second middle
+  part ("Quest", `open_item`'s `part`; a tab remembers which part it is, `_tab_part`, so each is found as
+  its own), its NPC, kind and name picked on its cards; a tab that has `quest_maker` is lent it (its File
+  ▸ New quest…). Quest row… (step 7, piece 1, after Quest…) asks the row's name in a small window
   (`new_row`, `core/questrows.py`) and opens a new Quest row tab, the Quests/Events SQL Editor's middle
   part; a tab that has `es_opener` is lent `open_es` (its Used by's `.es` files). Event… (piece 2) the same,
   an Event tab. Treasure table… (step 8, piece 2, after AoE hot spots…) opens the New treasure table window
@@ -112,7 +116,7 @@ panel shown.
   landblock tab with a trap standing) answers `files_offered()`, cheaply, and the dock's "Files
   to write" heading is shown only while it is true; the list itself (`files_to_write()`) is
   asked for only while the dock is open on that heading. A tab may offer headings of its own
-  (`dock_pages()`, step 6: AoE hot spots' Graphics and Timeline), shown after SQL Preview while it is
+  (`dock_pages()`, step 6: AoE hot spots' Timeline), shown after SQL Preview while it is
   the tab shown (`core.dock.Dock.offer_pages`). A tab offering none, or a whole panel (but the Projects tab, which offers `problems()`),
   shows a plain line. The count ("0 issues · 3 notes", "b": not on the status
   bar) is the dock's own (`core/dock.py`): at the right of the folded strip, just left of its
@@ -180,8 +184,8 @@ hand-offs to the tabs), `framees.py` (EmoteScript files, Outdoor spawns and Spel
 """
 import re
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QPainter, QShortcut
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QColor, QFontMetrics, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QSizePolicy, QSplitter,
                                QStackedWidget, QStyle, QTabBar, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
@@ -192,25 +196,25 @@ from core import panes as P
 from core import settings
 from core import theme
 from core.explorer import Explorer
-from core.sharedpanes import (BOTTOM_GAP, GAP, HIT, ICON_GLYPH, ICON_HIT, Card, Heading, Pane, Squeeze,
+from core.sharedpanes import (PIN_SIZE, inspector_icon, BOTTOM_GAP, GAP, HIT, ICON_GLYPH, ICON_HIT, Card, Heading, Pane, Squeeze,
                               SourceBar, button_sheet, glyph_font)
 
 from .toolpanes import TOOL_ROW_TIP, ToolPanes
 from .views import SavedViews
-from .framewords import (TOOL_PANELS, ICONS, NO_GITHUB_TIP, GITHUB_ICON_TIP, CONTENT_TIP, LIBRARY_TIP,
-                         SEARCH_TIP, PROPSEARCH_TOOL, PROPSEARCH_TIP, ICON_PANES, NEW_TIP, QUEST_NPC_CLOSED,
+from .framewords import (INSPECTOR_BUTTON, TOOL_PANELS, ICONS, NO_GITHUB_TIP, GITHUB_ICON_TIP, CONTENT_TIP, LIBRARY_TIP,
+                         SEARCH_TIP, PROPSEARCH_TOOL, PROPSEARCH_TIP, ICON_PANES, ICON_TABS, ICON_TAB_TIPS, HOME_TIP, NO_HOME_TIP, PLAN_TIP, NO_PLAN_TIP, NEW_TIP,
                          WEENIE_OWNER, NEW_TAB, NEW_TAB_NO_POP, MORE_TIP, OUTLINE_OWNER, GEN_OWNER, GEN_TOOL,
                          GEN_TOOL_TIP, GEN_NOT_MADE, ICON_OWNER, NO_ICON_TAB, BATCH_OWNER, BATCH_TIP,
                          BATCH_NO_TAB_TIP, NO_BATCH_TAB, TOOL_TIP, NO_PROJECT, SOURCE, BACK, FORWARD,
                          BACK_KEYS, FORWARD_KEYS, BACK_TIP, FORWARD_TIP, TAB_WCID, MODIFIED, MODIFIED_ON,
-                         MODIFIED_OFF, NOTHING_MODIFIED, SAVE, DOT, RESET_VIEW, RESET_VIEW_TIP, DOCK_FIXED,
+                         SAVE, EXPORT_BUTTON, DOT, RESET_VIEW, RESET_VIEW_TIP, DOCK_FIXED,
                          DOCK_PAUSE, EMPTY, CLOSE_TAB_TIP, TAB_NOT_CLOSED, STATE_KEY, PANES_KEY, POP_OUT,
                          POP_OUT_TIP)
 from .framewords import (  # noqa: F401  the suites and other modules reach these as shell.frame.X
     SEARCH_HEADING, SEARCH_BY_PROPERTY, LIB_OPENED, LIB_UNKNOWN, LIB_FILE_OPENED, LIB_GONE, LIB_FIGHT_OPENED,
     LIB_TEMPLATE_OPENED, NEW_WEENIE, NOT_MADE, NEW_FIGHT, FIGHT_OWNER, NEW_FIGHT_TIP,
-    FIGHT_EMPTY, FIGHT_SAVED, FIGHT_NOT_MADE, NEW_QUEST, QUEST_OWNER, QUEST_PART, NEW_QUEST_TIP,
-    QUEST_NOT_MADE, QUEST_NPC_WINDOW, QUEST_NPC_CANCELLED, NEW_ROW, NEW_ROW_TIP, ROW_NOT_MADE, NEW_EVENT,
+    FIGHT_EMPTY, FIGHT_SAVED, FIGHT_PARTS, FIGHT_FILE, FIGHT_NOT_MADE, NEW_QUEST, QUEST_OWNER, QUEST_PART, NEW_QUEST_TIP,
+    QUEST_NO_PROJECT, NEW_ROW, NEW_ROW_TIP, ROW_NOT_MADE, NEW_EVENT,
     EVENT_PART, NEW_EVENT_TIP, EVENT_NOT_MADE, NEW_TREASURE, NEW_TREASURE_TIP, TREASURE_NOT_MADE, NEW_RECIPE,
     RECIPE_OWNER, RECIPE_PART, NEW_RECIPE_TIP, RECIPE_NOT_MADE, ROW_SENT, WEENIE_SENT, WEENIE_NOT_FOUND,
     NEW_LOOK_MADE, NEW_NPC, NEW_NPC_TIP, NPC_NOT_MADE, NPC_STARTED, NEW_ES, NEW_ES_TIP, NEW_ES_NO_PROJECT,
@@ -229,6 +233,7 @@ from .framepreview import FramePreview
 from .frameside import FrameSide
 
 # the drawing's sizes ("Frame-first"), in pixels
+INSPECTOR_W = 30                  # the top bar's Inspector button: a glyph, about as wide as an icon bar button's glyph
 TOP_H, MENU_H = 46, 26                # the top bar; the menu bar and the status bar
 ICON_W, ICON_H = 50, 38               # an icon bar button
 SAVE_PAD = (7, 18)                    # Save's padding, top and side
@@ -247,14 +252,36 @@ def save_sheet(c):
 MODIFIED_PX = 17        # the Modified marker's words, bold (was the window's 12px, plain)
 # its colour while something is unsaved: a bright amber on Night, a deep orange on Light
 MODIFIED_LIT = {"night": "#ffc247", "light": "#b23c00"}
+MODIFIED_WORDS = f"{MODIFIED_ON} {MODIFIED}"
+MODIFIED_ROOM = 2       # what a label asks past its words
 
 
-def modified_sheet(on, c):
-    """The Modified marker: bigger and bold, bright while something is unsaved, the dimmed words
-    when nothing is. Both themes: the card's lightness says which."""
+def modified_sheet(c):
+    """The Modified marker: bigger, bold and bright. Both themes: the card's lightness says which."""
     night = QColor(c["card"]).lightness() < 128
-    colour = MODIFIED_LIT["night" if night else "light"] if on else c["dim"]
-    return f"QLabel {{ color:{colour}; font-size:{MODIFIED_PX}px; font-weight:700; }}"
+    return (f"QLabel {{ color:{MODIFIED_LIT['night' if night else 'light']}; font-size:{MODIFIED_PX}px;"
+            f" font-weight:700; }}")
+
+
+class ModifiedMark(QLabel):
+    """"● Modified" while the tab shown has something unsaved, and nothing at all otherwise.
+    The room of its words is kept either way, so nothing beside it in the bar moves as it comes and goes."""
+
+    def __init__(self):
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+
+    def _kept(self, hint):
+        words = QFontMetrics(self.font()).horizontalAdvance(MODIFIED_WORDS) + MODIFIED_ROOM
+        return QSize(max(hint.width(), words), hint.height())
+
+    def sizeHint(self):
+        self.ensurePolished()             # the sheet's size and weight are the font measured
+        return self._kept(super().sizeHint())
+
+    def minimumSizeHint(self):
+        self.ensurePolished()
+        return self._kept(super().minimumSizeHint())
 
 
 def lines_sheet(c):
@@ -308,6 +335,10 @@ class SaveBar:
     main window's top bar for the tab shown, and a popped-out panel's slim bar in its own
     window (`shell/popout.py`), working alike."""
 
+    def save_look(self, c):
+        """The button's sheet: the accent fill for a Save, the plain look for an Export (not lit as a save)."""
+        return button_sheet("plain", c) if self.save_button.text() == EXPORT_BUTTON else save_sheet(c)
+
     def show_bar(self):
         pid = self.current_pid()
         fm = self.services.get("filemenu")
@@ -318,19 +349,23 @@ class SaveBar:
             own = getattr(entry[1], "save_words", "") if entry is not None else ""
             self.save_button.setEnabled(False)
             self.save_button.setToolTip(own or (f"Nothing to save here: {title} has no Save of its own"
-                                                if title else "Nothing to save: no panel is open"))
+                                                if title else "Nothing to save: nothing is open"))
         else:
             keys = QKeySequence(F.ROLE_KEYS[F.SAVE]).toString(QKeySequence.NativeText)
             self.save_button.setEnabled(True)
             self.save_button.setToolTip(f"{row.words} ({keys})" if row.enabled
                                         else (f"{row.words}: {row.tip}" if row.tip else f"{row.words} cannot be done now"))
-        what = [w for _t, ws, *_ in self.tab_pending(pid) for w in ws] if pid else []
-        self.modified.setText(f"{MODIFIED_ON if what else MODIFIED_OFF} {MODIFIED}")
+        exporting = row is not None and row.words.startswith("Export")   # a Save row that is an export (the Project tab's)
+        if (self.save_button.text() == EXPORT_BUTTON) != exporting:
+            self.save_button.setText(EXPORT_BUTTON if exporting else SAVE)
+            self.save_button.setStyleSheet(self.save_look(theme.frame_colours()))
+        what = [w for _t, ws, *_ in self.tab_pending(pid) for w in ws] if pid and not exporting else []
+        self.modified.setText(MODIFIED_WORDS if what else "")
         self.modified.setEnabled(bool(what))
-        sheet = modified_sheet(bool(what), theme.frame_colours())
-        if self.modified.styleSheet() != sheet:       # painted again only when the state or the theme changed it
+        sheet = modified_sheet(theme.frame_colours())
+        if self.modified.styleSheet() != sheet:       # painted again only when the theme changed it
             self.modified.setStyleSheet(sheet)
-        self.modified.setToolTip("Not saved: " + "; ".join(what) if what else NOTHING_MODIFIED)
+        self.modified.setToolTip("Not saved: " + "; ".join(what) if what else "")
         return pid
 
 
@@ -350,9 +385,11 @@ class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameS
         self._tool_tabs = {}              # (the panel's id, its TOOL part's title) -> its one tab's id
         self._room_hid = False            # the right pane is hidden for a tab that wants the middle alone
         self._room_folded = False         # the right pane is folded for a tab with nothing for it (a Spell tab)
+        self._side_opened = False         # the right pane was opened for a tab that asks it (the Plan's `side_open`)
+        self._side_declined = False       # ... and he folded it there: it stays folded when that tab is shown again
         self._lent = None                 # the tab whose own panes are shown (`_lend_panes`), or None
         self._part_count = 0
-        self._quest_after = None          # a new quest waiting for its NPC (`_new_npc_for_quest`)
+        self._made_tab = None             # the NPC's tab a quest waits on (`_wait_on`): closed unsaved, it says so
         # (name, why) of each panel or part that failed to load, a warning in Problems (step 14, item 27)
         self.load_failures = [(name.rsplit(".", 1)[-1], err) for name, err in getattr(self, "errors", ())]
         self.setCorner(Qt.BottomLeftCorner, Qt.BottomDockWidgetArea)
@@ -404,6 +441,9 @@ class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameS
             f" border-bottom:1px solid {c['border']}; padding:0; margin:0; }}"
             f" QToolButton {{ background:transparent; border:0; padding:2px 4px; border-radius:4px; }}"
             f" QToolButton:hover {{ background:{c['lit']}; }}"
+            f" QToolButton#inspector {{ padding:2px 4px; border:1px solid {c['edge']}; }}"
+            f" QToolButton#inspector:checked {{ background:{c['lit']}; }}"
+            f" QToolButton#inspector:disabled {{ color:{c['faint']}; border-color:transparent; }}"
             f" QToolButton#picker {{ padding-right:18px; margin-left:13px; }}"
             f" QToolButton#picker::menu-indicator {{ subcontrol-position:right center; right:4px; }}")
         self.tab_bar.setStyleSheet(
@@ -418,7 +458,8 @@ class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameS
             b = self.tab_bar.tabButton(i, QTabBar.RightSide)
             if b is not None:
                 b.setStyleSheet(button_sheet("plain", c))
-        self.save_button.setStyleSheet(save_sheet(c))
+        self.save_button.setStyleSheet(self.save_look(c))
+        self._sync_inspector_button()     # its glyph is drawn in this theme's colours
         self.source_bar.recolour(c["text"])
         self.icon_bar.setStyleSheet(
             f"QToolBar {{ background:{c['gap']}; border:0; padding:0; margin:0; }}"
@@ -429,7 +470,7 @@ class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameS
         self._bars_room()
         for w in (self.middle_pop, self.middle_close, self.back_button, self.forward_button):
             w.setStyleSheet(button_sheet("plain", c))
-        self.modified.setStyleSheet(modified_sheet(self.modified.isEnabled(), c))
+        self.modified.setStyleSheet(modified_sheet(c))
         self.middle_line.setStyleSheet(f"background:{c['head_line']};")
         self.middle_heading.restyle()
         if hasattr(self, "explorer"):     # the Explorer's tree on the card
@@ -529,7 +570,16 @@ class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameS
         tabs.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         tabs.setFixedHeight(TOP_H - 2)
         bar.addWidget(tabs)
-        self.modified = QLabel()
+        self.inspector_button = QToolButton()      # the right pane's own button, always there
+        self.inspector_button.setObjectName("inspector")
+        self.inspector_button.setAccessibleName(INSPECTOR_BUTTON)
+        self.inspector_button.setIconSize(QSize(PIN_SIZE + 2, PIN_SIZE + 2))
+        self.inspector_button.setFixedWidth(INSPECTOR_W)
+        self.inspector_button.setMinimumHeight(HIT)
+        self.inspector_button.setCheckable(True)
+        self.inspector_button.clicked.connect(lambda _c=False: self.inspector_clicked())
+        bar.addWidget(self.inspector_button)
+        self.modified = ModifiedMark()
         bar.addWidget(self.modified)
         self.save_button = QToolButton()
         self.save_button.setObjectName("save")
@@ -568,6 +618,14 @@ class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameS
         for name in ICONS:
             act = bar.addAction(name)
             bar.widgetForAction(act).setMinimumSize(ICON_W, ICON_H)
+            if name in ICON_TABS:                 # Home, Plan: open their tab, lit while it is in front
+                on = any(s.id == ICON_TABS[name] for s in self.specs)
+                act.setCheckable(True)
+                act.setEnabled(on)
+                act.setToolTip(ICON_TAB_TIPS[name][0 if on else 1])
+                act.triggered.connect(lambda _c=False, n=name: self.icon_clicked(n))
+                self.icon_actions[name] = act
+                continue
             act.setCheckable(True)                # lit while its content is what the left pane shows
             if name != "GitHub" or self.services.get("github") is not None:
                 act.setToolTip({"Content": CONTENT_TIP, "Library": LIBRARY_TIP, "Search": SEARCH_TIP}.get(
@@ -617,6 +675,7 @@ class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameS
         self.middle_line.setFixedHeight(2)
         lay.addWidget(self.middle_line)
         lay.addWidget(self.stack, 1)
+        self.stack.currentChanged.connect(self._front_changed)     # Home and Plan lit while their tab is in front
         self.empty_page = QLabel(EMPTY)
         self.empty_page.setAlignment(Qt.AlignCenter)
         self.empty_page.setWordWrap(True)
@@ -661,6 +720,7 @@ class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameS
         self.explorer = Explorer()
         self.explorer.open_asked.connect(lambda owner, path: self.explorer_sent(owner, path))
         self.explorer.row_asked.connect(lambda owner, title: self.open_tool(owner, title))
+        self.explorer.note_asked.connect(self.explorer_note)
         self.explorer.open_part_asked.connect(lambda owner, part, path: self.explorer_sent(owner, path, part=part))
         self.explorer.line_asked.connect(self._line_sent)
         self.explorer.preview_asked.connect(self.explorer_preview)     # one plain click (shell/framepreview.py)
@@ -904,7 +964,12 @@ class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameS
         """An icon bar button, a toggle: its pane showing and unfolded with
         this button's content (the lit one) folds to its strip; folded or closed, it is shown
         open with this content; open with another button's content, it shows this one. Returns
-        whether the pane is open afterwards."""
+        whether the pane is open afterwards. A button of `ICON_TABS` (Home, Plan) opens its panel's tab in the
+        middle and leaves the left pane as it is: whether that tab is shown afterwards."""
+        if name in ICON_TABS:
+            shown = bool(self.show_panel(ICON_TABS[name])) and self.current_pid() == ICON_TABS[name]
+            self._sync_icons()                    # a click on a checkable button toggles it: say what is true
+            return shown
         pid = ICON_PANES[name]
         if self._pane_open(pid) and self.left_shows == name:
             self.fold_pane(pid, True)
@@ -919,9 +984,21 @@ class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameS
         self._sync_icons()
         return self._pane_open(pid)
 
+    def _front_changed(self, _index):
+        """The tab in front changed (not while the window is still being built: no pane states yet)."""
+        if getattr(self, "pane_states", None) is not None:
+            self._sync_icons()
+
     def _sync_icons(self):
-        """Each icon lit while its content is what its open pane shows."""
+        """Each icon lit while its content is what its open pane shows; Home and Plan while their tab is the
+        one in front (`current_pid`, never a tab popped out). The panels' ids are compared, nothing of a panel imported."""
+        self._sync_inspector_button()
         for name, act in getattr(self, "icon_actions", {}).items():
+            if name in ICON_TABS:
+                act.setChecked(act.isEnabled() and self.current_pid() == ICON_TABS[name])
+                continue
+            if name not in ICON_PANES:
+                continue
             pid = ICON_PANES[name]
             act.setChecked(act.isEnabled() and self.left_shows == name and self._pane_open(pid))
 
@@ -1126,7 +1203,7 @@ class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameS
             act = m.addAction(p.name.replace("&", "&&"))
             act.setCheckable(True)
             act.setChecked(p.name == current)
-            act.setToolTip(f"Every panel saves new things into {p.name}: its folders and its ranges")
+            act.setToolTip(f"Every tab saves new things into {p.name}: its folders and its ranges")
             act.triggered.connect(lambda _c=False, n=p.name: projects.set_current(n))
             group.addAction(act)
             self.picker_actions[p.name] = act
@@ -1135,7 +1212,7 @@ class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameS
         none = m.addAction(NO_PROJECT)
         none.setCheckable(True)
         none.setChecked(current is None)
-        none.setToolTip("No panel saves into a project: each asks where")
+        none.setToolTip("No tab saves into a project: each asks where")
         none.triggered.connect(lambda _c=False: projects.set_current(None))
         group.addAction(none)
         self.picker_actions[None] = none
@@ -1191,6 +1268,8 @@ class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameS
         is not shown here: its own window comes to the front, and the tab shown stays."""
         if pid in self.popped:
             return self._front(pid)
+        if pid != self.current_pid():
+            self._line_left(pid)
         title = self.tab_label(pid)
         if self.tabs_open.open(pid):
             self.tab_bar.blockSignals(True)
@@ -1288,10 +1367,9 @@ class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameS
         if pid in self.popped:            # its window closes; the panel goes back to close as a tab
             shown = self.put_back(pid, show=False) and self.stack.currentIndex() == self._pages[pid]
         self.tabs_open.close(pid)
-        after = self._quest_after
-        if after is not None and after["tid"] == pid:      # the NPC for a new quest, closed unsaved
-            self._quest_after = None
-            self.say(QUEST_NPC_CLOSED)
+        waited = pid == self._made_tab                     # the NPC a quest waits on, closed unsaved
+        if waited:
+            self._made_tab = None
         self.tab_bar.blockSignals(True)
         self.tab_bar.removeTab(self._tab_index(pid))
         self.tab_bar.blockSignals(False)
@@ -1310,6 +1388,9 @@ class Frame(FramePopped, FramePreview, FrameItems, FrameDrafts, FrameNew, FrameS
                 self.fill_file()
         else:
             self._nav()
+        h = self.services.get("handoff")
+        if waited and h is not None and h.made_waiting():     # told to the quest that asked, which says so
+            h.send_made({"cancelled": True, "closed": True})
         return True
 
     # ---- the top bar's Save, Modified and Source, and the tabs' dots -------------------

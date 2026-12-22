@@ -18,6 +18,9 @@ from core.weenie.namelib import NameLibrary
 
 from .common import _as_number, _html
 
+NAME_HOLDER = "Name shown in game"
+TYPE_LEAST = 14                # the Type box's least room, in digits: "10  Creature" and the arrow
+
 
 class Header:
     # ---- identity ------------------------------------------------------------
@@ -34,7 +37,8 @@ class Header:
         self.e_wcid.editingFinished.connect(self.apply_wcid)
 
         self.e_name = QLineEdit()
-        self.e_name.setPlaceholderText("Name shown in game")
+        self.e_name.setPlaceholderText(NAME_HOLDER)
+        self.e_name.setMinimumWidth(self.e_name.fontMetrics().horizontalAdvance(NAME_HOLDER) + 16)    # read whole
         self.e_name.editingFinished.connect(self.apply_name)
 
         self.e_class = QLineEdit()
@@ -54,6 +58,9 @@ class Header:
         for value, label in enum_choices("WeenieType"):
             self.e_type.addItem(label, value)
         attach_search(self.e_type, "Type to search weenie types")
+        # as wide as its longest type where there is room, and giving way where there is not: the row
+        # takes the width the tab has
+        self.e_type.setMinimumWidth(self.e_type.fontMetrics().horizontalAdvance("0" * TYPE_LEAST))
         self.e_type.currentIndexChanged.connect(lambda *_a: self.apply_type())
 
         box = QWidget()

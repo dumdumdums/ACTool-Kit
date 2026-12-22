@@ -71,6 +71,6 @@ class Looks:
 
     def _read_only_said(self):
         said = (f"{self._whose()} {self.stock['name']} is open read-only: "
-                "nothing was set. File \u25b8 Save weenie as…, on the Weenie panel, makes a copy to change")
+                "nothing was set. File \u25b8 Save weenie as…, on the weenie's tab, makes a copy to change")
         self.status.setText(said)
         return said

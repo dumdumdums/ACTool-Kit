@@ -41,12 +41,14 @@ name, a name ending in a dot or a space, and the names Windows keeps for devices
 import os
 
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout
 
 from core import emotefiles, folderwalk, rightclick
+from core import windowfit
 from core import safewrite
 from core import projectfolders as PF
 from core.projectfolder import ProjectFolder
+from core.roomy import button_row
 
 OWNER = "es"                          # the Explorer part's owner id, and a tab of one's "es:<n>"
 TITLE = "EmoteScript files"
@@ -313,17 +315,14 @@ class NameWindow(QDialog):
         self.why.setWordWrap(True)
         self.why.setStyleSheet("color: #d9534f;")
         v.addWidget(self.why)
-        row = QHBoxLayout()
-        row.addStretch(1)
         self.cancel = QPushButton(CANCEL)
         self.cancel.clicked.connect(self.reject)
         self.ok = QPushButton(RENAME_BUTTON if old else CREATE)
         self.ok.setDefault(True)
         self.ok.clicked.connect(self._done)
-        row.addWidget(self.cancel)
-        row.addWidget(self.ok)
-        v.addLayout(row)
+        v.addLayout(button_row(self.ok, self.cancel))
         self.name.textChanged.connect(lambda _t: self._check())
+        windowfit.keep_room(self)
         self.resize(460, self.sizeHint().height())
         self._check()
 

@@ -124,6 +124,7 @@ from core.problems import ERROR, WARNING, Problem, in_order
 from core.projects import norm
 from core.iconstack import overlay_all
 from core.weenie.identity import filename_for, suggest_class_name, trim_name
+from core.weenie import backslash
 from core.weenie import inspectrows as IR
 from core.weenie.inspectrows import rows_of
 from core.weenie.problems import of_weenie
@@ -181,10 +182,12 @@ RENAME_TIP = "A new name and a new WCID for this weenie and its file, and the re
 RENAME_NO_FILE = "Rename\u2026 renames a weenie's file: save this one first"
 RENAME_UNSAVED = "Rename\u2026 waits for this weenie's changes: save them, or Edit \u25b8 Discard changes\u2026, first"
 NEW_NO_PROJECT = "Not made: pick a project in the Project menu first; the new weenie goes into its folder"
-NEW_NO_FOLDER = "Not made: project {name} has no folder yet: assign one in the Project panel"
+NEW_NO_FOLDER = "Not made: project {name} has no folder yet: assign one on the Project tab"
 NEW_NOT_READ = "Not made: what to start from could not be read: {why}"
 SAVED = "Saved {file} in {folder}{es}."
 READING_TITLE = "Reading {file}…"
+STILL_READ = "{file} is still being read: its problems are listed here once it is open."
+NOT_READ = "{file} is not open, so nothing in it was looked at."
 # a weenie not saved, handed over: `_open_draft`, `take_draft`
 DRAFT_SAID = "Not saved: handed over unsaved. Save writes {file} in {folder}"
 DRAFT_UNREAD = "{file} could not be opened: the weenie handed over does not read ({why})"
@@ -203,7 +206,7 @@ OUTLINE_SOON = "{title}: its emotes show on Outline once it is read."
 SOURCE_BASE = "Base ACE"
 BASE_NO_PROJECT = ("Not saved: Base ACE's {wcid} is saved into the current project under the same WCID: pick a project "
                    "in the Project menu first")
-BASE_NO_FOLDER = "Not saved: project {name} has no folder yet: assign one in the Project panel"
+BASE_NO_FOLDER = "Not saved: project {name} has no folder yet: assign one on the Project tab"
 BASE_SAVE_TIP = "Write Base ACE's {wcid} into project {name}, same WCID: once imported it replaces Base ACE's"
 # one of Base ACE's opened from the Library (step 13, piece 1; his "go", Dec 4): read-only until copied
 LIBRARY_BANNER = "Read-only: from Base ACE"
@@ -317,12 +320,15 @@ class WeenieTab(WeeniePanel, Undoing, NpcHeadings, GenHeadings, IconHeadings, Ba
         """Whether this tab holds Base ACE's `wcid`, not yet saved into the project."""
         return self.base_wcid is not None and not self.path and wcid is not None and int(wcid) == self.base_wcid
 
+    def _file_said(self):
+        return os.path.basename(self._first) or str(self.base_wcid or "")
+
     def tab_title(self):
         w = self.weenie
         if self.fresh and w is not None and not self.path:
             return w.name or HEADING_FRESH
         if w is None:
-            return READING_TITLE.format(file=os.path.basename(self._first) or str(self.base_wcid or ""))
+            return READING_TITLE.format(file=self._file_said())
         return f"{w.class_id} {w.name or ''}".strip()
 
     def tab_wcid(self):
@@ -437,6 +443,12 @@ class WeenieTab(WeeniePanel, Undoing, NpcHeadings, GenHeadings, IconHeadings, Ba
             self._inspect()                   # the vitals and the height from the new dat, or the built-in ones
 
     # ---- the bottom dock: Problems and SQL Preview (piece 2) ---------------------------
+    def problems_wait(self):
+        """Why Problems has nothing to look at yet, or "": the weenie is still being read."""
+        if self.weenie is not None:
+            return ""
+        return (STILL_READ if self._open_job is not None else NOT_READ).format(file=self._file_said() or "This weenie")
+
     def problems(self):
         """What the toolkit says of this weenie, worst first (`core/weenie/problems.py`),
         and every line of the Emotes script that does not read (piece 3): an error each,
@@ -446,6 +458,7 @@ class WeenieTab(WeeniePanel, Undoing, NpcHeadings, GenHeadings, IconHeadings, Ba
         if batch is not None:
             return in_order(batch)
         got = of_weenie(self.weenie) + self.shared_wcid()
+        got += [Problem(ERROR, f"Save is held: {said}", "Weenie") for said in backslash.of_weenie(self.weenie)]
         last = self.scripttab.edit.last if self.weenie is not None else None
         for err in (last.errors if last is not None else ()):
             got.append(Problem(ERROR, err.detail, SCRIPT_LINE.format(line=err.line), ("script", err.line)))

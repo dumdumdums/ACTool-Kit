@@ -127,6 +127,21 @@ A Scatter row (a Job with `scatter`) is answered with its odds - how much of its
 square works, how often each thing is made (core/placescatter.py) - and its things,
 landing at random, are in nothing's way; each copy of it shares the first's answer.
 
+**A Scripted fight's start made again** (`start_checker`, `again_said`). The fight's holder makes its start generator (core/encounter/templates.py,
+`arrival_start`), which keeps one checker: made as the landblock loads, and again every
+10 s once a player has woken it. A fight saved before decision 13 has that row OnTop,
+made at the start generator's own Location (`Spawn_Default`, GeneratorProfile.cs:296-299,
+419-427 at 7aab12b); one saved since, Specific with obj_Cell_Id 0 and 0.05 m up, made
+that far above it (`Spawn_Specific`, :321-350). A start with a line was read standing
+0.0003 m under the floor after its first spawn,
+where a full-size body is refused in strips of a room: its checker is never made again
+and the fight starts once a landblock load. So the Landblock editor sends one more job
+for each start a placed generator makes, its checker as made again: placed from where
+this check leaves the start (`Job.follow`) - its drop onto the floor, which stands for
+"settled" (the floor itself, not the 0.0003 m under it) - at that
+spot for an OnTop row, 0.05 m above it for the Specific one, seeing the landblock's
+instances only. Not made, the holder is warned.
+
 **Open** (not read, or not decided by the code): the database's real row order;
 a thing that is animating (its parts where the animation has them, not at rest);
 a shadow that reaches outdoors (not followed); a dat object whose Setup has no
@@ -134,6 +149,7 @@ placement 0x65 or 0 and several parts (ACE leaves the parts where they were made
 """
 import math
 
+from .counting import counted
 from core import placeland
 from core import placescatter
 from core import placement as P
@@ -158,6 +174,8 @@ FIXED = "a fixed object of the room"               # a room's own object, as nam
 # and Sentinel come from a weenie as a GenericObject, :141-142): its WeenieObject IsCreature
 # (WeenieObject.cs:48-57), and a dat object's is the empty DummyObject (PhysicsObj.cs:151)
 CREATURES = frozenset((10, 12, 15, 61, 69, 71))
+# a Scripted fight start's checker's PhysicsState (core/encounter/templates.py, CHECKER_INTS)
+CHECKER_STATE = 6292508
 POSITIVE, NEGATIVE, IN_PLANE, CROSSING = 0, 1, 2, 3  # Sidedness; Side Front 0, Behind 1, Close 2
 
 
@@ -1178,7 +1196,7 @@ def first_spawn(gen, rows, links=0):
     else:
         one_pass()
     return Start(COUNTS, made[:len(rows)], detail=(
-        f"Its generator makes {sum(made)} thing(s) as it starts (InitGeneratedObjects "
+        f"Its generator makes {counted(sum(made), 'thing')} as it starts (InitGeneratedObjects "
         f"{gen.init_generated}, MaxGeneratedObjects {gen.max_generated}), its rows taken in "
         f"order."))
 
@@ -1269,3 +1287,42 @@ def _make(plan, world, shapes, job, should_stop=None):
             me.shadows = cell_list(plan, me.cell_id, spheres, True)
         done.obstacle = me
     return done
+
+
+def start_checker(gen_facts, rows, facts):
+    """For a generator another generator makes, when it is a Scripted fight's start
+    (core/encounter/templates.py, `arrival_start`: it hears signals and keeps one row,
+    a checker that hears signals with the checker's PhysicsState): (the row, whether
+    it is made above the start - Specific with obj_Cell_Id 0 - or at it). Else None:
+    a row in a cell of its own, Scatter, inventory or Treasure is not a start's."""
+    if gen_facts is None or not gen_facts.hears or len(rows) != 1:
+        return None
+    row = rows[0]
+    f = facts.get(row.value("weenie_Class_Id"))
+    if f is None or f.physics_state != CHECKER_STATE or not f.hears:
+        return None
+    where = row.value("where_Create", 0) or 0
+    if where & P.TREASURE:
+        return None
+    if where & P.SPECIFIC:
+        return None if (row.value("obj_Cell_Id", 0) or 0) > 0 else (row, True)
+    if where & (P.SCATTER | P.CONTAIN | P.SHOP):
+        return None
+    return row, False
+
+
+def again_said(start_name, v, above, up=0.0):
+    """The holder's warning when its start's checker, made again (`start_checker`),
+    gets `v`: "" unless the server will not make it (and not because the start itself
+    is not made, said on the start's own line). Its words are """
+    if v is None or v.kind != PP.NOT_MADE or v.why == WHY_NO_GENERATOR:
+        return ""
+    fight = start_name[:-4] if start_name.endswith(" Gen") else start_name
+    where = f"{up:g} m above the floor" if above else "at floor height"
+    fix = "Move it." if above else "Save the fight again, or move it."
+    line = f"{fight}'s start will run once here: its checker cannot be made again {where}. {fix}"
+    how = (f" Its start generator settles on the floor, and its checker is made again "
+           f"{up:g} m above it." if above else
+           " Its start generator settles on the floor, and this fight, saved by an older toolkit, "
+           "makes its checker there (OnTop); saved again, it makes it 0.05 m above it.")
+    return PP.E.Said(line, f"{line}{how} {getattr(v.check(), 'tip', v.check())}")

@@ -29,6 +29,23 @@ it has ship in `core/data/linkable generators.json` (`tools/build linkable.py`),
 the Landblock editor can offer them by how soon a thing comes back without a new
 weenie being made.
 
+Other parents.
+Read in ACE (ACEmulator/ACE @ 7aab12b): a landblock instance that is not a link child is
+made, then given its links (`Factories/WorldObjectFactory.cs:283-325`, `Entity/Landblock.cs:
+237-238`). A generator takes them as profiles (above); any other parent makes each child
+itself at the link child's own spot and calls its own `SetLinkProperties` on it
+(`WorldObjects/WorldObject_Links.cs:20-68`), so a child under any parent is made by the
+parent, never by the landblock (`WorldObjectFactory.cs:283`, `IsLinkChild == false`). Only
+three parents give the child something to act on: a Door, a Switch and a Pressure plate set
+the child's ActivationTarget to themselves (`Door.cs:247-250`, `Switch.cs:91-94`,
+`PressurePlate.cs:44-47`), so the child's Activate emote, or its own use, activates them
+(`Managers/EmoteManager.cs:82-95`, `WorldObject_Use.cs:134-143`). A Portal takes a link spot
+child as its destination (`Portal.cs:88-92`), a House and a HousePortal their houses'
+own (`House.cs:218`, `HousePortal.cs:38`); anything else only prints "called for unknown parent
+type" (`WorldObject_Links.cs:70-74`). So the editor offers as a link's parent a linkable
+generator, a Door, a Switch or a Pressure plate (`PARENTS`, by the weenie's `type`), and says
+why for anything else (`parent_why`).
+
 No Qt.
 """
 import json
@@ -37,6 +54,12 @@ import os
 from .enums._generated import ENUMS
 
 PLACEHOLDER = 3666
+# WeenieType of the parents that set their link children's ActivationTarget (see above)
+PARENTS = {ENUMS["WeenieType"]["Door"]: "door", ENUMS["WeenieType"]["Switch"]: "switch",
+           ENUMS["WeenieType"]["PressurePlate"]: "pressure plate"}
+NOT_READ_WHY = "its weenie is not read here, so whether it is a Door, a Switch or a Pressure plate is not known"
+OTHER_WHY = ("ACE still makes a thing linked under it but gives it nothing to activate: only a linkable "
+             "generator, a Door, a Switch or a Pressure plate can be a link's parent here")
 PLACEHOLDER_WHY = "a placeholder for its link children, never made"
 FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "linkable generators.json")
 DESTRUCTION = ENUMS["RegenerationType"]["Destruction"]
@@ -100,6 +123,21 @@ def generator_rows(wcid, delay):
     floats = [("RegenerationInterval", float(delay))] + list(T.GEN_FLOATS)
     return (_rows(wcid, "PropertyInt", ints, 11, lambda v: str(int(v))),
             _rows(wcid, "PropertyFloat", floats, 8, lambda v: f"{v:g}"))
+
+
+def parent_kind(weenie_type, generator=False):
+    """What a placed thing is as a link's parent: "generator", "door", "switch",
+    "pressure plate", or None when ACE gives its link children nothing to act on."""
+    if generator:
+        return "generator"
+    return PARENTS.get(weenie_type)
+
+
+def parent_why(weenie_type, generator=False, read=True):
+    """Why a placed thing cannot be a link's parent, or "" when it can."""
+    if parent_kind(weenie_type, generator):
+        return ""
+    return NOT_READ_WHY if not read else OTHER_WHY
 
 
 def stock():

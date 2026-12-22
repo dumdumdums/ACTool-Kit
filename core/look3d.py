@@ -422,7 +422,7 @@ class LookView(QWidget):
         why = self.missing()
         if why:
             self.asked = 0
-            self._say(why)
+            self._say(why, wrap=True)
             self.said.setVisible(True)
             if self.view is not None:
                 self.view.hide()
@@ -516,8 +516,11 @@ class LookView(QWidget):
         return said + (f"; {scale:g} times its own size, the marker beside it its own size"
                        if scale != 1 else "; the marker beside it is its own size")
 
-    def _say(self, text, tip=None):
+    def _say(self, text, tip=None, wrap=False):
+        """The line over the view: one line, cut where the pane is narrow (its tip has it whole); `wrap`, what
+        is missing to show a look, goes on to the next line, since nothing else is there to read."""
         self.said_text = text
+        self.said.setWordWrap(wrap)
         self.said.setText(text)
         self.said.setToolTip(tip or text)
 

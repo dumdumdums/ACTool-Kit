@@ -49,6 +49,7 @@ import shutil
 import zipfile
 import zlib
 
+from .counting import counted
 from core import baselib, baselibbuild, github, settings
 
 KEY = "base ace/updated library"
@@ -68,7 +69,7 @@ NOT_WRITTEN = "The update could not write in the toolkit's data folder ({why}): 
 BAD_BUILD = "The new library could not be built ({why}), so nothing was changed."
 BAD_READ = "The new library did not read back as it was built ({why}), so nothing was changed."
 LIMITED = ("GitHub is limiting requests from this computer just now (without a sign-in it allows "
-           "60 an hour): try again in about {minutes} minute(s).")
+           "60 an hour): try again in about {minutes}.")
 
 
 class Repo:
@@ -90,7 +91,7 @@ class Repo:
             return f"{self.name}: up to date ({_day(self.have_date) or self.have[:7]})"
         if not self.have:
             return f"{self.name}: not in the library in use; newest {_day(self.newest_date)}"
-        count = (f"{self.behind} change(s) newer" if self.behind is not None else "newer")
+        count = (f"{counted(self.behind, 'change')} newer" if self.behind is not None else "newer")
         return (f"{self.name}: {count} - newest {_day(self.newest_date)}, "
                 f"the library in use has {_day(self.have_date) or self.have[:7]}")
 
@@ -131,7 +132,7 @@ def _day(iso):
 
 def _limited(err):
     if isinstance(err, github.HttpError) and err.wait is not None:
-        return github.GitHubError(LIMITED.format(minutes=max(1, (err.wait + 59) // 60)))
+        return github.GitHubError(LIMITED.format(minutes=counted(max(1, (err.wait + 59) // 60), "minute")))
     return err
 
 

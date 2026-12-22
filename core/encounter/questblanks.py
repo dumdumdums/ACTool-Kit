@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QGridLayout
                                QVBoxLayout, QWidget)
 
 from ..roomy import loose, scrolling
+from core.theme import secondary
 from ..windowfit import centre_on
 from . import questtemplates as T
 
@@ -72,9 +73,9 @@ class BlanksForm(QDialog):
                 box.toggled.connect(lambda on, key=b.key: self.set_later(key, on))
                 grid.addWidget(box, 2 * row + 1, 1)
                 self.later[b.key] = box
-            was = loose(QLabel(f"Was: {b.was_name or 'WCID'} ({b.was})" if b.was_name else f"Was: WCID {b.was}"))
+            was = loose(secondary(QLabel(f"Was: {b.was_name or 'WCID'} ({b.was})" if b.was_name
+                                         else f"Was: WCID {b.was}")))
             was.setToolTip("What the quest saved as the template had here: a hint, not chosen")
-            was.setEnabled(False)
             grid.addWidget(was, 2 * row + 1, 2)
         col.addWidget(scrolling(body), 1)
         self.names_line = loose(QLabel(""))

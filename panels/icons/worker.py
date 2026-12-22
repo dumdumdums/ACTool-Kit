@@ -19,6 +19,23 @@ should not decode ten screens; only where the person stopped matters. One icon
 is decoded per pass through the event loop, so a new request is picked up
 between icons rather than after the old one finishes.
 
+**What the store already holds is handed over a screen at a time**. Every picture a request names that the preview store holds is read in
+one pass over the file and sent in one `thumbs_ready`, so the grid takes a whole
+screen in one go and redraws once. It used to be one icon per pass here too, each
+its own signal and its own repaint, and at every start he watched the grid draw
+itself icon by icon from a store that had them all. Only a picture never decoded
+still arrives singly, through `thumb_ready`, since each one costs milliseconds.
+The read and the turning of bytes into pictures happen here, on this thread; the
+window's thread only fits each picture to the cell and repaints once.
+
+**The whole store, in the background, when a dat opens** (the same decision): the
+panel asks `fill` for every icon the store holds, quietly, and `_build_step`
+hands them over in batches of `STORE_BATCH`, still on this thread, so a scroll
+anywhere finds its pictures already in the grid. A request from the grid is
+served between batches, so what is on screen comes first and a scroll during the
+read waits at most one batch. Nothing that was never decoded is decoded by it:
+that stays "Load all icons".
+
 Everything here reschedules itself by posting to one of its own slots with
 `QMetaObject.invokeMethod`. A zero-length `QTimer.singleShot` works too - that
 was measured, after a wrong guess that it did not - but it schedules on
@@ -43,11 +60,16 @@ HEADER_BATCH = 400
 # how long a full build may work before giving the thread's event loop a turn
 BUILD_SLICE = 0.05
 
+# how many stored pictures a background fill hands the grid at once: one signal and
+# one repaint each, small enough that the window's thread fits them in a few ms
+STORE_BATCH = 200
+
 
 class Decoder(QObject):
     """Lives in its own thread. Everything here runs there, not on the GUI thread."""
 
-    thumb_ready = Signal(int, object)        # object_id, QImage
+    thumb_ready = Signal(int, object)        # object_id, QImage: one decoded now
+    thumbs_ready = Signal(list)              # [(object_id, QImage)]: read from the store, at once
     thumb_failed = Signal(int, str)
     headers_ready = Signal(list)             # [(id, w, h, fmt, palette)]
     headers_done = Signal(int)               # how many are still unread
@@ -68,6 +90,11 @@ class Decoder(QObject):
         self._build_failed = 0
         self._loaded = 0                     # handed over from the disk cache
         self._build_total = 0
+        # Paced: after a batch from the store the fill waits for `taken` before the next, so
+        # it never runs ahead of the window's thread. Unpaced (a tool, a test driving a
+        # Decoder alone) it goes straight on. The panel sets it.
+        self.paced = False
+        self._awaiting = False
 
     # ---- thumbnails ----------------------------------------------------------
     @Slot(list)
@@ -89,6 +116,33 @@ class Decoder(QObject):
         if self.stopping or not self.wanted:
             self.busy = False
             return
+        self._serve()                        # which throws nothing: see its docstring
+        # Back through the event loop, so a fresh request from the grid is
+        # seen before the next icon rather than after the whole list.
+        self._later("_step")
+
+    def _serve(self):
+        """One pass for the grid: every wanted picture the store holds, at once; else one decode.
+
+        Nothing escapes it: busy stays True until a step runs to its end, and
+        request() schedules a step only when busy is False, so an exception out
+        of a step stopped the queue for good (below).
+        """
+        held = self._held(self.wanted)
+        if held:
+            took = set(held)
+            self.wanted = [i for i in self.wanted if i not in took]
+            if self._building:
+                # A fill holding them would read and hand them over a second time.
+                left = [i for i in self._building if i not in took]
+                self._loaded += len(self._building) - len(left)
+                self._building = left
+            try:
+                self._hand_stored(held)
+            except Exception as exc:
+                for object_id in held:
+                    self.thumb_failed.emit(object_id, f"{type(exc).__name__}: {exc}")
+            return
         object_id = self.wanted.pop(0)
         try:
             self._one(object_id)
@@ -100,10 +154,39 @@ class Decoder(QObject):
             # stopped the queue for good. It decoded as far as the bad icon and
             # then nothing ever loaded again, at any scroll position.
             self.thumb_failed.emit(object_id, f"{type(exc).__name__}: {exc}")
-        finally:
-            # Back through the event loop, so a fresh request from the grid is
-            # seen before the next icon rather than after the whole list.
-            self._later("_step")
+
+    def _held(self, ids):
+        """Those of `ids` the store holds a picture for, in the order given. Never throws:
+        a store that cannot say holds nothing, and each is then read or decoded singly."""
+        try:
+            stored = self.previews.thumbs if self.previews is not None else {}
+            return [i for i in ids if i in stored]
+        except Exception:
+            return []
+
+    def _hand_stored(self, ids):
+        """Read these from the store in one pass and hand them over in one signal.
+
+        A stored picture that will not read is decoded afresh, singly. Returns
+        how many were handed over from the store, and how many of the rest decoded.
+        """
+        blobs = self.previews.thumbs_of(ids)
+        got, bad = [], []
+        for object_id in ids:
+            image = _image_from_stored(blobs[object_id]) if object_id in blobs else None
+            if image is None:
+                bad.append(object_id)
+            else:
+                got.append((object_id, image))
+        if got:
+            self.thumbs_ready.emit(got)
+        made = 0
+        for object_id in bad:
+            try:
+                made += bool(self._fresh(object_id))
+            except Exception as exc:
+                self.thumb_failed.emit(object_id, f"{type(exc).__name__}: {exc}")
+        return len(got), made
 
     def _one(self, object_id):
         cached = self.previews.thumb(object_id) if self.previews else None
@@ -112,20 +195,25 @@ class Decoder(QObject):
             if image is not None:
                 self.thumb_ready.emit(object_id, image)
                 return
+        self._fresh(object_id)
+
+    def _fresh(self, object_id):
+        """Decode one from the dat, store it and hand it over. True if it decoded."""
         try:
             image = self._decode(object_id)
         except Exception as exc:                 # a decoder bug must not kill the thread
             self.thumb_failed.emit(object_id, f"{type(exc).__name__}: {exc}")
-            return
+            return False
         if image is None:
             self.thumb_failed.emit(object_id, "it would not decode")
-            return
+            return False
         if image.width() > previews_mod.THUMB or image.height() > previews_mod.THUMB:
             image = image.scaled(previews_mod.THUMB, previews_mod.THUMB,
                                  Qt.KeepAspectRatio, Qt.SmoothTransformation)
         if self.previews is not None:
             self.previews.remember_thumb(object_id, _stored_from_image(image))
         self.thumb_ready.emit(object_id, image)
+        return True
 
     def _decode(self, object_id):
         try:
@@ -218,21 +306,41 @@ class Decoder(QObject):
         three-minute build spent going round the loop. A slice amortises that
         while still checking between icons whether the grid wants something,
         so what the person is looking at never waits more than one icon.
+
+        What the store holds is not decoded at all: it is gathered, up to
+        STORE_BATCH a slice, and handed over in one `thumbs_ready` at the
+        slice's end - the whole store in the grid in a few dozen signals.
         """
         if self.stopping or self._building is None:
             self._finish_build()
             return
         deadline = time.monotonic() + BUILD_SLICE
+        held = []                    # stored: handed over together at the end of the slice
         while self._building and not self.stopping:
             # Whatever is on screen comes first. A build that ignored the grid
             # would leave someone watching outlines while it decoded icons
             # nobody had scrolled to.
             if self.wanted:
-                self._one(self.wanted.pop(0))
+                self._serve()
                 break
-            self._build_one(self._building.pop())
+            object_id = self._building.pop()
+            if self._held([object_id]):
+                held.append(object_id)
+                if len(held) >= STORE_BATCH:
+                    break
+                continue
+            self._build_one(object_id)
             if time.monotonic() >= deadline:
                 break
+        handed = 0
+        if held:
+            try:
+                handed, made = self._hand_stored(held)
+            except Exception:                    # stops neither the thread nor the build
+                handed, made = 0, 0
+            self._loaded += handed
+            self._built += made
+            self._build_failed += len(held) - handed - made
         done = self._built + self._build_failed + self._loaded
         if self.previews is not None:
             self.previews.flush()
@@ -240,16 +348,26 @@ class Decoder(QObject):
         if not self._building or self.stopping:
             self._finish_build()
             return
+        if handed and self.paced:
+            # Read from disk, a batch is ready far faster than the window's thread
+            # can fit it to the cell: left to run, the whole store sat queued in
+            # the window's event loop - every picture twice in memory, and the
+            # timer that asks for the screen not fired until it had all gone
+            # through. So the next batch waits for this one to be taken.
+            self._awaiting = True
+            return
         self._later("_build_step")
 
+    @Slot()
+    def taken(self):
+        """The window has taken the last batch from the store: the fill goes on."""
+        if self._awaiting:
+            self._awaiting = False
+            self._later("_build_step")
+
     def _build_one(self, object_id):
-        cached = self.previews.thumb(object_id) if self.previews else None
-        if cached:
-            image = _image_from_stored(cached)
-            if image is not None:
-                self._loaded += 1
-                self.thumb_ready.emit(object_id, image)
-                return
+        """One the store does not hold, decoded. What the store holds never comes
+        here: `_build_step` gathers it and hands it over in a batch."""
         try:
             image = self._decode(object_id)
         except Exception:                        # a decoder bug stops neither
@@ -280,6 +398,7 @@ class Decoder(QObject):
         """Stop a full build where it is. What was decoded is kept."""
         if self._building is not None:
             self._building = []
+            self.taken()                     # a fill waiting on the window ends now
 
     @Slot()
     def stop(self):

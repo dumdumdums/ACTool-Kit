@@ -21,7 +21,7 @@ random look" and "Saved looks"; and the button "Edit in NPC Builder" (not on a n
   of what a roll or a saved look did stay under their rows, folded or not. The view has the
   stretch, so when a row opens it gives up the room; nothing here is wider than the pane (the
   ticks and buttons wrap).
-* **Edit in NPC Builder** and Edit's "Edit NPC" (under the small heading "NPC Builder") do the
+* **Edit in NPC Builder** and Edit's "Edit NPC" (under the small heading "NPC") do the
   same: `edit_npc`, which shows this NPC's Look heading on its tab, the tab staying where it is.
   What that is lives in `_show_look`, one small method a tab may repoint. A saved NPC whose look cannot be read back has no Look heading: both are greyed,
   saying why. On a tab that is not an NPC's the row is not offered at all.
@@ -50,11 +50,11 @@ ROLL_FOLDED = ("Picks a new face, hair and colours at random, for the parts you 
                "back.")
 ROLL_OPEN = "Tick the parts to change, then Randomise. Undo roll puts the last look back."
 LOOKS_TITLE = "Saved looks"
-EDIT_WORDS = "Edit in NPC Builder"
+EDIT_WORDS = "Edit in the NPC tab"
 EDIT_TIP = "Show this NPC's Look heading, to change its race, face, colours and clothes there"
 EDIT_ROW = "Edit NPC"
-EDIT_HEADING = "NPC Builder"
-EDIT_NO_LOOK = "This NPC's look does not read back into the NPC Builder, so it has no Look heading: {why}"
+EDIT_HEADING = "NPC"
+EDIT_NO_LOOK = "This NPC's look does not read back into the NPC tab, so it has no Look heading: {why}"
 UNDO_ROLL = "Undo roll"
 UNDO_ROLL_TIP = "Put back what was there before the last roll or saved look: Edit ▸ Undo, while that is the last step"
 VIEW_MENU_TIP = "Right click the 3D view: Model or Texture, Dressed and Clothing mod"
@@ -377,7 +377,7 @@ class SideBlock:
         return ""
 
     def edit_npc_rows(self):
-        """Edit's rows under "NPC Builder": Edit NPC, greyed with the reason where there is one."""
+        """Edit's rows under "NPC": Edit NPC, greyed with the reason where there is one."""
         why = self.edit_npc_why()
         self.edit_npc_row.setEnabled(not why)
         self.edit_npc_row.setToolTip(why or EDIT_TIP)

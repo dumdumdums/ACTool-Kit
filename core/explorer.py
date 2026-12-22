@@ -139,7 +139,8 @@ from core import filtermatch, gcwindow, rightclick, settings
 
 FILTER_TIP = ("List what matches every word typed, in any order: a number however written (58, 0058, 0x0058), "
               "a name, a class name, or a folder's own words. Down moves into the list, Enter opens, Esc clears.")
-PLACEHOLDER = "Filter {scope} by name, WCID or class name"     # the box's greyed words: what it searches
+PLACEHOLDER = "Filter {scope}"          # the box's greyed words: what it searches, short enough for the pane's usual width
+SCOPE_TIP = "Filter {scope} by name, WCID or class name."      # said whole at the top of the box's tip
 EVERYTHING = "the project"             # the Explorer's scope with no folder picked (the Library's: "the Library")
 SCOPE_TAG = "in {name} \u00d7"        # the tag inside the box while it holds text and a folder is picked
 SCOPE_TAG_TIP = "The filter looks only in {name}, the folder picked in the tree: click to look everywhere"
@@ -401,6 +402,7 @@ class Explorer(QWidget):
     click_asked = Signal(str, str)         # owner id, path: an item clicked once, plainly (the Library's preview)
     preview_asked = Signal(str, str, str)  # owner id, its folder's `opens` ("" for the first), path: the same click (the window's preview)
     row_asked = Signal(str, str)           # owner id, title: a row of its own double-clicked (`add_row`)
+    note_asked = Signal(str, str)          # owner id, part title: the line under an empty folder double-clicked
     # owner id, the middle part's title, path: an item of a folder that says which of its panel's tabs it opens
     # (`opens`: Explorer ▸ Quests' "Quest", where Encounters' first is "Scripted fight")
     open_part_asked = Signal(str, str, str)
@@ -593,7 +595,9 @@ class Explorer(QWidget):
     def _say_scope(self):
         """The box's greyed words name what it searches; with text in it, the tag names the folder."""
         name = self.scope_name()
-        self.filter.setPlaceholderText(PLACEHOLDER.format(scope=name or self.everything))
+        scope = name or self.everything
+        self.filter.setPlaceholderText(PLACEHOLDER.format(scope=scope))
+        self.filter.setToolTip(SCOPE_TIP.format(scope=scope) + "\n" + FILTER_TIP)
         show = bool(name) and bool(self.filter.text().strip())
         if show:
             self.scope_tag.setText(SCOPE_TAG.format(name=name))
@@ -1133,6 +1137,10 @@ class Explorer(QWidget):
                 self.line_asked.emit(self.owner_of(top), opens, top.path, trail)
         elif node is not None and node.kind == "row":
             self.row_asked.emit(node.key[1], node.name)
+        elif node is not None and node.kind == "note" and hasattr(self.source_of(node), "note_double"):
+            # the line under an empty folder, where its part offers a way in (Landblocks: which to open, Dec 18)
+            src = self.source_of(node)
+            self.note_asked.emit(self.owner_of(node), next((t for _o, t, s_ in self.parts if s_ is src), ""))
 
     def _right_rows(self, hit):
         node = self.model.node_at(hit) if hit is not None else None

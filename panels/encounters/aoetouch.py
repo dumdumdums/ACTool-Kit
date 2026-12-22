@@ -57,6 +57,15 @@ class _TouchReader(QObject):
         self.thread = None
 
 
+class _Tree(QTreeWidget):
+    """The list's tree, saying when its width changes so the Name column can follow the pane."""
+    widened = Signal()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.widened.emit()
+
+
 class TouchList:
     # ---- the touch shapes ----------------------------------------------------------
     def _touch_page(self):
@@ -70,11 +79,13 @@ class TouchList:
         self.touch_search.setPlaceholderText("Search by name or Setup")
         self.touch_search.textChanged.connect(lambda *_: self.fill_touch())
         lay.addWidget(self.touch_search)
-        self.touch_tree = QTreeWidget()
+        self.touch_tree = _Tree()
+        self.touch_tree.widened.connect(self._fit_touch_columns)
         self.touch_tree.setColumnCount(4)
-        self.touch_tree.setHeaderLabels(["Touch size", "Setup", "Name", "Shows"])
+        self.touch_tree.setHeaderLabels(["Name", "Touch size", "Setup", "Shows"])
         self.touch_tree.setToolTip(TIP_TOUCH_LIST)
         self.touch_tree.setUniformRowHeights(True)
+        self.touch_tree.setIndentation(12)      # the list is in the narrow right pane: a band's rows give up less width
         # selecting a row is for looking (the 3D view); a double click or the button applies it
         self.touch_tree.itemSelectionChanged.connect(self._touch_selected)
         self.touch_tree.itemClicked.connect(lambda _item, _c: self._touch_selected())   # the same row again
@@ -164,17 +175,18 @@ class TouchList:
                 top = QTreeWidgetItem([f"{words}: {len(rows):,}"])
                 top.setData(0, Qt.UserRole, ("band", i))
                 if i == 0:
-                    top.setToolTip(0, TS.TINY_WORDS)
                     top.setText(0, f"{words}: {len(rows):,}. {TS.TINY_WORDS}")
                 folders = TS.foldered(rows)
                 if folders is None:                 # what they show is not known: one flat list
                     top.addChildren([self._touch_item(t) for t in rows])
                 tree.addTopLevelItem(top)
                 top.setFirstColumnSpanned(True)
+                top.setToolTip(0, top.text(0))          # a heading row spans every column but is cut at the pane's edge: whole in its tip
                 for key, fwords, frows in folders or ():
                     f = QTreeWidgetItem([f"{fwords}: {len(frows):,}"])
                     f.setData(0, Qt.UserRole, ("folder", (i, key)))
                     f.addChildren([self._touch_item(t) for t in frows])
+                    f.setToolTip(0, f.text(0))
                     top.addChild(f)
                     f.setFirstColumnSpanned(True)
                     f.setExpanded((i, key) in self._open_folders or (searching and bool(frows)))
@@ -207,10 +219,18 @@ class TouchList:
                               + (tree.indentation() * (depth + 1) if c == 0 else 0))
         for c in range(3):
             tree.setColumnWidth(c, min(wide[c], 420))
+        # Name is first and always reads whole in the narrow pane: never wider than what shows, so
+        # the other columns follow it to the right, reached by scrolling
+        room = tree.viewport().width()
+        if room > 60 and tree.columnWidth(0) > room - 2:
+            tree.setColumnWidth(0, room - 2)
 
     def _touch_item(self, t):
-        name = t.name + (f" ({TS.STOCK_WORDS})" if t.stock else "")
-        item = QTreeWidgetItem([f"{TS.size_words(t.width)} across" if t.shapes else NO_SHAPE_SIZE, f"0x{t.setup:08X}", name,
+        # a Setup with no name shows its id in the Name cell, so runs of rows tell apart without the sideways
+        # scroll; display only: search and the sort (unnamed first within a size,
+        # then by Setup) read the empty name as before
+        name = (t.name or f"0x{t.setup:08X}") + (f" ({TS.STOCK_WORDS})" if t.stock else "")
+        item = QTreeWidgetItem([name, f"{TS.size_words(t.width)} across" if t.shapes else NO_SHAPE_SIZE, f"0x{t.setup:08X}",
                                 SHOWS_WORDS.get(t.shows, "")])
         item.setData(0, Qt.UserRole, ("row", t.setup))
         words, warn = TS.facts(t)

@@ -73,8 +73,9 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QApplication, QFileDialog, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QInputDialog,
                                QLabel, QMessageBox, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
+from core.counting import counted
 from core.handoff import USE_CANCELLED
-from core import fileact, freshview, history, pathsay, projectfolders, settings
+from core import fileact, freshview, history, pathsay, projectfolders, saveasks, settings
 from core import treasurenew as TN
 from core import treasurerows as TR
 from core.fileact import FileRow
@@ -124,7 +125,7 @@ NOT_WRITTEN = "Nothing was written."
 UNDERSCORE = "a file name may have spaces, never underscores"
 NOT_OPENED = "{file} could not be opened: {why}"
 RELOADED = "Read {file} again from disk."
-MORE_TABLES = "{file} holds {n} more table(s): only the first is open, and saving writes only it."
+MORE_TABLES = "{file} holds {n}: only the first is open, and saving writes only it."
 OLD_LEFT = " {old} is still there, holding type {t}: Explorer ▸ its right click ▸ Delete sends it to the bin."
 RENAME_SAID = ("Type the new treasure type: Save writes the table as the new type's file, and the old file stays "
                "until you delete it.")
@@ -217,6 +218,7 @@ class TableTab(TreasurePanel):
         self.index_names = self.names if self.names else None
         self.projects = services.get("projects")
         self.table, self.path, self.newline = None, None, "\n"
+        self.held = saveasks.Held()    # the file as this tab last read or wrote it
         self.sel_row, self._gated, self._filling, self._by_name, self.slot_picker = None, None, False, None, None
         self.sel_set = None                # a set's heading picked: the set's first row (`view.py`)
         self.confirm = lambda title, text: ask(self, title, text)
@@ -245,6 +247,7 @@ class TableTab(TreasurePanel):
         project = None
         if path:
             self.path = os.path.normpath(path)
+            self.held.take(self.path)
             try:
                 if os.path.getsize(self.path) > MAX_BYTES:
                     raise tt.TreasureError("over 1 MB: not a treasure table")
@@ -299,7 +302,7 @@ class TableTab(TreasurePanel):
         if self.path is None:
             self.tell(said)
         elif self._more:
-            self.tell(MORE_TABLES.format(file=os.path.basename(self.path), n=self._more))
+            self.tell(MORE_TABLES.format(file=os.path.basename(self.path), n=counted(self._more, "more table")))
 
     def _made(self, new):
         """(the new table, the line saying what it is): empty, a template's copy or Base ACE's, under the
@@ -310,7 +313,7 @@ class TableTab(TreasurePanel):
         noun = NOUN[kind]
         tab, what = None, ""
         try:
-            if start in ("template", "file") and src:
+            if start in ("template", "file", "copy") and src:
                 if os.path.getsize(src) > MAX_BYTES:
                     raise tt.TreasureError("over 1 MB: not a treasure table")
                 got, self.newline = tt.read_file(src)
@@ -320,6 +323,8 @@ class TableTab(TreasurePanel):
                 tab, what = got[0], f"the template {os.path.basename(src)}"
                 if start == "file":
                     what = f"{self.whose}'s {noun} {tab.treasure_type}"
+                elif start == "copy":
+                    what = f"the {noun} {tab.treasure_type} ({os.path.basename(src)})"
             elif start == "base" and src is not None:
                 tab = tt.from_library(int(src), self.names) if kind == TR.WIELDED else base_death(int(src))
                 what = f"Base ACE's {noun} {src}"
@@ -382,7 +387,7 @@ class TableTab(TreasurePanel):
         self.type_spin.valueChanged.connect(self._type_changed)
         f.addWidget(self.type_spin)
         self.use_btn = QPushButton(USE)
-        self.use_btn.setToolTip("Point the weenie open in the Weenie panel at this table: its "
+        self.use_btn.setToolTip("Point the weenie open in a weenie tab at this table: its "
                                 "WieldedTreasureType (DID 32) or DeathTreasureType (DID 35). "
                                 "Not saved there until you save it")
         self.use_btn.clicked.connect(self.use_on_weenie)
@@ -932,9 +937,15 @@ class TableTab(TreasurePanel):
             return False
         return self._write(os.path.normpath(path))
 
+    def ask_disk_changed(self, path):
+        """The question before Save goes over the table's file changed on disk (a test answers in its place)."""
+        return saveasks.ask_changed(self, path, "this table", reload=True)
+
     def _write(self, path):
         """The panel's `save_to` (the SQL, the line ends the file had, the scans told, the line with the
         steps to the server), then this tab's file, Undo's saved mark and the old file's words."""
+        if not saveasks.may_go_over(self.held, path, self.ask_disk_changed, lambda: self.reload(asked=True), self.tell):
+            return False
         made = []
         folder = os.path.dirname(path)
         if folder and not os.path.isdir(folder):
@@ -951,6 +962,7 @@ class TableTab(TreasurePanel):
         renumbered = (was is not None and norm(was) != norm(path) and os.path.exists(was)
                       and old_type != self.table.treasure_type)
         self.path, self.opened_type = path, self.table.treasure_type
+        self.held.take(path)
         self.saved = copy.deepcopy(self.table)
         self.dropped = False
         self.new_said = ""
@@ -960,12 +972,13 @@ class TableTab(TreasurePanel):
             self.tell(self.last_said + OLD_LEFT.format(old=os.path.basename(was), t=old_type))
         return True
 
-    def reload(self):
+    def reload(self, asked=False):
         """File ▸ Reload from disk: the table read again, asking first when it has changes not saved."""
         if not self.path:
             return False
-        if self.dirty and not fileact.may_reload(self, f"Table {self.table.treasure_type}"):
+        if self.dirty and not asked and not fileact.may_reload(self, f"Table {self.table.treasure_type}"):
             return False
+        self.held.take(self.path)
         try:
             tables, self.newline = tt.read_file(self.path)
         except Exception as exc:   # noqa: BLE001 - say why, never fail
@@ -1002,6 +1015,7 @@ class TableTab(TreasurePanel):
         if tab.kind != self.table.kind:
             return False
         self.path, self.newline, self._more = path, newline, len(tables) - 1
+        self.held.take(path)
         self.opened_type, self.saved, self.dropped = tab.treasure_type, copy.deepcopy(tab), False
         self.new_said, self.offered, self._doing = "", None, None
         if self.projects is not None:
@@ -1017,14 +1031,14 @@ class TableTab(TreasurePanel):
         if fm is not None:
             fm.set_source_project(self.tab_id, self.project)
         if self._more:
-            self.tell(MORE_TABLES.format(file=os.path.basename(path), n=self._more))
+            self.tell(MORE_TABLES.format(file=os.path.basename(path), n=counted(self._more, "more table")))
         return True
 
     # ---- the window closing --------------------------------------------------------------------
     def unsaved_work(self):
         if self.closed or not self.dirty:
             return []
-        return [f"the {NOUN[self.table.kind]} {self.table.treasure_type}, not saved"
+        return [f"the {NOUN[self.table.kind]} {self.table.treasure_type}"
                 + (f" ({os.path.basename(self.path)})" if self.path else " (new)")]
 
     def held_files(self):

@@ -49,6 +49,14 @@ def services():
     return made(out)
 
 
+GROUPS_AFTER_MS = 2000      # how long after the window shows Base ACE's groups are asked for
+
+
+def _base_groups():
+    from core import basegroups
+    basegroups.prepare()
+
+
 def main():
     from PySide6.QtWidgets import QApplication
     from shell.window import MainWindow
@@ -75,6 +83,10 @@ def main():
     # answer saved, Overall project ranges, once (core/projectblocks.py)
     from PySide6.QtCore import QTimer
     QTimer.singleShot(0, win.start_questions)
+    # Base ACE's creatures and items under their headings for the Plan's Start from… (core/basegroups.py): made on
+    # its own thread once, kept on disk, read again on later starts; asked a moment after the window is up, and
+    # imported only then, so the start pays nothing for it
+    QTimer.singleShot(GROUPS_AFTER_MS, _base_groups)
     return app.exec()
 
 

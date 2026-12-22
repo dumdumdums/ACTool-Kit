@@ -285,7 +285,7 @@ class Saving:
         q = self.for_quest["quest"]
         self.for_quest_line.setText(
             (f"Making an NPC for the quest {q}" if q else "Making an NPC for a new quest")
-            + " in Encounters' Quest builder" + (f" (project {self.for_quest['project']})"
+            + " on the Quest tab" + (f" (project {self.for_quest['project']})"
                                                  if self.for_quest["project"] else "")
             + f". Save it ({hint(SAVE_NPC)}) and it goes back there as the quest's NPC.")
         self.for_quest_line.setToolTip(self.for_quest_line.text())

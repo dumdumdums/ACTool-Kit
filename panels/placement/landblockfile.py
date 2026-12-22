@@ -11,14 +11,15 @@ import os
 
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
+from core.counting import counted
 from core.prompts import warning_box
 from core import baseace, newgen, placealone, placeedit, placement, projectfolders, settings
 from core.landblock import landblockfiles
 from core.fileact import may_reload
 
 from .common import (BACK_TO, BACK_TO_INSTANCES, CHANGED_MARK, GEN_SAVE_ELSEWHERE, GENERATOR, INCLUDE_BASE,
-                     INSTANCES, K, LOOK_BASE, LOOKING, MAKE_COPY_NO_PROJECT, native, OPEN_FILE_LABEL, SAVE_ANYWAY, SAVE_AS_TIP,
-                     SAVE_TIP, SELECT)
+                     INSTANCES, K, LOOK_BASE, LOOKING, MAKE_COPY_NO_PROJECT, native, ONLY_OWN, ONLY_OWN_WORDS, OPEN_FILE_LABEL,
+                     SAVE_ALL, SAVE_ALL_WORDS, SAVE_ANYWAY, SAVE_AS_TIP, SAVE_TIP, SELECT)
 
 
 class LandblockFile:
@@ -49,7 +50,7 @@ class LandblockFile:
             return
         self.open_landblock_file(paths[0])
         if len(paths) > 1:
-            self.say(self.said + f"; {len(paths) - 1} more file(s) dropped were not opened")
+            self.say(self.said + f"; {counted(len(paths) - 1, 'more file')} dropped were not opened")
 
     def open_landblock_file(self, path=None):
         """Open a landblock's SQL file and show that landblock with it: its rows replace
@@ -101,7 +102,7 @@ class LandblockFile:
         n = sum(1 for r in got.instances if landblockfiles.landblock_of_row(r) == lb)
         more = (f"; it also has rows for {', '.join(f'0x{x:04X}' for x in lbs[1:])}, not shown"
                 if len(lbs) > 1 else "")
-        self.say(f"Opened {name}: {n:,} instance(s) on {self.dungeon_names.label(lb)}{more}")
+        self.say(f"Opened {name}: {counted(n, 'instance')} on {self.dungeon_names.label(lb)}{more}")
 
     def _drop_own(self, lbs):
         """Take what was loaded for these landblocks away: a landblock file replaces the
@@ -140,7 +141,7 @@ class LandblockFile:
         if lb is None:
             self.base_look.setVisible(False)
             self.version_label.setText("No landblock open: pick one in the list, or open a "
-                                       "landblock file (File \u25b8 Open a landblock file\u2026, Ctrl+O)")
+                                       "landblock file (File \u25b8 Open a file\u2026, Ctrl+O)")
             return
         self.base_look.blockSignals(True)
         self.base_look.setChecked(self.looking_base)
@@ -321,7 +322,7 @@ class LandblockFile:
         self._show_version_line()
         self._say_landblock()
 
-    def save(self, quiet=False):
+    def save(self, quiet=False, copy=False):
         """Save: the landblock's instances into the current project's landblocks folder,
         as ACE names the file, or over the project's own file for it - no folder
         question; with no current project, the project is asked first. A file there
@@ -331,11 +332,12 @@ class LandblockFile:
 
         Two halves, so that Write the traps… can ask every question before anything is
         written: `save_asked` asks all Save's questions and writes nothing,
-        `save_write` writes what they settled. True when the file was written."""
-        asked = self.save_asked(quiet)
+        `save_write` writes what they settled. True when the file was written. `copy`: Make project copy's,
+        which asks nothing about Base ACE's rows in the file - copying them is what it is for."""
+        asked = self.save_asked(quiet, copy)
         return asked is not None and self.save_write(asked)
 
-    def save_asked(self, quiet=False):
+    def save_asked(self, quiet=False, copy=False):
         """Save's questions, every one, and nothing written: (project, landblock, path, the
         text, what to add to the status line), or None when it is not to be written (said
         why). Its one change before writing is Include them's, base ACE's rows put back into
@@ -358,8 +360,8 @@ class LandblockFile:
                          "File \u25b8 Save landblock asks which)")
                 return
             if not names:
-                self.say("Not saved: there is no project to save into - make one in "
-                         "the Project panel, or use File \u25b8 Save landblock as\u2026")
+                self.say("Not saved: there is no project to save into - make one on the Project "
+                         "tab, or use File \u25b8 Save landblock as\u2026")
                 return
             name = self.ask_project(names)
             if not name:
@@ -369,8 +371,8 @@ class LandblockFile:
         lb = b.landblock
         path = landblockfiles.target(project, lb, self.version_cache)
         if not path:
-            self.say(f"Not saved: {project.name} has no folder to save into - give it one in "
-                     "the Project panel, or use File \u25b8 Save landblock as\u2026")
+            self.say(f"Not saved: {project.name} has no folder to save into - give it one on the Project "
+                     "tab, or use File \u25b8 Save landblock as\u2026")
             return
         name = os.path.basename(path)
         own = self.version is not None and self.version.path == path \
@@ -389,11 +391,62 @@ class LandblockFile:
         if text is None:
             return
         base_n = len(self.base_rows(lb) or [])
-        if first and base_n and not put_back:
-            # a landblock's file replaces the whole landblock when imported, so it holds base ACE's too
-            put_back = (f"; the file now holds Base ACE's {base_n:,} instance(s) on 0x{lb:04X} as well as "
-                        f"yours, as a landblock's file must")
+        theirs = self.building.base_kept(self.base_rows(lb) or []) if first and base_n and not put_back and not copy \
+            else []
+        if theirs:
+            # a new file of the project holding Base ACE's rows: asked which, every time
+            if quiet:
+                self.say(f"Not saved: {len(theirs):,} of 0x{lb:04X}'s instances are Base ACE's, and File \u25b8 Save "
+                         f"landblock asks whether {name} holds them")
+                return
+            answer = self.ask_base_kept(self._kept_question(lb, theirs, name))
+            if answer is None:
+                self.say("Not saved")
+                return
+            mine = len(self.building.items) - len(theirs)
+            if answer == ONLY_OWN:
+                names = getattr(self.lookups, "weenie_names", {}) or {}
+                text = self.building.instances_sql(names, leave_out={it.value("guid") for it in theirs})
+                put_back = (f"; only the project's own {counted(mine, 'instance')}, without Base ACE's "
+                            f"{len(theirs):,}: importing it removes them from a server that has them")
+            else:
+                put_back = (f"; the file holds Base ACE's {counted(len(theirs), 'instance')} on 0x{lb:04X} as well as "
+                            f"yours: importing it adds them to a server that lacks them")
         return project, lb, path, text, put_back
+
+    def ask_base_kept(self, question):
+        """Save all, Only the project's own, or Cancel: SAVE_ALL, ONLY_OWN or None. Cancel is the default, so
+        Enter writes nothing. Asked every time: a landblock's file is server content."""
+        box = warning_box(self, "Base ACE's rows are in this file", question)
+        every = box.addButton(SAVE_ALL_WORDS, QMessageBox.AcceptRole)
+        own = box.addButton(ONLY_OWN_WORDS, QMessageBox.DestructiveRole)
+        cancel = box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(cancel)
+        box.exec()
+        return {id(every): SAVE_ALL, id(own): ONLY_OWN}.get(id(box.clickedButton()))
+
+    def _kept_question(self, lb, theirs, name):
+        """The question for a new file holding Base ACE's rows: how many of the landblock's are Base ACE's,
+        each weenie named and counted, and what each answer does on import. ACE's /import-sql landblock runs
+        the file's SQL as it is (DeveloperContentCommands.cs:969-989, ImportSQL 1216-1229, at 7aab12b), and
+        the file begins by deleting every instance of the landblock (LandblockInstanceWriter.cs:24-27), so
+        the file is the whole landblock on the server afterwards."""
+        counts, order = {}, []
+        for it in theirs:
+            wcid = it.value("weenie_Class_Id")
+            what = self.name_of(wcid) or (it.label() or "").strip("/* ") or f"WCID {wcid}"
+            if what not in counts:
+                order.append(what)
+            counts[what] = counts.get(what, 0) + 1
+        listed = ", ".join(f"{counts[n]} {n}" if counts[n] > 1 else n for n in order)
+        total = len(self.building.items)
+        return (f"{len(theirs):,} of the {counted(total, 'instance')} on 0x{lb:04X} "
+                f"{'is' if len(theirs) == 1 else 'are'} Base ACE's, not this "
+                f"project's: "
+                f"{listed}.\n\nImporting {name} (/import-sql landblock) deletes every instance on 0x{lb:04X} "
+                f"and puts back only what the file holds.\n\n{SAVE_ALL_WORDS} writes them too: a server that "
+                f"lacks them gets them.\n{ONLY_OWN_WORDS} writes the project's {total - len(theirs):,} alone: a "
+                f"server that has them loses them.")
 
     def make_project_copy(self):
         """Make project copy: the landblock written into the current project's
@@ -410,7 +463,7 @@ class LandblockFile:
             self.tell_saved(MAKE_COPY_NO_PROJECT)
             return False
         if self.has_unsaved() or self._own_count(lb):
-            return self.save()
+            return self.save(copy=True)
         if self.base is None and self.base_sources():
             self._copy_waiting = True           # Base ACE's landblock files are still being listed (its worker)
             self.tell_saved(f"Make project copy: 0x{lb:04X} is made as soon as Base ACE's landblock files are listed")
@@ -439,7 +492,7 @@ class LandblockFile:
             return None
         path = landblockfiles.target(project, lb, self.version_cache)
         if not path:
-            self.tell_saved(f"Not copied: {project.name} has no folder to copy into - give it one in the Project panel")
+            self.tell_saved(f"Not copied: {project.name} has no folder to copy into - give it one on the Project tab")
             return None
         if os.path.exists(path) and not self.ask_yes(
                 f"{os.path.basename(path)} is already in {project.name}'s landblocks folder. Replace it with "
@@ -451,7 +504,7 @@ class LandblockFile:
         building = placeedit.Building.for_instances(reading, lb)
         names = getattr(self.lookups, "weenie_names", {}) or {}
         n = len(building.items)
-        return project, lb, path, building.instances_sql(names), f"; Base ACE's {n:,} instance(s) as they are"
+        return project, lb, path, building.instances_sql(names), f"; Base ACE's {counted(n, 'instance')} as they are"
 
     def save_write(self, asked):
         """Write what `save_asked` settled, asking nothing: True when the file was written
@@ -515,7 +568,7 @@ class LandblockFile:
         if not missing:
             return self.sql_text(), ""
         if quiet:
-            self.say(f"Not saved: this file would remove Base ACE's {len(missing):,} instance(s) on "
+            self.say(f"Not saved: this file would remove Base ACE's {counted(len(missing), 'instance')} on "
                      f"0x{lb:04X} from your server, which File \u25b8 Save landblock asks about")
             return None, ""
         answer = self.ask_base_removed(self._removed_question(lb, missing))
@@ -526,13 +579,13 @@ class LandblockFile:
             self.left_out.setdefault(lb, set()).update((r.value("guid"),
                                                         r.value("weenie_Class_Id"))
                                                        for r in missing)
-            return self.sql_text(), (f"; without Base ACE's {len(missing):,} instance(s) "
+            return self.sql_text(), (f"; without Base ACE's {counted(len(missing), 'instance')} "
                                      f"on 0x{lb:04X}: importing it removes them from the "
                                      f"server")
         links = self.base_read[lb][1].links if lb in self.base_read else []
         renumbered = b.include(missing, links)
         self._edited()
-        said = f"; Base ACE's {len(missing):,} instance(s) put back in"
+        said = f"; Base ACE's {counted(len(missing), 'instance')} put back in"
         if renumbered:
             said += ("; given new GUIDs, as theirs were Base ACE's: "
                      + ", ".join(f"0x{o:08X} → 0x{n:08X}" for o, n in renumbered[:4])
@@ -551,7 +604,7 @@ class LandblockFile:
                 order.append(name)
             counts[name] = counts.get(name, 0) + 1
         what = ", ".join(f"{counts[n]} {n}" if counts[n] > 1 else n for n in order)
-        return (f"This file will remove Base ACE's {len(rows):,} instance(s) on 0x{lb:04X} "
+        return (f"This file will remove Base ACE's {counted(len(rows), 'instance')} on 0x{lb:04X} "
                 f"from your server: {what}. A landblock's file replaces the whole landblock "
                 f"when it is imported.\n\nInclude them puts them back in the file (any of "
                 f"yours using their GUIDs get new ones); Save anyway writes it without them.")
@@ -679,7 +732,7 @@ class LandblockFile:
         # Save generator is not refused as "changed since it was read"
         n = self.written_rows.get((path, self.building.generator), n)
         if have != n or w.class_id != self.building.generator:
-            return None, (f"it now holds {have} generator row(s) for {w.class_id}, where "
+            return None, (f"it now holds {counted(have, 'generator row')} for {w.class_id}, where "
                           f"{n} were read for {self.building.generator}: it has changed "
                           f"since it was read")
         return (w, newline, have), None
@@ -777,7 +830,7 @@ class LandblockFile:
             b.anchor = placeedit.Anchor(a.cell, a.origin, a.rotation,
                                         what="its own spot, written when the landblock is saved")
         self._became_ordinary(wcid, path, req.name)
-        said = f"Wrote {native(path)}: a new generator, {class_name}, with {len(b.items)} row(s)."
+        said = f"Wrote {native(path)}: a new generator, {class_name}, with {counted(len(b.items), 'row')}."
         # the map goes back to the landblock's own things (a generator's spawns drawn alone hid
         # them, and a drag on the map did nothing there); the generator is still one pick
         # away in the box
@@ -974,7 +1027,7 @@ class LandblockFile:
             edits_radius = True
         else:
             edits_radius = False
-        if not self.ask_yes(f"Write {len(new)} generator row(s) into {name}, in place of "
+        if not self.ask_yes(f"Write {counted(len(new), 'generator row')} into {name}, in place of "
                             f"the {have} it has"
                             + (f", and its settings ({set_said})" if set_said else "")
                             + "? Nothing else in the file changes."):
@@ -993,7 +1046,7 @@ class LandblockFile:
                 if f is not None:
                     f.radius = radius
         self.written_rows[(path, b.generator)] = len(new)
-        said = f"Wrote {len(new)} generator row(s) into {native(path)}" \
+        said = f"Wrote {counted(len(new), 'generator row')} into {native(path)}" \
             + (f", and its settings ({set_said})" if set_said else "")
         if self._moved_instance_sql() is not None:
             said += self._keep_moved_instance()
@@ -1077,7 +1130,7 @@ class LandblockFile:
                 f"here, {len(there):,} more in the server's landblock files")
         bad = b.server.unread
         if bad:
-            said += f" ({len(bad)} file(s) there did not read whole; see Checks)"
+            said += f" ({counted(len(bad), 'file')} there did not read whole; see Checks)"
         return said
 
     def guid_tip(self):
@@ -1093,7 +1146,8 @@ class LandblockFile:
         if not self.server_folders:
             return (f"{what}\n\n{len(here):,} GUIDs are taken on {lb}, counted from the rows "
                     f"loaded here alone: no server landblock folders were given, so the server's "
-                    f"own files are not looked at. Set them in Folders \u25b8 Server landblock folders.")
+                    f"own files are not looked at. Set them in Folders \u25b8 Other folders (optional) \u25b8 Server "
+                    f"landblock folders.")
         if b.server is None:
             return (f"{what}\n\n{len(here):,} GUIDs are taken on {lb} in the rows loaded here; "
                     f"the server landblock folders are still being read.")
@@ -1102,7 +1156,7 @@ class LandblockFile:
         bad = b.server.unread
         if bad:
             names = ", ".join(os.path.basename(p) or p for p, _w in bad[:3])
-            tip += (f"\n{len(bad)} file(s) there did not read whole: {names}"
+            tip += (f"\n{counted(len(bad), 'file')} there did not read whole: {names}"
                     + (f" and {len(bad) - 3} more" if len(bad) > 3 else "") + "; see Checks.")
         return tip
 

@@ -50,16 +50,8 @@ def fit(text, width, metrics, lines):
 def wrapped_tip(text):
     """A tooltip that wraps: Qt draws a plain-text tooltip on one line, so a long sentence is
     wider than the screen and cut there, and "whole on hover" is not whole. As rich text it
-    wraps at the tooltip's own width. `unwrapped_tip` gives the text back."""
+    wraps at the tooltip's own width."""
     return "<qt>" + html.escape(str(text), quote=False).replace("\n", "<br>") + "</qt>"
-
-
-def unwrapped_tip(tip):
-    """The text `wrapped_tip` was given."""
-    t = str(tip)
-    if t.startswith("<qt>") and t.endswith("</qt>"):
-        t = html.unescape(t[4:-5].replace("<br>", "\n"))
-    return t
 
 
 class LinesLabel(QLabel):

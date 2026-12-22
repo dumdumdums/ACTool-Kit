@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QLabel, QPlainTextEdit
                                QVBoxLayout)
 
 from core import theme
-from core.theme import DIM
 
 
 def one_line(text):
@@ -34,8 +33,7 @@ class PageText(QDialog):
         self.box = theme.mono(QPlainTextEdit())
         self.box.setPlainText("" if text is None else str(text).replace("\r\n", "\n"))
         self.box.textChanged.connect(self._count)
-        self.counted = QLabel("")
-        self.counted.setStyleSheet(f"color: {DIM};")
+        self.counted = theme.secondary(QLabel(""))
         keys = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         keys.accepted.connect(self.accept)
         keys.rejected.connect(self.reject)

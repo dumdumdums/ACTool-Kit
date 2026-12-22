@@ -54,7 +54,7 @@ from .floatview import LOW_CORNERS, FloatPanel
 
 TITLE = "Dereth Surface"
 OPEN_WORDS = "Open in the editor"     # the Landblock editor's own tab; its tab of its own says "Open in its own tab"
-OPEN_TIP = "Open the selected landblock on the Landblock page (a double click does the same)"
+OPEN_TIP = "Open the selected landblock in a Landblock tab (a double click does the same)"
 MAX_SCALE = 32.0          # screen pixels a cell at the closest: a landblock 256 across
 ZOOM_STEP = 1.25          # a wheel notch
 DRAG = 4                  # pixels the mouse moves before a press is a drag

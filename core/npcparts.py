@@ -51,8 +51,9 @@ BOSS (72747) - and:
   its success and failure replies, nothing stamped.
 * GIVE, a hand-in through a Give set (7404 Repair Golem): `Give(X): InqQuest Q`, the
   failure reply stamps Q; and GIVE_ALWAYS, `Give(X): StampQuest Q` with no test (15809
-  Brontynn Marshad). A Give set takes the item on hand-over (the item needs
-  AllowGive; `WorldObjects/Player_Inventory.cs:3435-3467`), so the "too soon" reply
+  Brontynn Marshad). A Give set takes the item on hand-over (the NPC needs
+  AllowGive, read from the NPC, not the item: `WorldObjects/Player_Inventory.cs:3441-3446`,
+  `WorldObject_Properties.cs:3299-3303`, ACEmulator/ACE @ aadedb3 `7aab12b`), so the "too soon" reply
   hands it back with a Give action of its own when the NPC does: that is a row of its
   list, kept as written.
 * KILL_COUNT, the stock kill task (33805 Royal Guard): `Use: InqQuest Q`; Q's failure
@@ -62,6 +63,14 @@ BOSS (72747) - and:
   solves reach its row's max_Solves: `Managers/QuestManager.cs:266-278, 346-347`); the
   success of that stamps Q and erases K. With a gate first (36533 Guard Taziq): the
   trigger asks InqIntStat G and its TestSuccess asks InqQuest Q.
+* Any of the builder's four behind a level gate (`GATEABLE`, `gated`; the quest builder's
+  "Needs level", `core/npcaction.py`): the root asks InqIntStat of Level (PropertyInt 25)
+  alone, its TestSuccess asks what the root asked without the gate, its TestFailure is
+  the reply below the level, a TestNoQuality reply kept if there is one (InqIntStat at
+  `EmoteManager.cs:554-569`, ACEmulator/ACE @ aadedb3 `7aab12b`). Tried only after every pattern
+  above, so 36533 stays KILL_COUNT_GATED; such a part is the pattern's kind with
+  `gated` True, and `spec_of(part)` gives its roles. ACCEPT, the quest builder's click for "Every
+  time" with "Needs level" (`Use: StampQuest A` behind the gate), is opened only so (`GATED_ONLY`).
 
 **Several parts** on one NPC are read the same way, one per trigger group, and kept in
 order; two parts may not share a branch set, and a branch set no trigger reaches is not
@@ -93,6 +102,7 @@ CATEGORY_NAME = {v: k for k, v in _EC.items()}
 TALK_TO, BRING, KILL, BOSS = "talkto", "bring", "kill", "boss"
 KILL_ONE = "kill1"                  # KILL with one kill: no middle band (npcaction' N 1)
 FLAG, GIVE, GIVE_ALWAYS, KILL_COUNT, KILL_COUNT_GATED = "flag", "give", "givealways", "killcount", "killcountgated"
+ACCEPT = "accept"                   # a click that marks the player, read only behind a level gate ("Every time")
 
 USE, REFUSE, GIVE_SET = _EC["Use"], _EC["Refuse"], _EC["Give"]
 QS, QF, TS, TF, TNQ = (_EC["QuestSuccess"], _EC["QuestFailure"], _EC["TestSuccess"], _EC["TestFailure"],
@@ -167,9 +177,39 @@ _KILL_COUNT_STEPS = [_AGAIN, ("ask_started", (QF, "q"), [(SOLVES, "started", "co
                      ("done", (QS, "done"), [(STAMP, None, "quest"), (ERASE, None, "counter")]),
                      ("not_yet", (QF, "done"), [])]
 PATTERNS[KILL_COUNT] = (USE, [_CLICK] + _KILL_COUNT_STEPS)
+# the quest builder's "Every time" with "Needs level" (`core/npcaction.py`): a click that stamps the mark the item's
+# QuestRestriction asks; opened only behind a level gate (`GATED_ONLY`), so no stock click is read as it otherwise
+PATTERNS[ACCEPT] = (USE, [("click", ROOT, [(STAMP, None, "quest")])])
+GATED_ONLY = frozenset((ACCEPT,))
 PATTERNS[KILL_COUNT_GATED] = (USE, [("click", ROOT, [(INTSTAT, "g", None)]),
                                     ("passed", (TS, "g"), [(INQ, "q", "quest")]),
                                     ("refused", (TF, "g"), []), ("unknown", (TNQ, "g"), [])] + _KILL_COUNT_STEPS)
+
+# a level gate in front of any of the builder's four (`gated`): the root asks InqIntStat Level G alone, its
+# TestSuccess G asks what the root asked, its TestFailure G is the "come back stronger" reply - the shape the
+# quest builder writes (`core/npcaction.py`, "Needs level") and 36533's in front of a kill task
+GATEABLE = (TALK_TO, BRING, KILL, KILL_ONE, BOSS, ACCEPT)
+LEVEL = 25                          # PropertyInt.Level, the stat a gate read here asks
+
+
+def gated(spec):
+    """Pattern spec `spec` behind a level gate: its root role keeps its place but asks the gate alone; what it
+    asked moves to the gate's success ("passed"); "refused" and "unknown" the gate's other replies."""
+    out = []
+    for role, where, ctls in spec:
+        if where == ROOT:
+            out += [(role, ROOT, [(INTSTAT, "g", None)]), ("passed", (TS, "g"), ctls), ("refused", (TF, "g"), []),
+                    ("unknown", (TNQ, "g"), [])]
+        else:
+            out.append((role, where, ctls))
+    return out
+
+
+def spec_of(part):
+    """The roles of a part read by `read`: its pattern's, behind the gate when it has one."""
+    spec = PATTERNS[part["kind"]][1]
+    return gated(spec) if part.get("gated") else spec
+
 
 PATTERN_WORDS = {
     TALK_TO: "Talk to me: the first click marks the player",
@@ -182,6 +222,7 @@ PATTERN_WORDS = {
     BOSS: "Kill the boss and come back",
     KILL_COUNT: "Kill task: started?, then done?",
     KILL_COUNT_GATED: "Kill task behind a gate: started?, then done?",
+    ACCEPT: "Marks a player of the level who clicks: the mark lets the item be picked up",
 }
 # a role's set, in words, for a screen's list of replies
 ROLE_WORDS = {
@@ -198,7 +239,8 @@ ROLE_WORDS = {
 }
 # which roles the pattern's "done" and reward are in (the simple view's single fields)
 REWARD_ROLE = {TALK_TO: "first", BRING: "took", GIVE: "first", GIVE_ALWAYS: "handed", KILL: "done",
-               KILL_ONE: "done", BOSS: "done", KILL_COUNT: "done", KILL_COUNT_GATED: "done", FLAG: None}
+               KILL_ONE: "done", BOSS: "done", KILL_COUNT: "done", KILL_COUNT_GATED: "done", FLAG: None,
+               ACCEPT: None}
 
 # the kinds of row a screen offers, each one EmoteType (other types are kept as written, kind OTHER)
 ROW_KINDS = {"tell": _ET["Tell"], "broadcast": _ET["DirectBroadcast"], "local": _ET["LocalBroadcast"],
@@ -321,9 +363,11 @@ def _walk(w, key, idx, by):
     return used
 
 
-def _match(w, pattern, key, idx, used):
-    """The part, if the sets `used` are pattern `pattern`'s, else None."""
+def _match(w, pattern, key, idx, used, gate=False):
+    """The part, if the sets `used` are pattern `pattern`'s (behind a level gate with `gate`), else None."""
     root_cat, spec = PATTERNS[pattern]
+    if gate:
+        spec = gated(spec)
     if key[0] != root_cat:
         return None
     item = key[1] if root_cat in (REFUSE, GIVE_SET) else 0
@@ -358,6 +402,8 @@ def _match(w, pattern, key, idx, used):
                 msg = a.get("message")
                 if t in (TAKE, OWNS) and int(a.get("weenie_Class_Id") or 0) != item:
                     return None
+                if gate and t == INTSTAT and a.get("stat") != LEVEL:
+                    return None
                 if slot is not None:
                     if not msg:
                         return None
@@ -377,7 +423,10 @@ def _match(w, pattern, key, idx, used):
              "actions": copy.deepcopy(w.emotes[j].actions)} for j in sorted(used)]
     for s in sets:
         s["fields"].pop("object_Id", None)
-    return {"kind": pattern, "trigger": root_cat, "item": item, "names": names, "asks": asks, "sets": sets}
+    part = {"kind": pattern, "trigger": root_cat, "item": item, "names": names, "asks": asks, "sets": sets}
+    if gate:
+        part["gated"] = True
+    return part
 
 
 def _sketch(w, idx, used):
@@ -426,7 +475,13 @@ def _read(w, out):
                           f"({_sketch(w, idx, used)}), which the advanced editor is for")
         part = None
         for pattern in PATTERNS:
+            if pattern in GATED_ONLY:
+                continue
             part = _match(w, pattern, key, idx, used)
+            if part is not None:
+                break
+        for pattern in GATEABLE if part is None else ():
+            part = _match(w, pattern, key, idx, used, gate=True)
             if part is not None:
                 break
         if part is None:

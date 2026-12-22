@@ -18,9 +18,16 @@ wrote into it as this NPC's (`own`) - asks nothing; a file whose text is what Sa
 nothing (nothing is lost). Anything else there is a different look, and Save asks first, naming
 the file and, where the file's note has one, whose look it is.
 
+**Any other tab of one file**: the weenie,
+quest row, event, recipe, treasure table and EmoteScript file tabs ask the same question.
+`Held` is the file a tab holds as it was when the tab last read or wrote it, its bytes' digest
+kept beside the stamp, so a file only touched (Git writing the same bytes) asks nothing;
+`may_go_over` is the question and what each answer does.
+
 No module here writes a file or decides what is saved; the asker does. The windows are made in
 one place each (`show`), which a test replaces, so no suite ever sees a dialog.
 """
+import hashlib
 import os
 
 from core.pathsay import said as path_said
@@ -49,6 +56,52 @@ def changed(path, kept):
         return False
     now = stamp(path)
     return now is not None and now != kept
+
+
+class Held:
+    """The file a tab holds, as the tab last read or wrote it."""
+
+    def __init__(self):
+        self.key, self.stamp, self.digest = None, None, None
+
+    def take(self, path):
+        """`path` is the tab's file, as it is on disk now (call it before reading the file)."""
+        self.key = _key(path) if path else None
+        self.stamp = stamp(path) if path else None
+        self.digest = _digest(path) if path else None
+
+    def changed(self, path):
+        """Whether `path`, when it is the file held, now holds something else. A file gone is False."""
+        if not path or self.key != _key(path) or not changed(path, self.stamp):
+            return False
+        return _digest(path) != self.digest
+
+
+def _digest(path):
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+    except OSError:
+        return None
+    return hashlib.sha256(data).digest()
+
+
+def may_go_over(held, path, ask, reload, tell):
+    """Whether a Save may write `path`: True unless it changed on disk since `held` was taken and he
+    did not answer "Go over it". `ask(path)` is the question (`ask_changed` with `reload`), `reload()`
+    reads the file again dropping the changes and answers whether it did, `tell(words)` the tab's line."""
+    if not held.changed(path):
+        return True
+    got = ask(path)
+    if got == OVER:
+        return True
+    name = os.path.basename(path)
+    if got == RELOAD:
+        if reload():
+            tell(NOT_SAVED_RELOAD.format(file=name))
+    else:
+        tell(NOT_SAVED_CHANGED.format(file=name))
+    return False
 
 
 def look_text(path):

@@ -11,13 +11,14 @@ be made wider but not taller.
 
 Nothing here decides a size. What does not fit is scrolled to (`scrolling`,
 `Pages` for tabs, `Stack` for the shell's panels), or goes on the next line
-(`Flow`, `Beside`, and `WrapPages`, tabs that all show at once, the row of them wrapping); a drop-down is cut short rather than as wide as its longest line
+(`Flow`, `Beside`, and `WrapPages`, tabs that all show at once, the row of them wrapping), or is picked from a list
+at the end of the row (`ListedTabs`); a drop-down is cut short rather than as wide as its longest line
 (`narrow`). Qt's widgets only; no panel's code.
 """
 import shiboken6
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QFontMetrics
-from PySide6.QtWidgets import (QComboBox, QFrame, QLabel, QLayout, QScrollArea, QSizePolicy,
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QFontMetrics, QResizeEvent
+from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QScrollArea, QSizePolicy,
                                QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 
@@ -54,6 +55,15 @@ def scrolling(widget):
     area.setFrameShape(QFrame.NoFrame)
     area.setWidget(widget)
     return area
+
+
+def keep_room(label):
+    """A red line's room is kept whether it shows or not: hidden, it keeps its size, so what is under it does not move."""
+    sp = label.sizePolicy()
+    sp.setRetainSizeWhenHidden(True)
+    label.setSizePolicy(sp)
+    label.setProperty("redline", True)
+    return label
 
 
 def enable_row(combo, row, on):
@@ -167,6 +177,78 @@ class Pages(QTabWidget):
         page.setParent(None)
         area.deleteLater()
         return True
+
+
+class _ListButton(QToolButton):
+    """The arrow at the end of a `ListedTabs`' row: Space, Enter and Down press it, as a click does."""
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Down):
+            self.click()
+            return
+        super().keyPressEvent(event)
+
+
+class ListedTabs(QTabWidget):
+    """A plain tab widget whose row, when its names do not all fit, ends in a small arrow button that
+    is always in view: it lists every tab in order, the one shown ticked, and the one picked is shown
+    and scrolled into view. `tip` is the button's tip and accessible name."""
+
+    WATCHED = (QEvent.LayoutRequest, QEvent.Resize)      # a tab or its name changed (a font or a theme too); the room
+
+    def __init__(self, tip, parent=None):
+        super().__init__(parent)
+        self.list_menu = QMenu(self)
+        self.list_button = _ListButton()
+        self.list_button.setText("\u25be")
+        self.list_button.setAutoRaise(True)
+        self.list_button.setToolTip(tip)
+        self.list_button.setAccessibleName(tip)
+        self.list_button.setFocusPolicy(Qt.StrongFocus)
+        self.list_button.clicked.connect(lambda _c=False: self.show_list())
+        self.setCornerWidget(self.list_button, Qt.TopRightCorner)
+        self.list_button.hide()
+
+    def event(self, event):
+        done = super().event(event)
+        if isinstance(event, QEvent) and event.type() in self.WATCHED:
+            self._sync_list()
+        return done
+
+    def _sync_list(self):
+        """The button only while the names need more than the whole row: asked of the tab widget's own
+        width, which the button does not change, so it cannot come and go by itself."""
+        button = getattr(self, "list_button", None)       # an event may come before it is made
+        if button is not None:
+            button.setVisible(self.tabBar().sizeHint().width() > self.width())
+
+    def _fill_list(self):
+        self.list_menu.clear()
+        for i in range(self.count()):
+            if not self.isTabVisible(i):
+                continue
+            row = self.list_menu.addAction(self.tabText(i).replace("&", "&&"))
+            row.setCheckable(True)
+            row.setChecked(i == self.currentIndex())
+            row.setEnabled(self.isTabEnabled(i))
+            row.triggered.connect(lambda _c=False, page=self.widget(i): self.show_page(page))
+
+    def show_list(self):
+        """The list, under the button; the row of the tab shown is the one lit, so the arrow keys start there."""
+        self._fill_list()
+        at = self.list_button.mapToGlobal(QPoint(0, self.list_button.height()))
+        self.list_menu.popup(at)
+        shown = next((a for a in self.list_menu.actions() if a.isChecked()), None)
+        if shown is not None:
+            self.list_menu.setActiveAction(shown)
+
+    def show_page(self, page):
+        """Show the tab and scroll its name into view, also where it was the one shown and the row had
+        been scrolled away from it: Qt scrolls to the current tab only when it changes or the row is laid
+        out again, so the row is laid out again."""
+        self.setCurrentWidget(page)
+        bar = self.tabBar()
+        QApplication.sendEvent(bar, QResizeEvent(bar.size(), QSize()))
 
 
 class WrapPages(QWidget):
@@ -412,6 +494,7 @@ class Flow(QLayout):
         self._items, self._gap = [], gap
         self._shrinking = []               # widgets that give way rather than wrap
         self._filling = []                 # widgets that take what is left of their line
+        self._right = []                   # widgets that sit at the right end of their line
         self.setContentsMargins(0, 0, 0, 0)
 
     def add_shrinking(self, widget):
@@ -423,6 +506,12 @@ class Flow(QLayout):
         """Add a widget that is made as wide as the rest of its line leaves it (a name box
         beside a label and a button); where the line wraps, it fills the line it is on."""
         self._filling.append(widget)
+        self.addWidget(widget)
+
+    def add_right(self, widget):
+        """Add a widget that sits at the right end of its line, with those added so after it (a window's
+        buttons: `wrapping_row`)."""
+        self._right.append(widget)
         self.addWidget(widget)
 
     def addItem(self, item):
@@ -475,8 +564,12 @@ class Flow(QLayout):
             for e in row:
                 if spare > 0 and e[1] in self._filling:
                     e[3] += spare
+                    spare = 0
                     break
             for item, widget, kept, w, h, _least in row:
+                if spare > 0 and widget in self._right:
+                    at += spare
+                    spare = 0
                 if move and not kept:
                     item.setGeometry(QRect(QPoint(at, y), QSize(w, h)))
                 at += w + self._gap
@@ -516,6 +609,44 @@ class Flow(QLayout):
             line = max(line, hint.height())
         flush()
         return y + line - rect.y()
+
+
+def button_row(*buttons, left=(), beside=None):
+    """A window's last row, a layout: `buttons` at the right in the order given. One order in every window: the action (or actions) first, Cancel (or Close) last. `left` are buttons that
+    act on what is listed and stand at the left; `beside` is a line of words that takes the room before
+    the buttons (why Create is greyed). Nothing here makes a button the default: the window does. A row Qt
+    makes (`QDialogButtonBox`, a question's) has the same order from `core.theme.PlainButtonsStyle`."""
+    row = QHBoxLayout()
+    for b in left:
+        row.addWidget(b)
+    if beside is not None:
+        row.addWidget(beside, 1)
+    else:
+        row.addStretch(1)
+    for b in buttons:
+        row.addWidget(b)
+    return row
+
+
+def wrapping_row(*buttons, left=()):
+    """`button_row` for a window that may be narrower than its buttons: a widget whose buttons go on to the
+    next line when the row is full, still at the right (`Flow.add_right`)."""
+    row = QWidget()
+    flow = Flow(row)
+    for b in left:
+        flow.addWidget(b)
+    for b in buttons:
+        flow.add_right(b)
+    return row
+
+
+def one_line(row):
+    """How wide a `wrapping_row` has to be for all of it to stand on one line. A window that opens at a
+    count of letters asks this too: on Windows the buttons' words are wider for the same letters, and
+    Close stood alone on a second line (`tests/test_dialogs.py`, his run of Dec 22)."""
+    flow = row.layout()
+    wide = [flow.itemAt(k).sizeHint().width() for k in range(flow.count())]
+    return sum(wide) + flow._gap * (len(wide) - 1)
 
 
 class WrapRows:

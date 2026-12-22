@@ -71,7 +71,7 @@ class Drafts:
             return []
         if not self.path or self.weenie.class_id != self._saved_wcid:
             return [f"weenie {self.weenie.class_id} not saved: it needs a question answered "
-                    "(File \u25b8 Save weenie or Save weenie as…, on the Weenie panel)"]
+                    "(File \u25b8 Save weenie or Save weenie as…, on the weenie's tab)"]
         if self.save_current():
             return []
         return [f"{what[0]} not saved: {self.status.text()}"]

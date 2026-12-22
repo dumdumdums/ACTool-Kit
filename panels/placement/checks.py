@@ -7,7 +7,7 @@ change in behaviour.
 """
 from core import placeedit, placement, placephysics, placeworld, linkable
 
-from .common import GENERATOR, INSTANCES, LINKED_LISTED, RowCheck
+from .common import GENERATOR, INSTANCES, LINKED_LISTED, AgainCheck, RowCheck
 
 
 class ServerCheck:
@@ -19,7 +19,8 @@ class ServerCheck:
         if f is None:
             return placeedit.Said("its weenie was not found", (
                 f"its weenie, WCID {wcid}, is in none of the folders read: add its folder "
-                f"under Folders \u25b8 Extra weenie folders.")) if wcid in self.answered else None
+                f"under Folders \u25b8 Other folders (optional) \u25b8 Extra weenie "
+                f"folders.")) if wcid in self.answered else None
         if not f.setup:
             return placeedit.Said("its weenie names no model",
                                   f"its weenie, WCID {wcid}, has no Setup (DataId 1).")
@@ -142,7 +143,7 @@ class ServerCheck:
         none of them, or nothing is known of them."""
         b = self.building
         jobs = []
-        self.row_checks, self.row_local = [], {}
+        self.row_checks, self.row_local, self.again_checks = [], {}, []
 
         def add(key, it_wcid, got, group, slope=False):
             job = self._job_of(key, it_wcid, got[0], tuple(got[1]), tuple(got[2]), group,
@@ -221,9 +222,9 @@ class ServerCheck:
                      self.turned.isChecked())
         got = self._rows_made
         if got is not None and got[0][0] is self.things and got[0][1:] == made_from[1:]:
-            self.row_checks, self.row_local = got[2], got[3]
+            self.row_checks, self.row_local, self.again_checks = got[2], got[3], got[4]
             return list(got[1])
-        self.row_checks, self.row_local = [], {}
+        self.row_checks, self.row_local, self.again_checks = [], {}, []
         facts = self.facts()
         read = self._row_read                # a row's text parsed once, not on every edit
         if len(read) > 50000:
@@ -346,8 +347,48 @@ class ServerCheck:
                         f.scale, f.weenie_type, f.physics_state, f.bools, guid, follow,
                         ("guid", guid), start.kind == placeworld.CHANCE,
                         bool(where & placement.SPECIFIC), scatter))
-        self._rows_made = (made_from, list(jobs), self.row_checks, self.row_local)
+                    if scatter is None:
+                        jobs += self._start_again(key, wcid, spot, rc, rows_of, facts, turned)
+        self._rows_made = (made_from, list(jobs), self.row_checks, self.row_local,
+                           self.again_checks)
         return jobs
+
+    def _start_again(self, key, wcid, spot, rc, rows_of, facts, turned):
+        """A Scripted fight's start made by a placed generator's row (`key`, standing at
+        `spot` as written): its checker made again, placed from where the check leaves
+        the start (core/placeworld.py, "A Scripted fight's start made again"); [] for
+        any other row, or a checker whose Setup is not known."""
+        sf = facts.get(wcid)
+        got = placeworld.start_checker(sf, rows_of.get(wcid, ()), facts)
+        if got is None:
+            return []
+        crow, above = got
+        cwcid = crow.value("weenie_Class_Id")
+        cf = facts.get(cwcid)
+        if cf is None or not cf.setup or self.bodies.get(cf.setup) is None:
+            return []
+        off, r_rot = placement.position_of(crow)
+        turns = sf.generator_type == placement.RELATIVE
+        at = placement.offset_from(spot, off, r_rot, turned, turns) if above else spot
+        akey = ("again",) + key[1:]
+        self.again_checks.append(AgainCheck(rc.guid, rc.gen_wcid, wcid, akey, above, off[2]))
+        return [placeworld.Job(akey, at[0], tuple(at[1]), tuple(at[2]), cwcid, self.name_of(cwcid),
+                               cf.setup, cf.scale, cf.weenie_type, cf.physics_state, cf.bools, key,
+                               (key, not above, tuple(off), tuple(r_rot), turned, turns), key,
+                               False, above)]
+
+    def _again_lines(self, guid):
+        """The warnings of the placed generator `guid` (every one when None) whose fight's
+        start cannot make its checker again: [(guid, the line)]."""
+        out = []
+        for ac in self.again_checks:
+            if guid is not None and ac.guid != guid:
+                continue
+            said = placeworld.again_said(self.name_of(ac.start_wcid), self._row_verdict(ac.key),
+                                         ac.above, ac.up)
+            if said:
+                out.append((ac.guid, said))
+        return out
 
     def _row_verdict(self, key):
         """A generator row copy's Verdict: answered here or by the worker; None while
@@ -422,7 +463,7 @@ class ServerCheck:
                     continue                  # said above: it is only a placeholder
                 out += [f"  {wcid} {self.name_of(wcid)}{copy}: {said}"
                         for copy, said in self._row_lines(rc)]
-            return out
+            return out + [f"  {said}" for _g, said in self._again_lines(guid)]
         a = t.anchor
         if a is not None and (a.how != placement.FROM_INSTANCE or a.row is None):
             return ["Check: Not checked: its generator is made by another generator."]
@@ -438,7 +479,7 @@ class ServerCheck:
         changed since it was last sent: a thing moved, added, deleted or linked, or
         a Setup become known."""
         if self.plan is None or self.building is None:
-            self.row_checks, self.row_local = [], {}
+            self.row_checks, self.row_local, self.again_checks = [], {}, []
             return
         if self.verdicts[0] is not self.plan:
             self.verdicts = (self.plan, {})

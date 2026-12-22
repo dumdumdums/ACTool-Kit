@@ -69,7 +69,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QF
                                QMessageBox, QPushButton, QSpinBox, QTabWidget, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
-from core import fileact, history, pathsay, projectfolders, projectsql, safewrite, templateproject
+from core import fileact, history, pathsay, projectfolders, projectsql, safewrite, saveasks, templateproject
 from core import questevent as qe
 from core import questrows as QR
 from core.fileact import FileRow
@@ -77,6 +77,7 @@ from core.problems import ERROR, WARNING, Problem
 from core.projects import norm
 from core.roomy import Flow, narrow, scrolling
 from core.templatelist import TemplateList
+from core import theme
 
 from .fields import ACCOUNT_SAID, BIG, CREDIT, MAX_BYTES, WORDS, TimeRow
 
@@ -188,6 +189,7 @@ class RowTab(QWidget):
         self.closed = False
         self.refused = ""
         self.path, self.newline = None, "\n"
+        self.held = saveasks.Held()    # the file as this tab last read or wrote it
         self.saved = None                 # the row as its file holds it; None for a new row
         self.opened_name = None           # the name its file has
         self.old_file = None              # the file a saved rename left behind
@@ -211,6 +213,7 @@ class RowTab(QWidget):
         self.template = bool(new.get("template"))
         if path:
             self.path = os.path.normpath(path)
+            self.held.take(self.path)
             try:
                 row, self.newline = self._read(self.path)
             except Exception as exc:   # noqa: BLE001 - said, the tab not made
@@ -398,9 +401,8 @@ class RowTab(QWidget):
         self.said = QLabel("")
         self.said.setWordWrap(True)
         pl.addWidget(self.said)
-        self.credit = QLabel(CREDIT)
+        self.credit = theme.secondary(QLabel(CREDIT))
         self.credit.setWordWrap(True)
-        self.credit.setEnabled(False)
         pl.addWidget(self.credit)
         pl.addStretch(1)
         lay = QVBoxLayout(self)
@@ -555,8 +557,7 @@ class RowTab(QWidget):
             self.users.setRootIsDecorated(False)
             self.users.itemDoubleClicked.connect(lambda item, _c: self.open_user(item))
             pl.addWidget(self.users, 1)
-            self.opens_line = QLabel(OPENS)
-            self.opens_line.setEnabled(False)
+            self.opens_line = theme.secondary(QLabel(OPENS))
             pl.addWidget(self.opens_line)
             self.old_line = QLabel("")
             self.old_line.setWordWrap(True)
@@ -866,7 +867,13 @@ class RowTab(QWidget):
             return False
         return self._write(os.path.normpath(path), keep_old=False)    # the dialog asked about a file there
 
+    def ask_disk_changed(self, path):
+        """The question before Save goes over the row's file changed on disk (a test answers in its place)."""
+        return saveasks.ask_changed(self, path, f"this {self.noun}", reload=True)
+
     def _write(self, path, keep_old=True):
+        if not saveasks.may_go_over(self.held, path, self.ask_disk_changed, lambda: self.reload(asked=True), self.tell):
+            return False
         row = dataclasses.replace(self.row, last_modified=qe.now())
         text = qe.sql_of(row)
         if self.newline != "\n":
@@ -886,6 +893,7 @@ class RowTab(QWidget):
         renamed = keep_old and was is not None and norm(was) != norm(path) and os.path.exists(was)
         self.row.last_modified = row.last_modified
         self.path, self.saved, self.opened_name = path, _copy(self.row), self.row.name
+        self.held.take(path)
         self.dropped = False
         if renamed:
             self.old_file = was
@@ -899,12 +907,13 @@ class RowTab(QWidget):
                                                                old=os.path.basename(was or "")))
         return True
 
-    def reload(self):
+    def reload(self, asked=False):
         """File ▸ Reload from disk: the row read again, asking first when it has changes not saved."""
         if not self.path:
             return False
-        if self.dirty and not fileact.may_reload(self, f"The {self.noun} {self.row.name}"):
+        if self.dirty and not asked and not fileact.may_reload(self, f"The {self.noun} {self.row.name}"):
             return False
+        self.held.take(self.path)
         try:
             row, self.newline = self._read(self.path)
         except Exception as exc:   # noqa: BLE001 - say why, never fail
@@ -935,6 +944,7 @@ class RowTab(QWidget):
         except Exception:   # noqa: BLE001 - not taken: the shell opens a tab, which says why
             return False
         self.path, self.newline, self.old_file, self.dropped = path, newline, None, False
+        self.held.take(path)
         self.row, self.saved, self.opened_name = row, _copy(row), row.name
         if self.projects is not None:
             p = self.projects.project_of(path)[0] or self.projects.current_project()
@@ -1051,7 +1061,7 @@ class RowTab(QWidget):
     def unsaved_work(self):
         if self.closed or not self.dirty:
             return []
-        return [f"the {self.noun} {self.row.name or '(no name)'}, not saved"
+        return [f"the {self.noun} {self.row.name or '(no name)'}"
                 + (f" ({os.path.basename(self.path)})" if self.path else " (new)")]
 
     def held_files(self):

@@ -126,6 +126,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QLabel, QListWidget, QLi
                                QPlainTextEdit, QPushButton, QSplitter,
                                QVBoxLayout, QWidget)
 
+from core.counting import counted
 from core import baseace, projectfolders, prompts
 from core import projects as PROJ
 from core import templateproject
@@ -134,20 +135,25 @@ from core.fileact import DISCARD, FileRow
 from core.encounter import canvas as cv
 from core.encounter import copies as cp
 from core.encounter import draft as D
+from core.encounter import fightfile as FF
+from core.encounter import fightgate as FGATE
+from core.encounter import fightsignals as FS
 from core.encounter import levers as lv
 from core.encounter import links as lk
 from core.encounter import model as EM
 from core.encounter import needs as NE
+from core.weenie import backslash
 from core.encounter import patterns as PT
 from core.encounter import saved as sv
 from core.encounter import stubs
 from core.encounter import templates as tm
+from core.encounter import unseen as U
 from core.encounter import wiring
 from core.iconpics import IconPictures
 from core.roomy import Flow, scrolling
 from core.scriptedit import refusal
 
-from . import popups
+from . import popups, savewords
 from .canvas import LABELS as BOX_LABELS, Canvas
 from .placelink import DROPPED, MADE, PlaceLink
 from .scriptpane import ScriptPane
@@ -168,7 +174,25 @@ def only_new(changes):
     is changed, no file of a new one's name is there, and each reads back as written.
     Only then is "Write these files?" a plain save confirmation that can be turned off."""
     return all(c.kind != D.CHANGED and not c.exists and not c.problem for c in changes)
-EMPTY = "Click here to start an encounter:\na generator, a creature or an item."
+def kind_counts(changes):
+    """[(n, one, many)] for `savewords.counts`: the draft's files by kind, as the Save question says them."""
+    def n(k):
+        return sum(1 for c in changes if c.kind == k)
+    return [(n(D.NEW), "new weenie", "new weenies"), (n(D.CHANGED), "changed weenie", "changed weenies"),
+            (n(D.EVENT), "event file", "event files"), (n(D.QUEST), "quest file", "quest files"),
+            (n(D.FIGHT), "fight file", "fight files")]
+
+
+BACKSLASH_HELD = "Nothing was written:"
+RECORD_NOT_KEPT = "Which template made each weenie, and the signals switched off, could not be remembered: {why}."
+
+
+def write_head(changes, copies):
+    """The Save question's words: "Write these 33 files: 28 new weenies, 2 changed weenies, 1 fight
+    file, and 24 EmoteScript copies?" (the files themselves behind "Show Details...")."""
+    return (f"Write {savewords.these(len(changes))}: "
+            + savewords.counts(kind_counts(changes), copies) + "?")
+EMPTY = "Click here to start a fight:\na generator, a creature or an item."
 CANCEL, CANCEL_KEY = "Cancel", "cancel"     # the copy-or-use menu's last row
 HOW_MANY = "How many…"      # a box's right-click entry for the window a double click opens
 # a box's right-click entry for a creature with rows it never makes by itself (`wiring.creature_waits`)
@@ -198,6 +222,7 @@ def _same(a, b):
 
 
 HOLD_KEY = "encounters.build"
+SAY_STEPS = ("hear_say", "death_say")        # the steps whose line a weenie hidden with Visibility keeps from players
 
 
 class Builder(QWidget):
@@ -214,6 +239,8 @@ class Builder(QWidget):
         self.blank = False           # "New tree" was pressed: the empty box stays, no tree is shown unasked
         self.opened = set()          # keys of boxes whose "+ N more" was clicked
         self.tree = None             # the tree drawn (core.encounter.canvas.Tree)
+        self.fold = None             # fold(tree): what the canvas draws for it, a Scripted fight tab's (`fightboard.py`)
+        self.reveal = None           # reveal(): draw every box of the tree; True when that changed what is drawn
         self.stubs_now = []          # the project's placeholders still on disk as written
         self._pending = None         # a start waiting for the project's folders to be read
         self.picking = None          # what the boxes are being ticked for, while they are
@@ -223,11 +250,14 @@ class Builder(QWidget):
         self.shown = []              # the Changes listed in the drawer
         self.pictures = IconPictures(self)
         self.stock_files = cp.StockFiles()  # which base ACE file holds each WCID, walked once per setting
-        self.window = None           # the Add window while it is open: base ACE's weenies may arrive in it
+        self.search_window = None    # the Add window while it is open: base ACE's weenies may arrive in it
         self.ask_menu = lambda items, pos: popups.run_menu(self, items, pos)
         self.ask_add = lambda kind, pos: popups.run_add(self, self.panel.enc, kind, pos, **self._lists())
         self.ask_weenie = lambda kind, title, pos: popups.run_picker(self, self.panel.enc, kind, title, pos,
                                                                      **self._lists())
+        # the same list without the draft's own new weenies first: `fightorder.ask_way_creature`
+        self.ask_weenie_plain = lambda kind, title, pos: popups.run_picker(
+            self, self.panel.enc, kind, title, pos, **dict(self._lists(), new=()))
         self.ask_form = lambda title, blurb, params, defaults, pos, **more: popups.run_form(
             self, title, blurb, params, defaults, self._names(), pos, **more)
         self.ask_unapplied = self._ask_unapplied
@@ -530,7 +560,10 @@ class Builder(QWidget):
         self.draft = D.Draft(p.base, projectfolders.root_of(project), p.lookups, p.projects, None,
                              name, start=None, by_kind=project)
         self.draft.off = lk.load_off(self.project_name())
-        self.draft.made_by = lk.load_made(self.project_name())
+        # a Scripted fight tab's records: this machine's with the project's fight files laid over them (`fightfile.kept`)
+        kept = getattr(self.panel, "kept_records", None)
+        self.draft.made_by = kept() if kept is not None else lk.load_made(self.project_name())
+        self.draft.also = getattr(self.panel, "fight_file_change", None)     # its fight file, one more file of a write
         self.draft.hold_key = self.hold_key
         self._enable()
 
@@ -621,6 +654,9 @@ class Builder(QWidget):
             self.start(None if wcid is True or wcid == SAVED_PENDING else wcid, saved=wcid == SAVED_PENDING)
         if self.place.waiting and not p.reading:
             self.place.go()                 # written for "Place in the Landblock editor…": the files are read again
+        win = getattr(self, "whens_window", None)
+        if win is not None and win.isVisible():
+            win.refresh()                   # "What it does, and when…" follows Undo, Redo and every step
 
     def _show_top(self):
         """With a folder read, no draft and no tree, start the tree at the
@@ -654,8 +690,10 @@ class Builder(QWidget):
     def counter_findings(self):
         """The Problems page's notes: one for each deaths counter of the draft
         that counts nothing yet (`links.idle_findings`), and one for each block
-        flagged as still needing something (`needs.findings`)."""
-        return (NE.findings(self.draft) + lk.idle_findings(self.draft)) if self.draft is not None else []
+        flagged as still needing something (`needs.findings`), and a warning for each weenie hidden
+        with Visibility that has a line no player sees (`unseen.findings`)."""
+        return (NE.findings(self.draft) + lk.idle_findings(self.draft) + U.findings(self.draft)
+                if self.draft is not None else [])
 
     def _draw(self, select=None):
         """Build the tree of boxes under the root and draw it, or the empty box."""
@@ -678,10 +716,10 @@ class Builder(QWidget):
             idle=lk.idle_counters(d) if d is not None else (),
             flags={w: (f.wcid, f.words) for w, f in NE.by_wcid(d).items()}))  # the canvas fits the cell, lays it out again
         self._place_words()
-        self.canvas.show_tree(self.tree)
+        self.canvas.show_tree(self.fold(self.tree) if self.fold is not None else self.tree)
         key = self.canvas.find(*select) if select else None
         if key is None:
-            key = self.canvas.picked_key if self.canvas.picked_key is not None else self.tree.root.key
+            key = self.canvas.picked_key if self.canvas.picked_key is not None else self.canvas.tree.root.key
         self.canvas.pick(key)
         self.canvas.show_box(key)
 
@@ -698,6 +736,8 @@ class Builder(QWidget):
     def pick(self, wcid, parent=None, row=None, link=cv.SPAWN):
         """Pick the box showing this weenie (as that parent's row, else the first)."""
         key = self.canvas.find(wcid, parent, row, link)
+        if key is None and self.reveal is not None and self.reveal():     # folded away: every box drawn
+            key = self.canvas.find(wcid, parent, row, link)
         if key is None:
             return False
         self.canvas.pick(key)
@@ -716,7 +756,7 @@ class Builder(QWidget):
     def _ask_unapplied(self, label, what="script"):
         """The script (or SQL) of `label` has an error, so it is not applied, and another
         box was picked: "keep" (keep fixing it) or "discard"."""
-        m = QMessageBox(QMessageBox.Question, "Encounters",
+        m = QMessageBox(QMessageBox.Question, f"Leave the {what}",
                         f"The {what} of {label} has a mistake, so it is not on the weenie.", parent=self)
         keep = m.addButton("Keep fixing it", QMessageBox.RejectRole)
         d = m.addButton("Discard the typing", QMessageBox.DestructiveRole)
@@ -826,7 +866,7 @@ class Builder(QWidget):
         if focus is not None and focus is not QApplication.focusWidget():
             focus.setFocus()
         self.say(" ".join(said))
-        pane.applied(f"On {pane.label} in the draft as typed: {len(script.sets)} set(s). Not written yet; "
+        pane.applied(f"On {pane.label} in the draft as typed: {counted(len(script.sets), 'set')}. Not written yet; "
                      f"Undo takes back this burst of typing.")
         self.sqlpane.mark_stale()           # the SQL tab shows the weenie as it was
         return True
@@ -880,6 +920,9 @@ class Builder(QWidget):
             if c.exists:
                 note = "a file of that name is already there"
             rows.append((c.kind, os.path.basename(c.path), note))
+        copies = savewords.copies_of(self.shown)
+        if copies:                      # the .es copies beside weenies with emotes, written with them
+            rows.append(("EmoteScript", savewords.copy_row_words(copies), "written beside the weenies with emotes"))
         self.files.set_rows(rows, list(range(len(rows))))
         self.sql.setPlainText(self.shown[0].sql if self.shown else "")
         if self.shown:
@@ -1000,20 +1043,32 @@ class Builder(QWidget):
             self.words.setPlainText("\n".join(words))
             self.say(" ".join(words))
             return False
+        held = [f"{d.label(c.wcid)}: {said}." for c in changes if c.wcid is not None
+                for said in backslash.of_weenie(d.weenies.get(c.wcid))]
+        if held:                # a text no file can hold (core/weenie/backslash.py): nothing is written
+            words = [BACKSLASH_HELD] + held
+            self.words.setPlainText("\n".join(words))
+            self.say(" ".join(words))
+            return False
         lines = [f"{c.kind}: {c.path}" + (f" (does not read back unchanged: {c.problem})" if c.problem else "")
                  + (" (already there)" if c.exists else "") for c in changes]
+        signals = getattr(self.panel, "signal_line", lambda: "")()     # a tab's broken signals: said, never held
         # another Scripted fight tab's draft has changed some of the same files: said, and always asked
         overlap = getattr(self.panel, "overlap_words", lambda _c: [])(changes)
         if overlap:
-            if not self.panel.ask_yes("\n".join(overlap) + "\n\nWrite these files anyway?\n\n" + "\n".join(lines)):
+            if not self.panel.ask_yes("\n".join(overlap) + "\n\n" + (signals + "\n\n" if signals else "")
+                                      + "Write these files anyway?\n\n" + "\n".join(lines)):
                 self.say("Nothing was written.")
                 return False
             confirmed = True
         used = self.used_since(changes)
         clash = self.clashing(changes) if used else []
         asked = False
-        question = ("\n".join(used) + "\n\n" if used else "") + \
-            f"Write these {len(changes)} file(s)?\n\n" + "\n".join(lines)
+        copies = savewords.copies_of(changes)
+        head = (signals + "\n\n" if signals else "") + ("\n".join(used) + "\n\n" if used else "") + \
+            write_head(changes, copies)
+        extra = savewords.copy_row_words(copies) if copies else None
+        question = head + "\n\n" + "\n".join(lines + ([extra] if extra else []))
         if clash:               # the number is taken since: write as it is, or give the draft new numbers
             got = self.panel.ask_clash(question)
             if got == "renumber":
@@ -1029,10 +1084,8 @@ class Builder(QWidget):
         # a draft that only makes new files is a save confirmation he can turn off
         # (core/prompts.py); one that changes a file already there is always asked, and a
         # number a file has taken since was asked about above (`asked`), prompt on or off
-        swap = prompts.swapped(self.panel, "ask_yes")
-        if not confirmed and not asked and not (prompts.ask(WRITE_PROMPT, self.panel, "Encounters", question,
-                            instead=None if swap is None else (lambda: swap(question)))
-                if only_new(changes) else self.panel.ask_yes(question)):
+        if not confirmed and not asked and not savewords.ask(
+                self.panel, head, lines, WRITE_PROMPT if only_new(changes) else None, extra=extra):
             self.say("Nothing was written.")
             return False
         project = d.own_project
@@ -1052,13 +1105,37 @@ class Builder(QWidget):
                 keep.append((path, s.wcid, d.name_of(s.wcid) or s.name, s.kind))
         if keep:
             stubs.record(project, keep)
-        lk.save_off(project, d.off)         # the signals switched off, for the next draft
         written_keys = {os.path.normcase(os.path.abspath(p)) for p in written}
-        lk.save_made(project, {w: r for w, r in d.made_by.items()     # which template made what
-                               if w not in d.new or os.path.normcase(os.path.abspath(d.path_of(w))) in written_keys})
-        text = f"Wrote {len(written)} file(s)" + (f" under {d.folder}." if d.folder else ".")      # what and where (the rules of saving)
+        off = dict(d.off)
+        out = [w for w in d.weenies if skipped and os.path.normcase(os.path.abspath(d.path_of(w))) not in written_keys]
+        if out:                             # a weenie not written keeps what was kept for it before
+            was = lk.load_off(project)
+            for w in out:
+                off.pop(w, None)
+                if w in was:
+                    off[w] = was[w]
+        kept_why = ""
+        try:
+            lk.save_off(project, off)       # the signals switched off, for the next draft
+            lk.save_made(project, {w: r for w, r in d.made_by.items()     # which template made what
+                                   if w not in d.new or os.path.normcase(os.path.abspath(d.path_of(w))) in written_keys})
+        except OSError as err:              # the files are written: what could not be remembered is said
+            kept_why = " " + RECORD_NOT_KEPT.format(why=err.strerror or err)
+        rest = [(p, why) for p, why in skipped if not str(p).lower().endswith(".es")]
+        if rest:
+            # his "yes", Dec 2, for the AoE page's same fault: a part written is not the whole
+            # written. The draft stays, holding what is still to be written, and is still unsaved
+            d.settle(written)
+            text = (f"Not every file was written: {len(written)} of {len(written) + len(rest)}. The draft is kept with the "
+                    f"rest: Save writes them. Not written: "
+                    + "; ".join(f"{os.path.basename(p)} ({why})" for p, why in skipped) + "." + kept_why)
+            self.refresh(select=self.node(), words=[text])
+            self.say(text)
+            return False
+        text = savewords.saved_words((d.name_of(self.root) if self.root is not None else "") or "the draft", len(written), d.folder)   # what and where (the rules of saving)
         if skipped:
             text += " Not written: " + "; ".join(f"{os.path.basename(p)} ({why})" for p, why in skipped)
+        text += kept_why
         self.draft = None
         self._enable()
         self.panel.after_write(text)
@@ -1149,12 +1226,15 @@ class Builder(QWidget):
         items = [lk.Item(HOW_MANY, "counts", enabled=spawned,
                          tip="How many its spawn row makes at a time, at most, and how often"
                          if spawned else "Only a box made by a spawn row has counts to set"),
-                 lk.Item(BOX_LABELS["edit"], "edit", tip="Open its file in the Weenie panel")]
+                 lk.Item(BOX_LABELS["edit"], "edit", tip="Open its file in a weenie tab")]
         part = self.panel.enc.part(box.wcid) if self.panel.enc is not None else None
         if part is not None and wiring.creature_waits(part):
             items.append(lk.Item(BY_ITSELF, "by itself",
                                  tip=f"Give it RegenerationInterval {tm.CREATURE_REGEN:g}: a creature makes its rows "
                                      f"only at a regeneration, and with none it makes nothing until told"))
+        from . import whenwindow as WW      # "What it does, and when…" (`whenwindow.py`), loaded when asked
+        why, note = WW.refusal(self, box)
+        items.append(lk.Item(WW.MENU, "whens", enabled=not why, note=why or note, tip=WW.MENU_TIP))
         # then the box's other three buttons, in their words (R72-R74): the page asks them as it does a press
         items += [lk.Item("-")] + [lk.Item(BOX_LABELS[n], n) for n in ("remove", "add", "signal")]
         key = self.ask_menu(items, self.canvas.anchor(box.key))
@@ -1167,7 +1247,38 @@ class Builder(QWidget):
             return None if box is None else self._edit(tm.creature_regen, box.wcid, select=self.node())
         if key == "edit":
             return self.edit()
+        if key == "whens":
+            return self.whens()
         return None
+
+    def whens(self):
+        """"What it does, and when…" for the box picked (`whenwindow.py`): the window for a creature of the project's
+        own; a Base ACE one first asked the builder's copy question, the copy put in the row that makes it
+        (`copies.copy_in_place`, one step of the draft). The window, or None, said why."""
+        from . import whenwindow as WW
+        if self.read_only():
+            return self.refuse()
+        box = self.canvas.box()
+        why, _note = WW.refusal(self, box)
+        if why:
+            return self.say(why)
+        wcid = box.wcid
+        if not WW.own(self, wcid):
+            if not self._open_draft():
+                return None
+            got = self._stock_choice(wcid, self.canvas.anchor(box.key))
+            if got is None:
+                return self.say("Nothing was changed.")
+            how, _stock, path = got
+            if how == cp.OWN:
+                return self.say(f"Base ACE's {wcid} is used as it is, so what it does cannot be changed here: "
+                                f"nothing was changed.")
+            up, row = box.parent.wcid, box.row
+            if self._edit(cp.copy_in_place, up, row, how, wcid, path, select=self.node()) is None:
+                return None
+            wcid = self.draft.peek(up).rows(D.GENERATOR)[row]["weenie_Class_Id"]
+            self.pick(wcid, up, row)
+        return WW.open_window(self, wcid)
 
     def _box(self):
         """The box picked, when the draft can change its weenie; else None, said why."""
@@ -1193,8 +1304,8 @@ class Builder(QWidget):
         if self.counts_deaths(wcid):
             key = self.ask_menu([lk.Item(tm.DEATHS_MENU, "deaths",
                                          tip="How many deaths of each creature it waits for before it sends"),
-                                 lk.Item("Open in the Weenie panel", "open",
-                                         tip="Open its file in the Weenie panel")],
+                                 lk.Item("Open in a weenie tab", "open",
+                                         tip="Open its file in a weenie tab")],
                                 self.canvas.anchor(self.canvas.picked_key, "edit"))
             if key is None:
                 return None
@@ -1203,7 +1314,7 @@ class Builder(QWidget):
         # a Scripted fight tab opens it as a weenie tab (the frame lends `weenie_opener`)
         opener = getattr(p, "weenie_opener", None)
         if p.handoff is None and opener is None:
-            return self.say("The Weenie panel cannot be reached from here.")
+            return self.say("A weenie tab cannot be opened from here.")
         note = ""
         if d is not None and wcid in d.new and wcid in NE.by_wcid(d):
             return self.say(f"{label} is not saved yet and still needs something: "
@@ -1224,8 +1335,11 @@ class Builder(QWidget):
             project = d.own_project
             if kind:
                 stubs.record(project, [(path, wcid, d.name_of(wcid), kind)])
-            lk.save_made(project, {w: r for w, r in d.made_by.items() if w not in d.new})
             note = " The rest of the draft is not written yet."
+            try:
+                lk.save_made(project, {w: r for w, r in d.made_by.items() if w not in d.new})
+            except OSError as err:
+                note += " " + RECORD_NOT_KEPT.format(why=err.strerror or err)
             self.refresh(select=self.node(), words=[f"{label}: saved to {path}."])
         else:
             part = p.enc.part(wcid) if p.enc is not None else None
@@ -1237,7 +1351,7 @@ class Builder(QWidget):
                     self.say(said[0].upper() + said[1:] + ".")
                     return said
                 said = p.handoff.send_open_weenie(wcid)
-                self.say(f"The Weenie panel says: {said}.")
+                self.say(f"The weenie's tab says: {said}.")
                 return said
             path = part.path
             if d is not None and wcid in d.weenies:
@@ -1249,7 +1363,7 @@ class Builder(QWidget):
             self.say(said[0].upper() + said[1:] + "." + note)
             return said
         said = p.handoff.send_open_file(path)
-        self.say(f"The Weenie panel says: {said or 'opened ' + os.path.basename(path)}.{note}")
+        self.say(f"The weenie's tab says: {said or 'opened ' + os.path.basename(path)}.{note}")
         return said
 
     def counts_deaths(self, wcid):
@@ -1354,11 +1468,11 @@ class Builder(QWidget):
                 "base": p.weenies, "keep": self._keep_window}
 
     def _keep_window(self, window):
-        self.window = window
+        self.search_window = window
 
     def weenies_arrived(self, rows):
-        if self.window is not None:
-            self.window.set_base(rows)
+        if self.search_window is not None:
+            self.search_window.set_base(rows)
 
     def signal(self):
         """"Signal": the signals to give the box, and the ones it has, ticked."""
@@ -1395,10 +1509,17 @@ class Builder(QWidget):
 
     # ---- one step: search, a few questions, boxes ticked, then the template --------
     def _names(self):
-        enc = self.panel.enc
+        """What a form's fields offer (`popups.PickLine`): every signal and event of the project,
+        the draft laid over the folders, and this fight's own first with who sends or starts each
+        (`fightsignals.picks`); the project's patterns."""
+        enc = self.panel.enc                # the folders' reading, the draft laid over it while one is open
         if enc is None:
             return {}
-        return {"signal": lv.every_signal(enc), "event": lv.every_event(enc), "pattern": self.patterns()}
+        own_s, _r = FS.picks(enc, self.root, "signal")
+        own_e, _r = FS.picks(enc, self.root, "event")
+        return {"signal": lv.every_signal(enc), "event": lv.every_event(enc), "pattern": self.patterns(),
+                "signal own": [(n, w, FS.occasion_tip(enc, FS.signal_of(enc, n))) for n, w in own_s],
+                "event own": own_e}
 
     def patterns(self):
         """[(name, one line)] of the project's patterns (`patterns.found`), the draft laid over the
@@ -1461,8 +1582,11 @@ class Builder(QWidget):
                 more["tip"] = tm.COUNTER_DETAIL      # the whole of what a deaths counter is, on hover
             if step.template == "aoe":
                 more["tip"] = tm.AOE_DETAIL
-            got = self.ask_form(step.title, t.blurb, [p for p in t.params if p.key in step.ask], defaults, pos,
-                                **more)
+            asked, blurb = [p for p in t.params if p.key in step.ask], t.blurb
+            warn = U.warning(self.draft, at) if step.template in SAY_STEPS and at is not None else ""
+            if warn:                    # a line no player would see: said, and the mend offered as a tick
+                asked, blurb = asked + [tm.SHOW], f"{blurb}\n\n{warn}"
+            got = self.ask_form(step.title, blurb, asked, defaults, pos, **more)
             if got is None:
                 self.say("Nothing was added.")
                 return None
@@ -1550,7 +1674,8 @@ class Builder(QWidget):
         select = self.node() if at is not None else None
         # what it cannot work without, left empty, is flagged beside its box, not refused
         if stock is not None:
-            said = self._edit(cp.add_copied, step.template, at, values, *stock, select=select, lenient=True)
+            said = self._edit(cp.add_copied, step.template, at, values, *stock, select=select, lenient=True,
+                              group=group)
         elif group is not None:
             said = self._edit(tm.call, step.template, at, values, select=select, group=group, lenient=True)
         else:
@@ -1600,8 +1725,9 @@ class Builder(QWidget):
             return self.say(f"Not saved: {err}")
         refs = f"; {len(kept.refs)} of Base ACE's (or another folder's) by number" if kept.refs else ""
         made = sum(1 for w in kept.weenies if w.get("made_by"))
-        return self.say(f"Saved \"{kept.name}\"{' as a template' if template else ''}: {len(kept.weenies)} of the project's weenie(s), {made} of them "
-                        f"made by a template, and {len(kept.events)} event(s){refs}, in {path}.")
+        return self.say(f"Saved \"{kept.name}\"{' as a template' if template else ''}: "
+                        f"{len(kept.weenies)} of the project's weenies, {made} of them "
+                        f"made by a template, and {counted(len(kept.events), 'event')}{refs}, in {path}.")
 
     def manage_saved(self):
         """"Saved encounters…": rename and delete them."""
@@ -1627,6 +1753,29 @@ class Builder(QWidget):
             return self.say("Not made: " + "; ".join(plan.collisions) + ".")
         said = self._edit(sv.insert, plan, at, select=self.node() if at is not None else None)
         if said is not None and at is None:
+            self.set_root(self.draft.start)
+            self.words.setPlainText("\n".join(said))
+            self.say(" ".join(said))
+        return said
+
+    def new_from_fight_file(self, kept, name, levers=False):
+        """"From a fight file…": the fight in the file made again as `name` in the draft, under new WCIDs from the
+        project's ranges, the tree's start its new holder - one step, one Undo, nothing written (`fightfile.make`,
+        `insert`). The sentences said, or None when nothing was made."""
+        if self.draft is None:
+            self._new_draft()
+        if self.tree is not None:
+            self.new_tree()
+        try:
+            plan = FF.make(kept, name, self.draft, self.panel.enc, self.project_folders(), levers, self.panel.stock)
+        except ValueError as err:
+            self.say(str(err))
+            return None
+        if not plan.ok:
+            self.say("Not made: " + "; ".join(plan.collisions) + ".")
+            return None
+        said = self._edit(FF.insert, plan)
+        if said is not None:
             self.set_root(self.draft.start)
             self.words.setPlainText("\n".join(said))
             self.say(" ".join(said))
@@ -1725,6 +1874,8 @@ class Builder(QWidget):
 
     def _start_ticks(self, title, preset, allowed, extra="", rule=""):
         self.tick_title, self.tick_extra, self.tick_rule = title, extra, rule
+        if self.reveal is not None:
+            self.reveal()                   # every box that may be ticked drawn
         self.canvas.begin_ticks(preset, allowed)
         self.tickbar.show()
         self._enable()
@@ -1775,10 +1926,17 @@ class Builder(QWidget):
             return None, "No encounter is shown"
         from core import toplace
         name = p.enc.part(self.root).name or str(self.root)
-        group = toplace.from_encounter(p.enc, self.root, name, names=p.stock, source="Complex Encounter")
+        made = p.made_records() if hasattr(p, "made_records") else (self.draft.made_by if self.draft else {})
+        group = toplace.from_encounter(p.enc, self.root, name, names=p.stock, source="Complex Encounter",
+                                       also=FGATE.placed(made, self.root))   # a fight's way in, outside the tree
         return group, ""
 
     SAVE_WORDS = "Write the files and place"
+
+    def landblock_now(self):
+        """The landblock the fight shown stands in (a Scripted fight tab's Where), or None."""
+        where = getattr(self.panel, "landblock_now", None)
+        return where() if where is not None else None
 
     def unsaved_now(self):
         """What is not written, as a sentence, or "": a draft with files to write. The tree
@@ -1788,7 +1946,8 @@ class Builder(QWidget):
         changes = d.changes() if d is not None and not d.empty else []
         if not changes:
             return ""
-        return (f"This encounter is not written yet: {len(changes)} file(s) of the draft are not on disk, and only "
+        return (f"This encounter is not written yet: {counted(len(changes), 'file')} of the draft "
+                f"{'is' if len(changes) == 1 else 'are'} not on disk, and only "
                 f"what is written can be placed. Write the files, then place it?\n\n"
                 + "\n".join(f"{c.kind}: {c.path}" for c in changes))
 
@@ -1802,7 +1961,7 @@ class Builder(QWidget):
         """The encounter shown, for a landblock tab's Load (the Scripted fight tab's, `fighttab.py`), or why none."""
         group, why = self.group_now()
         if group is None or why:
-            return why or "No encounter is shown on Complex Encounter"
+            return why or "No fight is shown on the Scripted fight tab"
         if self.unsaved_now():
             return "This encounter is not written yet: File \u25b8 Write the files… first, so that what is listed is what is on disk"
         return group.blob()
@@ -1812,6 +1971,9 @@ class Builder(QWidget):
         self.place.update()
         if self.tree is not None:
             self._draw(self.node())
+        spot = getattr(self.panel, "place_read", None)     # a Scripted fight tab's "Try it in game" (its spot)
+        if spot is not None:
+            spot()
 
     def _place_words(self):
         """Each box's third line: placed on 0xXXXX, not placed yet, or made by what is above it."""

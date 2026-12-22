@@ -91,9 +91,10 @@ class OtherItem:
 class Fill:
     range: Range
     size: int
-    used: int                 # numbers in the range taken by some file, anywhere
-    elsewhere: int            # of those, taken only by files outside this project
+    used: int                 # numbers in the range taken by some file, anywhere, or held by a plan
+    elsewhere: int            # of those, taken only by files (or plans) outside this project
     next_free: object         # the lowest number in this range nobody has, or None
+    planned: int = 0          # of `used`, those a plan holds that no file has yet (`Survey.planned`)
 
 
 @dataclass
@@ -102,9 +103,10 @@ class BandFill:
     range: Range
     band: object
     size: int
-    used: int                 # numbers in it taken by some file, anywhere
+    used: int                 # numbers in it taken by some file, anywhere, or held by a plan
     other_kind: int           # of the project's own weenies in it, those of another kind than the band's
     next_free: object
+    planned: int = 0          # of `used`, those a plan holds that no file has yet
 
     @property
     def kind(self):
@@ -179,9 +181,14 @@ class Survey:
     """The answers, from the registry's projects and the scans in hand.
 
     Built once; the projects are copied, so a later change to the registry
-    does not alter an answer already given (`Projects` builds a new one)."""
+    does not alter an answer already given (`Projects` builds a new one).
 
-    def __init__(self, projects, scans, stock=None, stock_treasure=None, stock_recipes=None, stock_clothing=None):
+    `plans` is {project name: {WCID: row name}}, the WCIDs each project's Plan holds
+    (`core/projectplan.py`). One no file has yet is taken (`planned`): every next free
+    passes it over and every count of a range's used numbers counts it."""
+
+    def __init__(self, projects, scans, stock=None, stock_treasure=None, stock_recipes=None, stock_clothing=None,
+                 plans=None):
         self.stock = stock or {}       # WCID -> name of the weenies ACE-World ships: the built-in reference
         # the recipe ids base ACE has (its folder's, or the shipped library's), once read: taken
         self.stock_recipes = frozenset(stock_recipes or ())
@@ -239,6 +246,10 @@ class Survey:
                 seen.add(pkey)
                 self.others.append(OtherItem(other, pname, folder, mine.holds(folder, other.path)))
         self.taken = sorted(self.by_wcid)
+        # WCID -> (project, row name): held by a plan, no file has it yet (a reference file is not one)
+        self.planned = {w: (pname, row) for pname, rows in (plans or {}).items() for w, row in rows.items()
+                        if w not in self.by_wcid}
+        self.planned_sorted = sorted(self.planned)
         self._filled = None            # the placeholders filled in, worked out when first asked (`filled`)
         self._marks = None             # path -> (project, reference), worked out when first asked (`reference_of`)
         self._of_project = {name: {i.found.wcid for i in items}
@@ -553,8 +564,8 @@ class Survey:
 
     def _first_free(self, project, r, taken=(), skip=()):
         """The lowest WCID in `r` (a range of `project`, or a band of one) that is
-        free to use: no file in any assigned folder has it, no stock weenie has
-        it, no number in `taken` (what the caller has in hand that no scan has
+        free to use: no file in any assigned folder has it, no project's plan holds
+        it (`planned`), no stock weenie has it, no number in `taken` (what the caller has in hand that no scan has
         read), and it is not inside a range of another project (reserved, used
         yet or not) nor inside one of the bands in `skip`, and ACE's recipes do not read
         it as a stock dye or tinkering item (`recipe_alias`)."""
@@ -566,6 +577,8 @@ class Survey:
             if held is not None:
                 c = held.last + 1          # past the whole of the other project's range
             elif c in self.by_wcid or c in self.stock or c in taken or c in self.ref_wcids():
+                c += 1
+            elif c in self.planned:            # a project's plan holds it: no file yet
                 c += 1
             elif recipe_alias(c) is not None:      # ACE's recipes read it as a stock item
                 c += 1
@@ -670,16 +683,19 @@ class Survey:
         levers = has_levers_band(project)
         out = []
         for fill in self.fill(project.name):
-            r, rows, in_bands, size_bands = fill.range, [], 0, 0
+            r, rows, in_bands, size_bands, held_bands = fill.range, [], 0, 0, 0
             for b in r.bands:
-                used = bisect.bisect_right(self.taken, b.last) - bisect.bisect_left(self.taken, b.first)
+                held = self._planned_in(b.first, b.last)
+                used = bisect.bisect_right(self.taken, b.last) - bisect.bisect_left(self.taken, b.first) + held
                 odd = sum(1 for i in mine if i.found.wcid in b and other_kind(b.kind, i.found.fits, levers))
-                rows.append(BandFill(r, b, b.size, used, odd, self._first_free(project, b)))
+                rows.append(BandFill(r, b, b.size, used, odd, self._first_free(project, b), held))
                 in_bands += used
+                held_bands += held
                 size_bands += b.size
             if r.bands and size_bands < r.size:
                 rows.append(BandFill(r, None, r.size - size_bands, fill.used - in_bands, 0,
                                      self._first_free(project, r, skip=r.bands)))
+                rows[-1].planned = fill.planned - held_bands
             out.append((fill, rows))
         return out
 
@@ -724,7 +740,7 @@ class Survey:
         project = self.project(name)
         if not project.ranges:
             return (f"{project.name} has no WCID ranges yet: new weenies take their numbers from a range. "
-                    "The Ranges page's Add a range… gives it one, and a project can have several.")
+                    "Add a range… under Ranges on the Project tab gives it one, and a project can have several.")
         out = []
         for fill, bands in self.band_fill(project.name):
             r = fill.range
@@ -851,9 +867,18 @@ class Survey:
             lo = bisect.bisect_left(self.taken, r.first)
             hi = bisect.bisect_right(self.taken, r.last)
             inside = self.taken[lo:hi]
-            out.append(Fill(r, r.size, len(inside),
-                            sum(1 for w in inside if w not in mine), self._first_free(project, r)))
+            lo = bisect.bisect_left(self.planned_sorted, r.first)
+            held = self.planned_sorted[lo:bisect.bisect_right(self.planned_sorted, r.last)]
+            theirs = sum(1 for w in held if self.planned[w][0] != project.name)
+            out.append(Fill(r, r.size, len(inside) + len(held),
+                            theirs + sum(1 for w in inside if w not in mine), self._first_free(project, r)))
+            out[-1].planned = len(held)
         return out
+
+    def _planned_in(self, first, last):
+        """How many planned WCIDs no file has yet lie in first..last."""
+        return (bisect.bisect_right(self.planned_sorted, last)
+                - bisect.bisect_left(self.planned_sorted, first))
 
     def unread_files(self, name=None):
         """.sql files in the project's folders (all projects when no name) with

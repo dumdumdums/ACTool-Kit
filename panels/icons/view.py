@@ -25,6 +25,14 @@ roughly a screenful of icons is decoded - about thirty more per scroll. Decoded
 thumbnails are kept on disk, so a dat opened before shows its icons at once and
 the decoding is paid only the first time.
 
+**Where the work happens when the store has them**. The
+worker's thread reads the store and turns its bytes into pictures, a screen at a
+time for what the grid asks and in batches for the whole store as the dat opens
+(`_read_store`, `worker.py`); this thread only fits each to the cell (about 2ms a
+batch of 200) and repaints once, and only for rows on screen (`took_many`). The
+pictures live here, one set per store and cell size shared by every grid on it
+(`pictures_for`), a picture smaller than the cell at its own size (`Centred`).
+
 **What the browser leaves out.** It is for an item's icon, so images that are
 only textures, interface pictures, character creation art, font sheets,
 splash and loading screens or unused test art - a large share of the dat - are
@@ -55,6 +63,7 @@ sets one. A dat that will not open is said in the status line, with no dialog.
 import json
 import os
 import time
+import weakref
 
 from PySide6.QtCore import (QAbstractListModel, QBuffer, QByteArray, QIODevice, QMetaObject, QModelIndex,
                             QSize, Qt, QThread, QTimer, Signal)
@@ -62,7 +71,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QHBoxLayout,
                                QLabel, QLineEdit, QListView, QMessageBox,
                                QPlainTextEdit, QPushButton, QSizePolicy,
-                               QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+                               QStackedWidget, QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget)
 
 from core import places as places_mod
 from core import gcwindow
@@ -121,12 +130,52 @@ def placeholder(size):
 # Export ▸ under a small heading, lit while the Icon Editor is shown and has something to save (the words
 # the coordinator's); they leave the icon's right click
 EXPORT_HEADING = "Icon Editor"
+SEARCH_HINT = "Name, id, format or size"
+SEARCH_TIP = ("An id in hex or decimal, a format such as DXT5, a size such as 32x32, "
+              "or a name: a weenie, spell, skill or cursor")
 RESULT_PNG, PICKED_PNG = "The result as a PNG\u2026", "The picked icon as a PNG\u2026"
 RESULT_TIP = "Write the result shown in Layers, at the size the game draws it, to a .png file you choose"
 NO_RESULT = "Nothing to save: put an icon in Layers first"
 PICKED_TIP = "Write the icon picked in the grid to a .png file you choose"
 PICKED_MANY_TIP = "Write the {n} icons picked in the grid to .png files in a folder you choose"
 NO_PICKED = "Nothing to save: pick an icon in the grid first"
+
+class Pictures(dict):
+    """id -> QPixmap fitted to the cell: what a grid draws. A dict that can be weakly held."""
+
+
+# Every Icon Editor on one dat's store, at one cell size, draws from one Pictures: the
+# whole panel's and each weenie tab's (`ontab.py`) each read the whole store into the grid
+# when the dat opens, and kept apart that was a copy each, some
+# 50MB a copy for his store. Held only by the models using it: when the last lets go
+# (another dat, another cell size, closed), it goes.
+_SHARED = weakref.WeakValueDictionary()
+
+
+def pictures_for(key, cell):
+    """The pictures every grid on store `key` at `cell` shares; with no key, a set of its own."""
+    if key is None:
+        return Pictures()
+    got = _SHARED.get((key, cell))
+    if got is None:
+        got = Pictures()
+        _SHARED[(key, cell)] = got
+    return got
+
+
+class Centred(QStyledItemDelegate):
+    """Draws each picture centred in a cell-sized square, at its own size.
+
+    The model keeps a picture smaller than the cell at its own size (`IconModel._fit`).
+    Left to itself the delegate lays a decoration out at the picture's size, at the
+    top of the item; told the cell is its size, it centres the picture in it, as the
+    padded square the model used to keep did.
+    """
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        option.decorationSize = self.parent().iconSize()
+
 
 class IconModel(QAbstractListModel):
     """The icon list. Draws what it has; never decodes anything itself."""
@@ -151,21 +200,36 @@ class IconModel(QAbstractListModel):
         # The cell-sized picture is all the grid draws - at 32px it is a ninth
         # of the 96px one - so keeping every one of them costs less than the
         # 1,200 thumbnails did per icon, and nothing is dropped.
-        self._cells = {}                     # id -> QPixmap fitted to the cell
+        #
+        # Shared by every grid on the same store at the same cell (`pictures_for`).
+        self._key = None                     # the store's folder, once a dat is open
+        self._cells = Pictures()             # id -> QPixmap fitted to the cell
         self._placeholder = placeholder(self.cell)
         self.failed = {}                     # id -> why
         self._row_of = {}                    # id -> row, so touched() is not a scan
         self.sort = None                     # an IconSort, when one fits the dat
 
     # ---- contents ------------------------------------------------------------
-    def set_library(self, library):
+    def set_library(self, library, key=None):
+        """A dat opened, and `key` the folder of its preview store: the pictures every
+        grid on that store shares (`pictures_for`), none of the last dat's."""
         self.beginResetModel()
         self.library = library
         self.rows = list(library.icons) if library else []
         self._reindex()
-        self._cells.clear()
+        self._key = key if library else None
+        self._cells = pictures_for(self._key, self.cell)
         self.failed.clear()
         self.endResetModel()
+
+    def let_go(self):
+        """The dat closed: this grid holds none of the shared pictures any more."""
+        self._key = None
+        self._cells = Pictures()
+
+    def forget(self):
+        """The store was thrown away (Clear previews): its pictures go from every grid on it."""
+        self._cells.clear()
 
     def set_rows(self, rows):
         self.beginResetModel()
@@ -239,19 +303,18 @@ class IconModel(QAbstractListModel):
         return got
 
     def _fit(self, pixmap):
-        """Scaled into the cell and centred on it, so every item is one size."""
+        """Scaled down into the cell when bigger; a smaller one is kept at its own size.
+
+        It used to be padded to a cell-sized square here, so the grid would draw
+        every item alike. A 32px icon in a 48px cell then held 9KB where it needs
+        4KB, and in a 96px cell 36KB: the whole store in the grid at 96px would
+        have been some 450MB. The grid's delegate (`Centred`) centres each picture
+        in its cell instead, which draws the same pixels.
+        """
         if pixmap.width() > self.cell or pixmap.height() > self.cell:
             pixmap = pixmap.scaled(self.cell, self.cell, Qt.KeepAspectRatio,
                                    Qt.SmoothTransformation)
-        if (pixmap.width(), pixmap.height()) == (self.cell, self.cell):
-            return pixmap
-        square = QPixmap(self.cell, self.cell)
-        square.fill(Qt.transparent)
-        painter = QPainter(square)
-        painter.drawPixmap((self.cell - pixmap.width()) // 2,
-                           (self.cell - pixmap.height()) // 2, pixmap)
-        painter.end()
-        return square
+        return pixmap
 
     # ---- what the worker hands back ------------------------------------------
     def took(self, object_id, image):
@@ -263,6 +326,33 @@ class IconModel(QAbstractListModel):
         # holds the 96px image once this returns.
         self._cells[object_id] = self._fit(QPixmap.fromImage(image))
         self.touched(object_id)
+
+    def took_many(self, pairs, shown=None):
+        """Pictures read from the store, a screen or a batch at a time: one repaint.
+
+        Each `took` is its own dataChanged, and a screen of them was a screen of
+        repaints - the grid drawing itself icon by icon at every start. Here every
+        picture is fitted first and the rows they sit in are told once, as one
+        span, which the view takes as one update of what it shows.
+
+        `shown`, the first and last row on screen, narrows that span to them, and
+        a batch with none on screen is told nothing: the grid draws what this
+        holds whenever it draws, so a row off screen needs no word, and an icon
+        grid answering for a span re-measures every row in it - for a batch of
+        the whole store in the background, most of the window thread's time.
+        """
+        rows = []
+        for object_id, image in pairs:
+            if image is None or image.isNull():
+                continue
+            self.failed.pop(object_id, None)
+            self._cells[object_id] = self._fit(QPixmap.fromImage(image))
+            row = self._row_of.get(object_id)
+            if row is not None and (shown is None or shown[0] <= row <= shown[1]):
+                rows.append(row)
+        if rows:
+            self.dataChanged.emit(self.index(min(rows), 0), self.index(max(rows), 0),
+                                  [Qt.DecorationRole, Qt.ToolTipRole])
 
     def missed(self, object_id, why):
         self.failed[object_id] = why
@@ -280,22 +370,24 @@ class IconModel(QAbstractListModel):
         return object_id in self._cells or object_id in self.failed
 
     def set_cell(self, size):
-        """Change the cell size. Returns the ids that had a picture.
+        """Change the cell size. Returns the ids that had a picture and need it again.
 
         The pictures are fitted to the old size and the thumbnails they came
-        from are gone, so they are dropped here and the caller asks for them
+        from are gone, so they are let go here and the caller asks for them
         again - from the disk cache, which is quick, so a grid that had been
         filled is filled again rather than left to come back a screen at a time.
+        Those another grid on the same store already holds at the new size are
+        not asked for.
         """
         if size == self.cell:
             return []
         loaded = list(self._cells)
         self.beginResetModel()
         self.cell = size
-        self._cells.clear()
+        self._cells = pictures_for(self._key, size)
         self._placeholder = placeholder(size)
         self.endResetModel()
-        return loaded
+        return [i for i in loaded if i not in self._cells]
 
     def refresh_headers(self):
         """Sizes and formats have arrived; the tooltips and labels can say so."""
@@ -404,7 +496,7 @@ class IconsPanel(QWidget):
         outer.setContentsMargins(8, 8, 8, 8)
 
         top = QHBoxLayout()
-        self.dat_label = QLabel("no dat open")
+        self.dat_label = QLabel("no dat open" if self.places.get(places_mod.DAT) else places_mod.to_begin())
         self.dat_label.setToolTip("The game client's data file read for models, icons and textures")
         # the dat's name, its path in the tooltip: no path sets the panel's least width
         self.dat_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -422,9 +514,8 @@ class IconsPanel(QWidget):
 
         row = QHBoxLayout()
         self.search = QLineEdit()
-        self.search.setPlaceholderText(
-            "an id in hex or decimal, a format such as DXT5, a size such as 32x32, "
-            "or a name - a weenie, spell, skill or cursor")
+        self.search.setPlaceholderText(SEARCH_HINT)
+        self.search.setToolTip(SEARCH_TIP)
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._refilter)
         row.addWidget(self.search, 1)
@@ -447,6 +538,7 @@ class IconsPanel(QWidget):
         self.model = IconModel(self)
         self.grid = QListView()
         self.grid.setModel(self.model)
+        self.grid.setItemDelegate(Centred(self.grid))
         self.grid.setViewMode(QListView.IconMode)
         self.grid.setResizeMode(QListView.Adjust)
         self.grid.setMovement(QListView.Static)
@@ -614,7 +706,7 @@ class IconsPanel(QWidget):
         if path and self.open(path, quiet=True):
             return
         if not path:
-            self.status.setText("No portal dat found: " + places_mod.hint(places_mod.DAT) + ".")
+            self.status.setText(places_mod.to_begin())
 
     def _wanted(self):
         """The path of the dat the drop-down shows: the portal dat, or the highres dat."""
@@ -652,8 +744,8 @@ class IconsPanel(QWidget):
         if path and path != self.dat_path:
             self.open(path, quiet=True)
         elif not path:
-            self.status.setText("No portal dat: " + places_mod.hint(places_mod.DAT)
-                                + (". The one open stays open." if self.library else "."))
+            self.status.setText("No portal dat: " + places_mod.hint(places_mod.DAT) + ". The one open stays open."
+                                if self.library else places_mod.to_begin())
 
     def open(self, path, quiet=False):
         """Open a dat and list its textures. True if it worked."""
@@ -676,7 +768,7 @@ class IconsPanel(QWidget):
         library.previews = self.previews
         library.list_icons()                     # now that the headers are known
         self.library = library
-        self.model.set_library(library)
+        self.model.set_library(library, self.previews.folder)
         self.composer.dat_changed()
         self._load_sort()
         self.dat_path = path
@@ -688,8 +780,29 @@ class IconsPanel(QWidget):
         self._start_thread()
         self.search.clear()
         self._refilter()
+        self._read_store()
         self.opened.emit(path)
         return True
+
+    def _read_store(self):
+        """Every picture the store holds, into the grid in the background.
+
+        On the worker's thread, through the same quiet fill a change of cell size
+        uses (`fill`, `refilling`), so nothing is announced and "Load all icons"
+        pressed meanwhile joins it. Only what the store holds and the grid may
+        show: nothing is decoded, and nothing left out of the browser is held.
+        What is on screen is asked for as well and comes first (`_build_step`).
+        """
+        if self.decoder is None or self.previews is None:
+            return
+        stored = self.previews.thumbs
+        ids = [i.object_id for i in self.browsable
+               if i.object_id in stored and not self.model.has(i.object_id)]
+        if not ids:
+            return
+        if not self.building:
+            self.refilling = True
+        self.model.wants_all.emit(ids)
 
     # ---- the icon sort --------------------------------------------------------
     def _load_sort(self):
@@ -758,10 +871,12 @@ class IconsPanel(QWidget):
         gcwindow.install()          # no worker of ours collects (core/gcwindow.py)
         self.thread = QThread(self)
         self.decoder = Decoder(self.library.share(), self.previews)
+        self.decoder.paced = True            # a batch from the store waits for `_thumbs_in` to take the last
         self.decoder.moveToThread(self.thread)
         # Through the panel, not straight to the model, so a picture the last
         # dat's worker had already sent is dropped (`_stale`).
         self.decoder.thumb_ready.connect(self._thumb_in)
+        self.decoder.thumbs_ready.connect(self._thumbs_in)
         self.decoder.thumb_failed.connect(self._thumb_missed)
         self.decoder.headers_ready.connect(self._headers_in)
         self.decoder.built.connect(self._build_progress)
@@ -856,6 +971,22 @@ class IconsPanel(QWidget):
         if self._stale():
             return
         self.model.took(object_id, image)
+
+    def _thumbs_in(self, pairs):
+        if self._stale():
+            return
+        try:
+            self.model.took_many(pairs, self.shown_rows())
+        finally:
+            self._ask_worker("taken")        # whatever happened here, the fill is not left waiting
+
+    def shown_rows(self):
+        """The first and last row on screen, or None while the grid shows none."""
+        rows = self.model.rowCount()
+        rect = self.grid.viewport().rect()
+        if rect.isEmpty() or not rows or not self.grid.isVisible():
+            return (0, -1) if rows else None
+        return self.rows_on_screen(rect, rows)
 
     def _thumb_missed(self, object_id, why):
         if self._stale():
@@ -1260,8 +1391,9 @@ class IconsPanel(QWidget):
         self.building = False
         self.build_all.setText("Load all icons")
         self.previews.clear()
+        self.model.forget()
         self.library.list_icons()
-        self.model.set_library(self.library)
+        self.model.set_library(self.library, self.previews.folder)
         self._start_thread()
         self._refilter()
 
@@ -1295,6 +1427,7 @@ class IconsPanel(QWidget):
         if self.library is not None:
             self.library.close()
             self.library = None
+            self.model.let_go()
             self.composer.dat_changed()
 
     def closeEvent(self, event):

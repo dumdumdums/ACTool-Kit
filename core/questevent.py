@@ -235,6 +235,8 @@ def problems(row):
         note = projectsql.account_note(name)
         if note:
             out.append(f"The name {note}.")
+        if "\\" in (row.message or ""):
+            out.append("The message has a backslash (\\), which is lost when the file is read again: take it out.")
         if row.min_delta < 0:
             out.append("The cooldown is below 0: min_Delta is an unsigned column, so a negative number "
                        "cannot be saved.")
@@ -257,7 +259,7 @@ def problems(row):
 def blocking(row):
     """The problems that stop a save: a name the file or the SQL cannot carry."""
     return [p for p in problems(row) if p.startswith(
-        ("It has no name", "The name has", "The name is longer", "The cooldown is below 0"))]
+        ("It has no name", "The name has", "The name is longer", "The cooldown is below 0", "The message has a backslash"))]
 
 
 def said(row):
@@ -265,7 +267,9 @@ def said(row):
     if row.kind == QUEST:
         wait = ("no wait between solves" if row.min_delta <= 0
                 else f"{projectsql.span_text(row.min_delta)} between solves")
-        return f"Quest {row.name}: {wait}; can be solved {projectsql.solves_text(row.max_solves)}."
+        solves = ("no limit on solves" if row.max_solves < 0
+                  else f"can be solved {projectsql.solves_text(row.max_solves)}")
+        return f"Quest {row.name}: {wait}; {solves}."
     times = []
     if row.start != -1:
         times.append(f"turned on after {projectsql.utc_text(row.start)}")

@@ -59,7 +59,7 @@ HEADINGS = (LOOK, CLOTHES, ACTIONS, MANY)
 LOOK_HEADS = (LOOK, CLOTHES, MANY)
 ROLL_STEP, LOOK_STEP = "Roll", "Saved look"
 # the Look heading not offered, said on the Actions heading
-NO_LOOK = ("Look, Clothes and Many are not shown: this NPC's look does not read back into the NPC Builder's picks "
+NO_LOOK = ("Look, Clothes and Many are not shown: this NPC's look does not read back into the NPC tab's picks "
            "({why}). Its look is edited on the property tabs, as any weenie's.")
 NO_ACTIONS = "{why} Its emotes are on the Emotes heading, Script or Outline."
 # a stock NPC's look read back (open item 18, his N1-N4 of Dec 8)
@@ -72,7 +72,7 @@ RACE_DUE = ("Its race and sex are in words only: the next change here also write
             "Gender (int 113), as ACE reads them at spawn - nothing a player sees changes.")
 WHY_NO_RACE = ("ACE reads no race and sex from it (no HeritageGroup and Gender, as ints 188 and 113 or as words it can "
                "parse), so it has no face to pick")
-WHY_BODY = "its body, Setup {setup}, is none the NPC Builder offers a {who}: a statue's or a creature's"
+WHY_BODY = "its body, Setup {setup}, is none the NPC tab offers a {who}: a statue's or a creature's"
 WHY_FACE = ("part of its face is pinned in a way the Look tab cannot hold ({what}): ACE draws what is pinned and "
             "rolls the rest at each spawn")
 LOOK_FILE_SAID = "its look file, on the server: {path}"
@@ -226,7 +226,7 @@ class SavedNpc(SideBlock, NpcBuilder):
         return self._edit_part
 
     def edit_rows(self):
-        """Edit's row under "NPC Builder" on a saved NPC's tab: Edit NPC (the weenie tab's own rows are
+        """Edit's row under "NPC" on a saved NPC's tab: Edit NPC (the weenie tab's own rows are
         its Undo and the rest)."""
         return self.edit_npc_rows()
 
@@ -237,7 +237,7 @@ class SavedNpc(SideBlock, NpcBuilder):
         return bool(self.host.npc_heading(LOOK))
 
     def file_rows(self):
-        """File's rows under "NPC Builder" on a saved NPC's tab: Copy what an NPC does…, Quest from
+        """File's rows under "NPC" on a saved NPC's tab: Copy what an NPC does…, Quest from
         a template…, Save as template… and Save all N NPCs, each greyed with its reason."""
         for a in (self.copy_npc_btn, self.template_use_btn, self.template_save_btn, self.many_save_btn):
             a.layout = True
@@ -433,7 +433,8 @@ class SavedNpc(SideBlock, NpcBuilder):
         from core.encounter.quests import described
         rows, _folder = self._quest_rows()
         self.opened = O.Opened(wcid=w.class_id, name=w.name or "", path=self.host.path or "",
-                               weenie=copy.deepcopy(w), read=described(w, rows, self.action_names), rows=rows)
+                               weenie=copy.deepcopy(w), read=O.for_actions(described(w, rows, self.action_names)),
+                               rows=rows)
         self.actions_why = ""
         if not self.opened.ok:
             self.actions_why = self.opened.why_not()
@@ -523,7 +524,7 @@ class SavedNpc(SideBlock, NpcBuilder):
             rows, folder = self._quest_rows()
             self.opened.weenie, self.opened.read = copy.deepcopy(w), self.opened.read
             from core.encounter.quests import described
-            self.opened.read = described(w, rows, self.action_names)
+            self.opened.read = O.for_actions(described(w, rows, self.action_names))
             p = O.plan(self.opened, self.does, folder, self.lookups, self.action_names)
             if p.refused:
                 self._say_open("Not put on the NPC yet: " + " ".join(p.refused))     # under the buttons, as Open said it
@@ -630,7 +631,8 @@ class SavedNpc(SideBlock, NpcBuilder):
         if self.opened is not None:
             rows, _f = self._quest_rows()
             self.opened.weenie = copy.deepcopy(w)
-            self.opened.read = described(w, rows, self.action_names)
+            from core import npcopen as O
+            self.opened.read = O.for_actions(described(w, rows, self.action_names))
 
     # ---- the weenie tab's Save ----------------------------------------------------------------
     def _look_to_write(self):

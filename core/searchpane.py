@@ -61,6 +61,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QC
                                QStackedWidget, QStyle, QTableView, QToolButton, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
+from .counting import counted
 from core import baseace, pathsay, safewrite, settings
 from core import gcwindow
 from core import librarytree as LT
@@ -839,7 +840,7 @@ class PropertySearch(QWidget):
             text += (f" Base ACE: the {scan.base_source}; to read a folder of it, "
                      + places.hint(places.BASEACE) + ".")
         if scan.unread:
-            text += f" {len(scan.unread):,} file(s) could not be read{names_said(scan.unread)}."
+            text += f" {counted(len(scan.unread), 'file')} could not be read{names_said(scan.unread)}."
         if scan.stopped:
             text += " Reading was stopped part-way."
         self.say(text)
@@ -907,7 +908,7 @@ class PropertySearch(QWidget):
         text = f"{result.weenies:,} weenies of {len(self.records):,} read"
         if result.looked != len(self.records):
             text += f" ({result.looked:,} of the types asked for)"
-        text += f"; {len(rows):,} row(s)."
+        text += f"; {counted(len(rows), 'row')}."
         if result.truncated:
             text += f" Only the first {len(rows):,} rows are kept: ask something narrower."
         self.count.setText(text)
@@ -956,7 +957,7 @@ class PropertySearch(QWidget):
             ps.write_csv(path, [r[:KEY] + r[KEY + 1:] for r in self.model.rows], self.model.columns)
         except OSError as err:
             return self.say(safewrite.why(err, path))
-        self.say(f"Wrote {len(self.model.rows):,} row(s) to {pathsay.said(path)}.")
+        self.say(f"Wrote {counted(len(self.model.rows), 'row')} to {pathsay.said(path)}.")
 
 
 def open_weenie(owner, wcid, path, base):

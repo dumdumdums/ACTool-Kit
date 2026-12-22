@@ -10,6 +10,9 @@ hours come from the project's quest files (`read_quest_rows`), or Base ACE's row
 one of Base ACE's NPCs. Nothing is guessed: one not in the format is `Opened.ok`
 False, its reasons in words.
 
+**A quest a second NPC finishes** (`for_actions`): either NPC reads as not in the format here, its
+line pointing at the Quest tab, so the Actions tab never saves one NPC of the pair alone.
+
 **Saving** (`plan`): the NPC's new text is worked out here, never by the panel: the
 old Does part taken off and the form's put on by `quests.put_action`, the call the
 Quest builder's own save makes, so an NPC with other emotes kept is edited exactly as
@@ -90,8 +93,8 @@ class Opened:
     def why_not(self):
         """Why it is not in the builder's format, in one plain line."""
         reasons = " ".join(self.read.reasons) if self.read is not None and self.read.reasons else \
-            "Its emotes are not ones the NPC Builder writes."
-        return f"{self.label} is not in the NPC Builder's format: {reasons}"
+            "Its emotes are not ones the NPC tab writes."
+        return f"{self.label} is not in the NPC tab's format: {reasons}"
 
 
 def _asked_names(w):
@@ -116,6 +119,21 @@ def _read(text, path, rows, names):
     return w, Q.described(w, rows, names)
 
 
+PAIRED = ("It {does} the quest {name} with a second NPC: Explorer \u25b8 Quests opens it in a Quest tab, which "
+          "changes both NPCs together. Nothing of it is changed here.")
+
+
+def for_actions(dsc):
+    """What the Actions tab may edit of what `described` read: an NPC of a quest a second NPC finishes (the giver
+    or the finisher, `core/npcaction.py`, "A second NPC") is shown as not in its format, its line pointing at the
+    Quest tab, since a change to one NPC alone would part it from the other. Any other read as it is."""
+    d = dsc.does if dsc is not None else None
+    if d is None or d.get("mode") != D.QUEST or not (d.get("finishes") or int(d["quest"].get("finisher") or 0)):
+        return dsc
+    return D.Described(does=None, quest=dsc.quest, reasons=[PAIRED.format(
+        does="finishes" if d.get("finishes") else "gives", name=d["quest"].get("name") or dsc.quest)])
+
+
 def read_file(path, rows=None, names=None, lookups=None):
     """One of the project's NPCs, from its file: an Opened. `rows` {folded name: Quest}
     of the project's quest files. Raises OpenError, in words, for a file that does not
@@ -130,6 +148,7 @@ def read_file(path, rows=None, names=None, lookups=None):
     except UnicodeDecodeError as err:
         raise OpenError(f"{path} is not UTF-8 text ({err}).") from err
     w, dsc = _read(text, path, rows or {}, names)
+    dsc = for_actions(dsc)                         # "A second NPC": either NPC of one is not edited here
     return Opened(wcid=w.class_id, name=w.name or "", path=path, before=text, bom=raw.startswith(b"\xef\xbb\xbf"),
                   weenie=w, read=dsc, note=DR.roundtrip_problem(path, raw, lookups), rows=dict(rows or {}))
 
@@ -155,6 +174,7 @@ def read_base(lib, wcid, names=None):
         except (KeyError, UnicodeDecodeError, qe.RowError, Exception):      # noqa: BLE001 - a name it has no row for
             continue
     w2, dsc = _read(text, "", rows, names)
+    dsc = for_actions(dsc)
     return Opened(wcid=w2.class_id, name=w2.name or "", before=text, weenie=w2, read=dsc, base=True, rows=rows)
 
 
@@ -210,7 +230,7 @@ def plan(opened, does, quests_folder=None, lookups=None, names=None, when=None):
         return out
     if opened.kept and does.get("mode") != D.QUEST:
         out.refused.append(f"{opened.label} keeps other emotes beside its quest, so what it does stays a quest here: "
-                           f"to take the quest off, use Encounters' Quest builder.")
+                           f"to take the quest off, use the Quest tab.")
         return out
     w = copy.deepcopy(opened.weenie)
     was = D.build(opened.read.does, names)

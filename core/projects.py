@@ -85,7 +85,9 @@ Where the work happens:
 * `Survey` is the answer to every question, built once from the registry and the
   scans in hand (one pass over the weenies, a sorted list of the numbers taken), so
   each question afterwards is a dictionary lookup or a binary search.
-  `Projects` keeps one and rebuilds it only when the registry or a scan changed.
+  `Projects` keeps one and rebuilds it only when the registry, a scan or a plan changed.
+* Each project's Plan.json (`core/projectplan.py`) is read where the survey is built,
+  kept with its size and time; a planned WCID no file has yet is taken (`Survey.planned`).
 
 **Three modules, one way down** (code review 3.2). `Survey` and what only it uses are in
 `core/projectsurvey.py`; what it shares with the registry and `Projects` - the number
@@ -196,7 +198,9 @@ before one, extends that range; a number inside another project's range is refus
 and named, and the rest still added.
 """
 import bisect  # noqa: F401  (kept for `projects.bisect`, as before the split)
+import copy
 import csv
+import errno
 import io
 import json
 import os
@@ -206,10 +210,13 @@ import time
 import weakref
 from dataclasses import dataclass, field
 
+from .counting import counted
 from . import projectsql as psql
 from . import recipealiases, recipealiasnames, recipehardcoded  # noqa: F401  (`projects.recipehardcoded`)
+from . import keptfile
 from . import safewrite
 from . import settings
+from .folderwalk import is_weenie_file
 from .propmeta import ENUMS
 from .weenie.index import (CREATURE_TYPES, HAS_ROWS, STAMPS, STARTS, TARGETS, UNATTACKABLE, Cache,  # noqa: F401
                            cache_path_for, index_folder, scan_file, template_of)
@@ -546,7 +553,7 @@ def split_evenly(rng, kinds):
         raise ProjectError("Tick the kinds to split the range into.")
     step = rng.size // len(kinds)
     if step < 1:
-        raise ProjectError(f"{rng.first:,} to {rng.last:,} holds {rng.size:,} number(s): too few "
+        raise ProjectError(f"{rng.first:,} to {rng.last:,} holds {counted(rng.size, 'number')}: too few "
                            f"for {len(kinds)} bands.")
     step = _round_down(step)
     return [Band(rng.first + i * step, rng.first + (i + 1) * step - 1, k) for i, k in enumerate(kinds)]
@@ -762,11 +769,21 @@ def parts_from(blob):
     return project
 
 
+UNREAD = ("The project list could not be read ({why}), so it shows none of your projects. The file is left as it is: "
+          "close AC Toolkit and start it again. {path}")
+NOT_OVER = "it could not be read when AC Toolkit started, so it is not written over: close AC Toolkit and start it again"
+
+
+class NotKept(ProjectError, OSError):
+    """A change the disk refused, in words: caught by what catches either."""
+
+
 class Registry:
     """The projects, their folders and their ranges, kept in a JSON file.
 
     Every change is saved at once. A refusal raises `ProjectError` and changes
-    nothing; a change that is allowed but worth a word (a range that overlaps
+    nothing, one the disk refused included (`NotKept`: the list is put back as it was
+    last saved); a change that is allowed but worth a word (a range that overlaps
     another) returns the sentences.
     """
 
@@ -776,6 +793,8 @@ class Registry:
         self.revision = 0              # bumped by every change: what a Survey was built from
         self.on_change = None          # Projects hears every change here (current project, listeners)
         self.load_note = ""
+        self.unread = False            # the file is there and could not be read: never written over
+        self._saved = []               # the projects as last read or saved, for a change the disk refuses
         self.join_note = ""            # what was joined as the list was read, for the panel to say once
         self.join_said = []            # what the last range change joined, or kept apart, in sentences
         self._load()
@@ -783,8 +802,16 @@ class Registry:
     # ---- keeping it -------------------------------------------------------
     def _load(self):
         try:
-            with open(self.path, encoding="utf-8") as fh:
-                blob = json.load(fh)
+            data = keptfile.read_bytes(self.path)          # tried again while another program holds it
+        except FileNotFoundError:
+            return
+        except OSError as err:
+            # not a damaged file: it is left where it is, and nothing is saved over it (`save`)
+            self.unread = True
+            self.load_note = UNREAD.format(path=self.path, why=err.strerror or err)
+            return
+        try:
+            blob = json.loads(data.decode("utf-8"))
             if not isinstance(blob, dict) or blob.get("version") not in (1, 2, VERSION):
                 raise ValueError("not a project file of this version")
             projects = [Project(str(p["name"]), [str(f) for f in p.get("folders", [])], *_parts_from(p))
@@ -799,9 +826,7 @@ class Registry:
                     setattr(p, SPACE_ATTR[space], there)
                     said += [f"{space}: {line}" for line in more]
                 joined += [f"{p.name}: {line}" for line in said]
-        except FileNotFoundError:
-            return
-        except (OSError, ValueError, KeyError, TypeError) as err:
+        except (ValueError, KeyError, TypeError) as err:
             aside = self.path + ".bad"
             n = 1
             while os.path.exists(aside):           # an earlier bad file is never overwritten
@@ -812,25 +837,39 @@ class Registry:
                 self.load_note = (f"The project list could not be read ({err}); it was kept "
                                   f"as {os.path.basename(aside)} and the list starts empty.")
             except OSError:
-                self.load_note = f"The project list could not be read ({err})."
+                self.unread = True             # it could not be moved aside: it is not written over either
+                self.load_note = UNREAD.format(path=self.path, why=err)
             return
         self.projects = projects
+        self._saved = self._blobs()
         if joined:
             # his: the ranges he already has are joined once, as
             # they are read, said once (`join_note`) and saved as every change is
             self.join_note = "Ranges joined: " + " ".join(joined)
-            self.save()
+            try:
+                self.save()
+            except OSError:
+                pass                           # joined again at the next start; the next change saves it
+
+    def _blobs(self):
+        return copy.deepcopy([{"name": p.name, "folders": list(p.folders), **parts_blob(p)} for p in self.projects])
 
     def save(self):
-        blob = {"version": VERSION, "projects": [
-            {"name": p.name, "folders": list(p.folders), **parts_blob(p)}
-            for p in self.projects]}
+        if self.unread:
+            raise OSError(errno.EIO, NOT_OVER)
+        blobs = self._blobs()
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        safewrite.write_text(self.path, json.dumps(blob, indent=1))
+        safewrite.write_text(self.path, json.dumps({"version": VERSION, "projects": blobs}, indent=1))
+        self._saved = blobs
 
     def _changed(self, renamed=None):
         self.revision += 1
-        self.save()
+        try:
+            self.save()
+        except OSError as err:
+            # the screen never shows a change the disk does not have: the list as last saved
+            self.projects = [Project(p["name"], list(p["folders"]), *_parts_from(p)) for p in copy.deepcopy(self._saved)]
+            raise NotKept(safewrite.why(err, self.path)) from err
         if self.on_change is not None:
             self.on_change(renamed)
 
@@ -1372,6 +1411,11 @@ class Registry:
         return " ".join(notes) if notes else (
             f"{number_text(space, a)} to {number_text(space, b)} overlaps no range of any project.")
 
+    def overlap_faults(self, first, last, space=WCIDS):
+        """The sentences `_overlap_notes` gives for a range of a project not yet made (the very
+        words Ranges ▸ Add a range… shows), joined; "" when none. Changes nothing."""
+        return " ".join(self._overlap_notes(None, Range(int(first), int(last)), None, space))
+
     def stretch_range(self, name, index, wcids, apply=True, floor=False):
         """Grow the range he picked until it covers the WCIDs, as a `Stretch` saying
         what was (with `apply` False: would be) done. A range is one unbroken run, so
@@ -1571,7 +1615,8 @@ class Registry:
 
 def outside_text(wcids):
     """The line for WCIDs a claim or a stretch refused for the floor or the top (`floor_fault`)."""
-    return (f"Refused: {len(wcids):,} WCID(s) lie below {WCID_FLOOR:,} or above {WCID_TOP:,} ({wcids[0]:,}"
+    return (f"Refused: {counted(len(wcids), 'WCID lies', 'WCIDs lie')} below {WCID_FLOOR:,} or above {WCID_TOP:,} "
+            f"({wcids[0]:,}"
             + (f" to {wcids[-1]:,}" if len(wcids) > 1 else "") + "): a range lies from "
             f"{WCID_FLOOR:,} to {WCID_TOP:,}.")
 
@@ -1600,7 +1645,7 @@ class Stretch:
         elif self.covered:
             more = (self.last - self.first + 1) - self.was.size
             out.append(f"The range {self.was.text()} becomes {self.first:,} to {self.last:,}: "
-                       f"{more:,} more number(s), {len(self.covered):,} of them the WCID(s) picked.")
+                       f"{counted(more, 'more number')}, {len(self.covered):,} of them picked.")
         if self.already:
             out.append(f"{len(self.already):,} already inside the ranges of {self.project}.")
         out += [f"Refused: {w:,} is inside {r.text()} of the project \"{p}\"."
@@ -1719,7 +1764,7 @@ def scan_folder(folder, cache_root=None, on_progress=None, should_stop=None):
     _rows, total = index_folder(
         folder, True, cache, should_stop=should_stop, batch=250,
         on_batch=(lambda r, done, tot: on_progress(done, tot)) if on_progress else None,
-        entries=entries,
+        entries=entries, placeholders=True,       # a blank placeholder's file is a project's weenie too
         on_unread=lambda path, st, raw: others.append(psql.classify_one(path, other_cache, st, raw)))
     stopped = bool(should_stop and should_stop())
     if stopped:
@@ -1757,7 +1802,7 @@ def _with_files(scan, paths):
     root = scan.folder.rstrip("/" + os.sep)
     loose = []
     for path in dict.fromkeys(paths):
-        if not path.lower().endswith(".sql") or not os.path.isfile(path):
+        if not is_weenie_file(path) or not os.path.isfile(path):
             continue
         rel = os.path.relpath(os.path.dirname(path), root).replace(os.sep, "/")
         if rel.startswith("..") or any(part.startswith(".") for part in rel.split("/") if part != "."):
@@ -1814,7 +1859,10 @@ class Projects:
         self._built_at = None
         self._listeners = []               # bound methods, held weakly: told "current" or "registry"
         self._holders = {}                 # key -> weak method giving the WCIDs an unsaved plan holds (`hold`)
+        self._plans = None                 # core.projectplan.Cache: each project's Plan.json, kept by size and mtime
+        self._plan_revision = 0            # changed by `save_plan`: the survey is built again
         self._scan_watchers = []           # bound methods, held weakly: given each folder read (`watch_scans`)
+        self._plan_watchers = []           # bound methods, held weakly: given a project's name on each plan saved
         self._scan_holders = []            # objects with hold() and release(), held weakly (`hold_during_scans`)
         self._told = {}                    # norm(folder) -> times `wrote` or `reread` changed its scan
         self._reads = {}                   # norm(folder) -> _Read: a `read_folder` under way, on some thread
@@ -2132,12 +2180,101 @@ class Projects:
     # ---- the answers ---------------------------------------------------------
     @property
     def survey(self):
-        at = (self.registry.revision, self._scan_revision)
+        at = (self.registry.revision, self._scan_revision, self._plan_revision)
         if self._survey is None or self._built_at != at:
             self._survey = Survey(self.registry.projects, dict(self.scans), self.stock,
-                                  self.stock_treasure, self.stock_recipes, self.stock_clothing)
+                                  self.stock_treasure, self.stock_recipes, self.stock_clothing,
+                                  self._planned_rows())
             self._built_at = at
         return self._survey
+
+    # ---- the projects' plans (`core/projectplan.py`) ------------------------------
+    def _plan_cache(self):
+        if self._plans is None:
+            from . import projectplan
+            self._plans = projectplan.Cache()
+        return self._plans
+
+    def _planned_rows(self):
+        """{project name: {WCID: row name}} every project's Plan.json holds, read where the
+        survey is built (small files, each read again only when its size or time changed)."""
+        from . import projectplan
+        cache, out = self._plan_cache(), {}
+        for p in self.registry.projects:
+            held = cache.get(projectplan.path_of(p)).held()
+            if held:
+                out[p.name] = held
+        return out
+
+    def plan_path(self, name):
+        """Where project `name`'s Plan.json is, or None when it has no folder."""
+        from . import projectplan
+        return projectplan.path_of(self.registry.get(name))
+
+    def plan(self, name):
+        """Project `name`'s plan, read now (a new Plan of its own to change and `save_plan`):
+        empty with no file, `broken` when the file cannot be read."""
+        from . import projectplan
+        return projectplan.load(self.plan_path(name))
+
+    def save_plan(self, name, plan):
+        """Write project `name`'s plan (`core.projectplan.save`, which refuses a broken one and
+        writes nothing for an empty plan with no file); every next free follows at once."""
+        from . import projectplan
+        path = self.plan_path(name)
+        wrote = projectplan.save(path, plan)
+        self._plan_revision += 1           # the cache sees the file's new size and time
+        for ref in list(self._plan_watchers):
+            method = ref()
+            if method is None:
+                self._plan_watchers.remove(ref)
+            else:
+                method(name)
+        return wrote
+
+    def carry_plan(self, path, old, new):
+        """A weenie's file at `path` (where it is now) went from WCID `old` to `new`: the plan of the
+        project whose folders hold it takes the row with it (`Plan.carry`) and is saved at once, so the
+        Plan and Home tabs read it with no restart. Returns the sentence for the status line: "" when the
+        project has no plan or nothing in it names `old`, the reason when the plan cannot be changed
+        (never raised: the rename is done by then)."""
+        from . import projectplan
+        if not path or old == new:
+            return ""
+        project, _folder = self.registry.project_of(path)
+        if project is None:
+            return ""
+        plan = self.plan(project.name)
+        if plan.broken:
+            return "Plan not changed: " + plan.broken
+        try:
+            said = plan.carry(old, new)
+            if said:
+                self.save_plan(project.name, plan)
+        except projectplan.PlanError as exc:
+            return f"Plan not changed: {exc}"
+        if said:
+            self.wrote(path)       # the scans' watchers are told again: the Plan tab reads the saved plan
+        return said
+
+    def watch_plans(self, method):
+        """Call a bound method with a project's name each time its plan is saved (`save_plan`): the Home tab
+        follows the Plan this way. Held weakly."""
+        self._plan_watchers.append(weakref.WeakMethod(method))
+
+    def planned_by(self, wcid):
+        """(project, row name) of the plan holding this WCID that no file has yet, or None."""
+        return self.survey.planned.get(int(wcid))
+
+    def made_wcids(self, name):
+        """The WCIDs of project `name`'s weenie files (reference files aside): a plan row with
+        one of them is made."""
+        return set(self.survey._of_project.get(self.survey.project(name).name, ()))
+
+    def items_of(self, name):
+        """Project `name`'s weenie files as `Item`s, from the scans in hand (reference files aside):
+        the Plan's "Start from…" window searches them."""
+        return list(self.survey.by_project.get(self.survey.project(name).name, ()))
 
     def who_has(self, wcid):
         return self.survey.who_has(wcid)
@@ -2329,6 +2466,8 @@ def check_wcid(projects, wcid, name, target, listed=(), open_folders=(), base=Fa
       which has to carry the stock number (as `Survey.outside_ranges` reads it);
       or the number lies inside another project's range, whether
       `target` is in a different project's folder or in a folder of none;
+    * another project's plan holds it and no file has it yet (the plan of the project `target` is in, or of
+      the current project, is the normal case and not asked about): named with the project and the row;
     * a caveat when an assigned folder was not read (not scanned this session and
       not in the open list), so a clean answer is not taken for a complete one.
 
@@ -2357,6 +2496,15 @@ def check_wcid(projects, wcid, name, target, listed=(), open_folders=(), base=Fa
         more = f" and {len(others) - 3} more" if len(others) > 3 else ""
         out.problems.append(f"WCID {wcid} is already used by {shown}{more}: the server keeps "
                             "only one of two files with the same number.")
+    held = projects.planned_by(wcid) if hasattr(projects, "planned_by") else None
+    if held is not None:
+        # a plan row no file has yet: the plan of the project the file is in, or of the current
+        # project, is the normal case (Make, filling a planned row); another project's is asked about
+        current = projects.current() if hasattr(projects, "current") else None
+        if held[0] not in (owner.name if owner is not None else None, current):
+            row = f'for its row "{held[1]}"' if held[1] else "for a row with no name yet"
+            out.problems.append(f"WCID {wcid} is held by the plan of project {held[0]} {row}, not made yet: "
+                                "saving this weenie there makes the row read as made by a file it did not make.")
     if class_name:
         same, seen_c = [], set()
         for item in getattr(projects, "survey", projects).items:
@@ -2402,7 +2550,7 @@ def check_wcid(projects, wcid, name, target, listed=(), open_folders=(), base=Fa
                       + ", ".join(f"{os.path.basename(f.rstrip('/' + os.sep)) or f} ({pn})"
                                   for pn, f in unread[:4])
                       + (f" and {len(unread) - 4} more" if len(unread) > 4 else "")
-                      + ". Read them in the Project panel.")
+                      + ". Read them on the Project tab.")
     return out
 
 
@@ -2446,15 +2594,16 @@ def export_csv(path, items, status=None):
 # ---- taking files away -------------------------------------------------------
 
 def deletable(registry, paths):
-    """(files that may be binned, [(path, why not)]): only a `.sql` file that is
-    there and lies inside a folder assigned to a project. Each path once."""
+    """(files that may be binned, [(path, why not)]): only a `.sql` file, or a blank
+    placeholder's file (`core.folderwalk.PLACEHOLDER`), that is there and lies inside a
+    folder assigned to a project. Each path once."""
     ok, no, seen = [], [], set()
     for path in paths:
         key = norm(path)
         if key in seen:
             continue
         seen.add(key)
-        if not path.lower().endswith(".sql"):
+        if not is_weenie_file(path):
             no.append((path, "not a .sql file"))
         elif registry.project_of(path)[0] is None:
             no.append((path, "not inside a project's folder"))

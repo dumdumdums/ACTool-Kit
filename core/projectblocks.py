@@ -40,6 +40,8 @@ from dataclasses import dataclass
 
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QGridLayout, QLabel, QLineEdit, QPushButton,
                                QVBoxLayout)
+from core.theme import secondary
+from core import windowfit
 
 from . import projects as pj
 from . import settings
@@ -264,7 +266,7 @@ def limits(space, top=None):
         own = (f" ACE's own {parts[0][0]} end at {parts[0][1]:,} and its {parts[1][0]} at {parts[1][1]:,}: "
                f"the higher, {top:,}, ends what to keep clear of.")
     high = pj.WCID_TOP if space == pj.WCIDS else UINT
-    above = (f"from {low:,}" if space == pj.WCIDS else f"above {top:,}" if top else "from 0", f"up to {high:,}")
+    above = (f"from {low:,}" if space == pj.WCIDS else f"above {top:,}" if top else "from 0", f"to {high:,}")
     line = (f"Start at {low:,} or above, up to {high:,}." if space == pj.WCIDS else f"0 to {high:,}.") + own
     if top and space != pj.WCIDS:
         line += f" Above {top:,} none is ACE's."
@@ -304,7 +306,7 @@ def plan_text(planned):
         return ""
     lines = [plan_line(p) for p in planned]
     return ("It gets these ranges (Project ▸ Overall project ranges…; change them afterwards "
-            "on the Projects tab):\n" + "\n".join(lines))
+            "on the Project tab):\n" + "\n".join(lines))
 
 
 def given_text(given):
@@ -348,6 +350,17 @@ def row_fault(space, first, last, size):
     return ""
 
 
+def new_range_fault(registry, space, first, last):
+    """Why a first and last number typed in the New project window cannot be the new project's
+    range, or "" (both empty: no range): what a range may be (`_boxes_fault`: both boxes, in order,
+    within the limits) and, of another project's, the same overlap sentence Add a range… gives
+    (`Registry.overlap_faults`)."""
+    said = _boxes_fault(space, first, last)
+    if said or not str(first).strip():
+        return said
+    return registry.overlap_faults(parse_number(space, first), parse_number(space, last), space)
+
+
 def _boxes_fault(space, first, last):
     """Why a first and last number cannot be a range of the kind, or "" (both empty too)."""
     first, last = str(first).strip(), str(last).strip()
@@ -366,9 +379,6 @@ def _boxes_fault(space, first, last):
 
 def _shown(space, n):
     return f"0x{n:08X}" if space == pj.CLOTHING_IDS else str(n)
-
-
-HINT_STYLE = "color: gray;"
 
 
 class BlocksDialog(QDialog):
@@ -417,9 +427,8 @@ class BlocksDialog(QDialog):
                 grid.addWidget(box, r, col + 1)
                 boxes.append(box)
             self.boxes[space] = boxes
-            hint = QLabel(line)
+            hint = secondary(QLabel(line))
             hint.setWordWrap(True)
-            hint.setStyleSheet(HINT_STYLE)
             hint.setToolTip(tip)
             grid.addWidget(hint, r + 1, 1, 1, 3)
             self.hints[space] = hint
@@ -440,6 +449,7 @@ class BlocksDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
+        windowfit.keep_room(self)
         self._check()
 
     def _check(self):
@@ -497,6 +507,7 @@ class MoreRangeDialog(QDialog):
         lay.addWidget(buttons)
         for box in (self.first, self.last):
             box.textChanged.connect(self._check)
+        windowfit.keep_room(self)
         self._check()
 
     def fault_text(self):

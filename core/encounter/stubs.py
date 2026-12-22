@@ -36,12 +36,10 @@ ignoring case, made when the draft is written. Files already written are never
 moved.
 """
 import hashlib
-import json
 import os
 from dataclasses import dataclass, field
 
-from .. import settings
-from .. import safewrite
+from .. import keptfile, settings
 from ..projects import NO_PROJECT
 from ..weenie.findings import NOTE
 from .wiring import Finding
@@ -70,7 +68,7 @@ def current_gate(projects):
     with what is missing - no project picked (`NO_PROJECT`, the one wording), or
     the folder or the WCID range it lacks."""
     if projects is None:
-        return Gate([], "Building needs the Project panel, which is not available here: new "
+        return Gate([], "Building needs the Project tab, which is not available here: new "
                         "weenies take their folder and their WCIDs from a project.")
     return gate_of(projects, projects.current())
 
@@ -84,7 +82,7 @@ def gate_of(projects, name):
         name = None
     if name is None:
         if not projects.registry.projects:
-            return Gate([], "There is no project yet. In the Project panel, make a project, assign it its "
+            return Gate([], "There is no project yet. On the Project tab, make a project, assign it its "
                             "folder and give it a WCID range; then pick it in the Project menu.")
         return Gate([], NO_PROJECT + ": new weenies go into its folders and take the next free numbers of "
                                      "its WCID ranges.")
@@ -92,7 +90,7 @@ def gate_of(projects, name):
     need = [w for w, have in (("a folder", p.folders), ("a WCID range", p.ranges)) if not have]
     if need:
         return Gate([], f"\"{name}\" has no " + " and no ".join(n.split(" ", 1)[1] for n in need)
-                    + ". Give it " + " and ".join(need) + " in the Project panel, or pick another "
+                    + ". Give it " + " and ".join(need) + " on the Project tab, or pick another "
                       "project in the Project menu.", {name: " and ".join(need)})
     return Gate([name], "", {})
 
@@ -122,23 +120,17 @@ def _key(path):
 
 
 def _read():
-    try:
-        with open(_file(), encoding="utf-8") as fh:
-            blob = json.load(fh)
-        if not isinstance(blob, dict) or blob.get("version") != VERSION:
-            return {}
-        got = blob.get("projects")
-        return got if isinstance(got, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return keptfile.read(_file(), VERSION)
 
 
 def _write(projects):
-    path = _file()
+    """The record written back; let be when it cannot be written, or when the file there does not
+    read (`core/keptfile.py`): the record is a convenience, and never stops a write over it."""
     try:
-        safewrite.write_text(path, json.dumps({"version": VERSION, "projects": projects}, indent=1))
+        keptfile.read_to_save(_file(), VERSION)
+        keptfile.write(_file(), VERSION, projects)
     except OSError:
-        pass                         # the record is a convenience: never stop a write over it
+        pass
 
 
 def fingerprint(path):
@@ -161,6 +153,22 @@ def record(project, stubs):
         mine[_key(path)] = {"path": path, "wcid": int(wcid), "name": str(name), "kind": str(kind),
                             "size": size, "sha256": digest}
     _write(every)
+
+
+def moved(old, new):
+    """A recorded stub whose weenie now lives at `new` (a blank placeholder's file, `.placeholder`, saved
+    as its `.sql`: `panels/weenie/saving.py`): its entry, in whichever project holds it, follows to `new`
+    marked filled in, so the Project panel still knows the tool made it (`filled_in`). Nothing when
+    `old` is not recorded."""
+    every = _read()
+    done = False
+    for mine in every.values():
+        if isinstance(mine, dict) and isinstance(mine.get(_key(old)), dict):
+            e = mine.pop(_key(old))
+            mine[_key(new)] = dict(e, path=new, filled=True)
+            done = True
+    if done:
+        _write(every)
 
 
 def kept(project):
@@ -260,7 +268,7 @@ def findings(stubs, drafted=()):
     for s in stubs:
         out.append(Finding(NOTE, PLACEHOLDER,
                            f"{s.wcid} {s.name} is a placeholder {s.kind}: its file is still the stub the "
-                           f"encounter builder wrote. Open it in the Weenie panel and save the real "
+                           f"encounter builder wrote. Open it in a weenie tab and save the real "
                            f"{s.kind} over it.", [s.wcid], [s.path], "the toolkit's own record"))
     for wcid, name, kind, path in drafted:
         out.append(Finding(NOTE, PLACEHOLDER,

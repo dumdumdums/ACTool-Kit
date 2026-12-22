@@ -678,7 +678,7 @@ class Staging:
         of the weenie the template came from, or of the one open there."""
         handoff = self.services.get("handoff")
         if handoff is None:
-            said = "No Weenie panel to make it in"
+            said = "No weenie tab to make it in"
         else:
             wrote, said = self._to_server(t)[1:]
             if not said:

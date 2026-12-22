@@ -17,11 +17,13 @@ the panel (`projects`, `baseace`, `places`, `lookups`, `enc`, `base`, `weenies`,
 - the right pane is the form under the heading "Pattern", in his three steps (`side`), and beside it "WCIDs":
   which WCID each file is given, the starting WCID and a WCID set by hand (`aoewcids.py`; his walkthrough of
   Dec 7, items 3 to 5);
-- the bottom dock has two headings of the tab's own (`dock_pages`, `core/dock.py`): **Graphics** (the
-  list, Touch size, Setup, Name, Shows, with "Use this graphic" and "Back to the picked graphic" under
-  it) and **Timeline**; and **Files to write** (`files_to_write`), the plan "What will be written" said,
+- **Graphics** is a third heading of the right pane, after Pattern and WCIDs: the list, Name, Touch size, Setup,
+  Shows, with "Use this graphic" and "Back to the picked graphic" under it;
+- the bottom dock has one heading of the tab's own (`dock_pages`, `core/dock.py`), **Timeline**; and **Files to write** (`files_to_write`), the plan "What will be written" said,
   a row a file. Problems lists what stops the write (errors) and what to know (warnings); SQL Preview
-  is the SQL of every file the write would make. "Choose from the list…" never opens the dock: it reads the list and says where it is.
+  is the SQL of every file the write would make. "Choose from the list…" reads the list, brings the Inspector's Graphics
+  heading to the front and opens the Inspector if it is folded or closed (`side_asked`, which the frame
+  answers), and says where it is.
 Its plan's WCIDs are held under a key of its own (`TabPattern.hold_key`; `PatternPage`'s own is the suites'
 page's, `tests/encpanel.py`).
 
@@ -56,6 +58,7 @@ import os
 from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
+from core.counting import counted
 from core import fileact, history, prompts, settings, weenielist
 from core import gcwindow
 from core import places as places_mod
@@ -66,6 +69,7 @@ from core.encounter import patterns as PT
 from core.encounter import stubs
 from core.roomy import WrapPages
 
+from . import savewords
 from .aoecommon import BACK, SPOT_FIT, TOUCH_TAB
 from .aoewcids import WCIDS_TAB
 from .patterns import HOLD_KEY, PatternPage
@@ -97,16 +101,13 @@ KEPT = ("The AoE hot spots tab holds a pattern not written ({name}): it is shown
         + WRITE + ") or Edit ▸ Discard changes… first")
 NO_NAME = "no name"
 NAME_ASK = "The pattern's name: its weenies are named after it, and its signals begin with it"
-GRAPHICS_TIP = ("Graphics: every Setup of the portal dat that can touch, by size; select one to see it in 3D, "
-                "double-click or Use this graphic to make it each spot's graphic")
 TIMELINE_TIP = "Timeline: what the pattern does, second by second"
-GRAPHICS_WHERE = ("The Graphics list is under the bottom dock's Graphics heading: open the dock on it, pick a row, "
-                  "then Use this graphic")
+GRAPHICS_WHERE = ("The Graphics list is under the Inspector's Graphics heading: pick a row, then Use this graphic")
 FROM_LIST_TIP = ("Read the Graphics list: every Setup of the portal dat that can touch, by size, under the "
-                 "bottom dock's Graphics heading")
+                 "Inspector's Graphics heading")
 BACK_TIP = "Show the graphic picked on the form again in the 3D view"
 BACK_NONE = "The 3D view shows the graphic picked on the form already"
-FILES_HEAD = "{n} new file(s) for {name}"
+FILES_HEAD = "{n} for {name}"
 FILES_WHERE = "Project {project}"
 NOT_READY_HEAD = "Not ready to write"
 SQL_NONE = "{title} has nothing to write yet, so no SQL: {why}"
@@ -121,9 +122,9 @@ STOP_TELL = ("Nothing was written: {what}\n\nPut it right on the form in the rig
 STOPS_TELL = ("Nothing was written. Each of these stops it:\n\n{what}\n\nPut them right on the form in the right "
               "pane's Pattern heading, then Save again.")
 NO_RANGE_TELL = ("Nothing was written: project \"{project}\" has no WCID range, so its files have no numbers to "
-                 "take.\n\nGive it a range in the Projects tab's Ranges (Project ▸ Projects tab…, then Add a "
+                 "take.\n\nGive it a range on the Project tab, under Ranges (Project ▸ Project tab…, then Add a "
                  "range…), or pick another project in the top bar.")
-NO_RANGE_FOLDER = " It has no folder either: assign it one in the Projects tab as well."
+NO_RANGE_FOLDER = " It has no folder either: assign it one on the Project tab as well."
 
 # the form, as a state of Undo: (the page's attribute, how it is read, its words in a step)
 FIELDS = (("name", "text", "Name"), ("damage_type", "data", "Damage type"),
@@ -225,10 +226,13 @@ class TabPattern(PatternPage):
         return PT.picked(w), ""
 
     def show_list(self):
-        """"Choose from the list…": the list read if it is not yet, and where it is said; the dock is
-        never opened from here."""
+        """"Choose from the list…": the list read if it is not yet, the Inspector opened on its Graphics
+        heading, and where it is said."""
         if not self._touch_started:
             self.load_touch()
+        tab = getattr(self, "tab", None)
+        if tab is not None:
+            tab.show_graphics()
         self.say(GRAPHICS_WHERE)
 
     def _show_graphic(self, now=False):
@@ -261,6 +265,8 @@ class _Shelver(QThread):
 
 class AoeTab(QWidget):
     dock_changed = Signal()               # its problems and files may have changed (the bottom dock)
+    side_open = True                      # the Inspector, where the form is, opens by itself while this tab is shown
+    side_asked = Signal()                 # the right pane (Inspector) is wanted open, on the heading set
 
     path = ""                             # it holds no file
 
@@ -325,13 +331,15 @@ class AoeTab(QWidget):
             area.takeWidget()
         w.setParent(None)
         side.addTab(w, WCIDS_TAB)
-        # the Graphics list and the Timeline: headings of the bottom dock; "What will be written" is Files
-        # to write, its text kept (unshown) as the page writes it
+        # the Graphics list: a heading of this pane, after WCIDs; the
+        # Timeline is a heading of the bottom dock; "What will be written" is Files to write, its text kept
+        # (unshown) as the page writes it
         for w in (p.touch_page, p.timeline):
             area = w.parentWidget().parentWidget() if w.parentWidget() is not None else None
             if isinstance(area, QScrollArea) and area.widget() is w:
                 area.takeWidget()                 # else the page's scroll area goes on sizing it
             w.setParent(None)
+        side.addTab(p.touch_page, TOUCH_TAB)
         p.tabs.hide()
         p.from_list.setToolTip(FROM_LIST_TIP)
         self.back_button = QPushButton(BACK)
@@ -364,7 +372,12 @@ class AoeTab(QWidget):
         return self._side
 
     def dock_pages(self):
-        return [(TOUCH_TAB, self.page.touch_page, GRAPHICS_TIP), (TIMELINE, self.page.timeline, TIMELINE_TIP)]
+        return [(TIMELINE, self.page.timeline, TIMELINE_TIP)]
+
+    def show_graphics(self):
+        """The right pane on its Graphics heading, and the frame asked to open the pane (`side_asked`)."""
+        self._side.setCurrentWidget(self.page.touch_page)
+        self.side_asked.emit()
 
     def problems(self):
         """What stops the write (errors), then what to know (warnings), as the page says them."""
@@ -408,12 +421,13 @@ class AoeTab(QWidget):
         p = self.page
         blocks = [b.split("\n") for b in p.files.toPlainText().split("\n\n") if b.strip()]
         out = []
+        copies = savewords.copies_of(p.changes) if p.changes else 0
         if p.changes:
             roles = {w: role for role, w in p.made.new} if p.made is not None else {}
-            out.append((FILES_HEAD.format(n=len(p.changes), name=p.name.text().strip() or NO_NAME),
+            out.append((FILES_HEAD.format(n=counted(len(p.changes), "new file"), name=p.name.text().strip() or NO_NAME),
                         FILES_WHERE.format(project=p.project_name()),
                         [(f"{os.path.basename(c.path)} ({roles.get(c.wcid, 'weenie')})", os.path.dirname(c.path))
-                         for c in p.changes]))
+                         for c in p.changes] + ([(savewords.copy_row_words(copies), "EmoteScript copies")] if copies else [])))
             blocks = blocks[1:]
         elif p.stop:
             out.append((NOT_READY_HEAD, "", [(s, "") for s in p.stop]))

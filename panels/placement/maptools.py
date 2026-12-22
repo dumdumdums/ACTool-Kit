@@ -9,6 +9,7 @@ from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QPointF, Qt, QTim
 from PySide6.QtGui import QBrush, QColor, QGuiApplication, QIcon, QPainter, QPixmap, QPen
 from PySide6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QListWidgetItem, QMenu, QStyle, QWidget
 
+from core.counting import counted
 from core import baseace, placeedit, placement, placephysics, placeworld, rightclick, settings, traps as TR, places as places_mod
 from core.fileact import FileRow
 from core.windowfit import place
@@ -19,13 +20,14 @@ from .common import (action_button, COPY_LOC, colour_for, CutButton, DELETE_KEYS
                      edit_row, EDIT_TOOLS, ElideLabel, em, FIT_KEYS,
                      HEIGHT_LIMIT, INDOORS_NOTE, INSTANCES, Item, K, keyed, LAND_NOTE, LAND_ROW,
                      LAND_ROW_TEXT, LAND_TIP, LEGEND_COUNT_ROLE, LEGEND_EM, LEGEND_ICON, LEGEND_LEAST,
-                     LEGEND_NAME_EM, LEGEND_ROWS, LEGEND_SHARE, LEGEND_SLACK, LINK_IT, LOOKING,
-                     MODES, NO_NAME, NO_WEENIE, NOT_BUILT, NOT_WRITTEN, page_button, PAST_EDGE,
+                     LEGEND_NAME_EM, LEGEND_ROWS, LEGEND_SHARE, LEGEND_SLACK, LINK_HERE, LOOKING,
+                     NO_NAME, NO_WEENIE, NOT_BUILT, NOT_WRITTEN, page_button, PAST_EDGE,
                      PAST_ROW, PAST_ROW_TEXT, PAST_TIP, PLACE,
                      PLACE_LABEL_LEAST, PLACE_LABEL_WIDTH, placement_row, PUT, PUT_LABEL, PUT_TIP, RAISE,
                      FIRE_COLOUR, FIRE_ROW, FIRE_TEXT, FIRE_TIP, OFTEN_ROW, OFTEN_TEXT, OFTEN_TIP, RAISE_LABEL, RAISE_TIP, REACH_EDGE, REACH_ROW, REACH_TIP, HEAR_EDGE, HEAR_ROW, HEAR_TIP, PLATE_ROW, REDO_KEYS,
                      ROTATE, ROTATE_KEYS, ROW, SAVE_AS_TIP, SAVE_LANDBLOCK, SAVE_LANDBLOCK_AS, SAVE_TIP,
-                     SELECT, SELECT_KEYS, SELECTED_NONE, tool_toggle, UNDO_KEYS, UNLINK, UP_KEYS)
+                     SELECT, SELECT_KEYS, SELECTED_NONE, tool_toggle, UNDO_KEYS, UP_KEYS)
+from .common import WholeLabel
 from .pickers import WeeniePicker
 
 FACING_NORTH = (1.0, 0.0, 0.0, 0.0)      # the rotation of a spot on the floor: w x y z, north
@@ -213,10 +215,10 @@ class MapTools:
         b = self.baseace
         weenies = b.said(baseace.WEENIES) if b is not None else "Base ACE: none"
         lands = b.said(baseace.LANDBLOCKS) if b is not None else "Base ACE: none"
-        return (f"Weenies are looked for in Folders \u25b8 Weenie folder, then Extra weenie "
-                f"folders ({len(self.folders)}), then {weenies}. Base landblocks: {lands}. "
-                f"GUIDs are taken from {len(self.server_folders)} folder(s) of Folders "
-                f"\u25b8 Server landblock folders.")
+        return (f"Weenies are looked for in Folders \u25b8 Other folders (optional) \u25b8 Weenie folder, then Extra "
+                f"weenie folders ({len(self.folders)}), then {weenies}. Base landblocks: {lands}. "
+                f"GUIDs are taken from {counted(len(self.server_folders), 'folder')} of Folders \u25b8 Other folders "
+                f"(optional) \u25b8 Server landblock folders.")
 
     def _tip_options(self):
         self.load_button.setToolTip("Landblock files, weenie files with generators, or both: everything placed "
@@ -294,8 +296,8 @@ class MapTools:
         # Save landblock and Save landblock as… are rows of File
         self.project_save_button = FileRow(SAVE_LANDBLOCK, self, tip=SAVE_TIP)
         self.save_button = FileRow(SAVE_LANDBLOCK_AS, self, tip=SAVE_AS_TIP)
-        # ONE short line: what is not yet written and the GUIDs taken, cut to fit
-        self.note_line = ElideLabel(NOT_WRITTEN)
+        # what is not yet written and the GUIDs taken, read whole
+        self.note_line = WholeLabel(NOT_WRITTEN)
         self.unsaved_note = self.guid_note = self.note_line
         line.addWidget(self.note_line)
         self.spot_button.toggled.connect(self._spot_toggled)
@@ -413,14 +415,13 @@ class MapTools:
             return (f"Looking at Base ACE's original (read-only): press \"{self._back_text()}\" "
                     "over the map to edit again")
         if self.mode() is LOOKING:
-            return (f"Locked: \"{MODES[0][1]}\" is chosen in the Edit menu above the map - "
-                    f"choose \"{MODES[1][1]}\" to move, place or turn things")
+            return "Locked: press \"Lock: on\", over the map, to move, place or turn things"
         if self.building is None:
             if self.mode() is INSTANCES:
                 return ("Nothing is built to edit yet: pick the landblock again in the list on "
                         "the left to make what you can move")
-            return ("Name the generator whose rows you edit first, in the Edit menu above the "
-                    "map, and press Enter")
+            return ("No generator is chosen to edit: pick one on the map and press \"Edit its spawns\" in "
+                    "the Inspector")
         return ""
 
     def why_no_plan(self):
@@ -532,7 +533,7 @@ class MapTools:
         has ("Open in the Weenie panel", and Place for a weenie of a list, which a click on the
         row does)."""
         self._right_wcid = None
-        self.open_weenie_row = Item("Open in the Weenie panel", self)
+        self.open_weenie_row = Item("Open in a weenie tab", self)
         self.open_weenie_row.triggered.connect(lambda *_a: self.open_in_weenie_panel(self._right_wcid))
         self._right_place = {}               # list -> [its "Place this weenie" row, the row clicked]
         for lst, chose in ((self.name_list, self._name_chosen), (self.project_list, self._name_chosen),
@@ -568,8 +569,8 @@ class MapTools:
         self._right_wcid = wcid
         no = self.handoff is None
         self.open_weenie_row.setEnabled(not no)
-        self.open_weenie_row.setToolTip("No Weenie panel to open it in" if no else
-                                        "Show this weenie in the Weenie panel")
+        self.open_weenie_row.setToolTip("No weenie tab to open it in" if no else
+                                        "Show this weenie in a weenie tab")
         return [self.open_weenie_row]
 
     def _legend_rows(self, hit):
@@ -596,6 +597,7 @@ class MapTools:
         """A right click on the map: on a thing, what can be done to it; on the
         floor, placing there; on either, Move and Place, the one that is on ticked."""
         menu = QMenu(self)
+        menu.setToolTipsVisible(True)      # a greyed row's hover says why (Link what is placed to this one)
         if i >= 0:
             self.map.selected = i
             self.map.picked.emit(i)
@@ -612,11 +614,18 @@ class MapTools:
                 act.setToolTip(why)
             if b is not None and b.mode == INSTANCES and k is not None:
                 if b.parent_of(k) is not None:
-                    menu.addAction(UNLINK, lambda: self.link_picked(False))
+                    menu.addAction(self.link_words(b.parent_of(k))[1], lambda: self.link_picked(False))
                 elif b.link_parent is not None and b.items[k].value("guid") != b.link_parent:
-                    menu.addAction(LINK_IT, lambda: self.link_picked(True))
+                    menu.addAction(self.link_words(b.link_parent)[0], lambda: self.link_picked(True))
+                # choose it as the parent of what is placed: a linkable generator, a door, a switch or a
+                # pressure plate (core.linkable.PARENTS); anything else greyed, its hover saying why
+                guid = b.items[k].value("guid")
+                act = menu.addAction(LINK_HERE, lambda g=guid: self.link_to(g))
+                why = self.parent_why_at(k)
+                act.setEnabled(why == "" and guid != b.link_parent)
+                act.setToolTip(why or ("What is placed is linked to it already" if guid == b.link_parent else ""))
             wcid = self.things[i].wcid if i < len(self.things) else None
-            act = menu.addAction("Open in the Weenie panel",
+            act = menu.addAction("Open in a weenie tab",
                                  lambda w=wcid: self.open_in_weenie_panel(w))
             act.setEnabled(wcid is not None and not self.things[i].treasure)
             if i < len(self.things) and not self.things[i].treasure:
@@ -653,7 +662,7 @@ class MapTools:
 
     def open_in_weenie_panel(self, wcid):
         if self.handoff is None:
-            self.say("No Weenie panel to open it in")
+            self.say("No weenie tab to open it in")
             return
         self.say(self.handoff.send_open_weenie(wcid))
 
@@ -1035,7 +1044,7 @@ class MapTools:
             lines.append(f"{self.reaches[t.wcid].what}: {self.reaches[t.wcid].words}")
         elif not t.treasure:
             lines.append("Its weenie's Setup is not known: drawn as a dot. Add the folder "
-                         "its file is in under Folders \u25b8 Extra weenie folders.")
+                         "its file is in under Folders \u25b8 Other folders (optional) \u25b8 Extra weenie folders.")
         if self.plan is not None and t.cell not in self.plan.cells:
             lines.append(f"Cell 0x{t.cell:08X} is not one of this landblock's cells")
         if t.refused and not i < len(self.thing_item):

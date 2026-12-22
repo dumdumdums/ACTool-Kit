@@ -21,6 +21,7 @@ import os
 import weakref
 from PySide6.QtCore import QMetaObject, QObject, Qt, QThread, Signal, Slot
 from PySide6.QtWidgets import QApplication
+from core.counting import counted
 from core import projectbase as pb
 from core import gcwindow
 from core import places as places_mod
@@ -274,14 +275,14 @@ class Scanning:
     def _summary(self):
         s = self.projects.survey
         problems = len(self.projects.problems())
-        more = [f"{len(s.rows(kind)):,} {word}" for kind, word in (
-            (psql.EVENT, "event(s)"), (psql.QUEST, "quest(s)"), (psql.RECIPE, "recipe(s)"),
-            (psql.TREASURE, "treasure table(s)")) if s.rows(kind)]
-        return (f"{len(s.items):,} weenies in {len(self.projects.registry.all_folders())} folder(s); "
+        more = [counted(len(s.rows(kind)), word) for kind, word in (
+            (psql.EVENT, "event"), (psql.QUEST, "quest"), (psql.RECIPE, "recipe"),
+            (psql.TREASURE, "treasure table")) if s.rows(kind)]
+        return (f"{len(s.items):,} weenies in {counted(len(self.projects.registry.all_folders()), 'folder')}; "
                 + ("; ".join(more) + "; " if more else "")
                 # the Project panel's own checks: Encounters and the other panels check
                 # more, and are not counted here
-                + (f"{problems} problem(s) to look at." if problems else "no problems found in the weenies."))
+                + (f"{counted(problems, 'problem')} to look at." if problems else "no problems found in the weenies."))
 
     # ---- base ACE's own events, quests, recipes and treasure ---------------------------
     def _base_want(self):

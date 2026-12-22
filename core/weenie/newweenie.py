@@ -14,14 +14,20 @@ first (Base ACE is searched only once something is typed: it holds tens of thous
 WCID box, filled with the current project's next free WCID for the band of the starting
 weenie's kind (`Projects.next_free_said`, which says where the number came from, as Save
 as… says it); the Name, the class name made from the two (`identity.suggest_class_name`);
-Cancel and "Create and open as a tab". It never starts blank: Create stays greyed until a
+"Create and open as a tab" and Cancel. It never starts blank: Create stays greyed until a
 weenie to start from is picked, and with no current project (or one with no folder) it
 stays greyed, saying why. Create first checks the WCID against every project and ACE-World
 (`core.projects.check_wcid`) with today's single question, "Save anyway" or "Go back"
 (`ask_anyway`; Go back leaves the window open). The form writes nothing: it answers what
 to make (`NewWeenieForm.answer`, also `made`), and the weenie tab makes it with today's Save as… code
 (`panels/weenie/weenietab.py`, `new`), into the current project's folder for that kind.
-Duplicate opens the same window with the weenie picked (`start`).
+Duplicate opens the same window with the weenie picked (`start`). A Quest tab's New… on a role card opens
+it listing one kind only (`kinds`: "Items" for the item to bring or the reward, "Creatures" for a creature),
+its line saying what it is for (`note`); nothing else of the window changes.
+
+The search is module functions (`words_of`, `hits`, `template_rows`, `base_matches`, `base_kind`), shared
+with the Plan tab's "Start from…" window (`panels/plan/startfrom.py`, which adds the project's own weenies),
+and `read_start` reads what a weenie starts from for Make too (`core/planmake.py`), keeping its line ending.
 
 **Rename…**: a new name and a new WCID in one small window, the same WCID box,
 the file's new name shown. When the WCID changes it lists every reference to the old WCID
@@ -40,13 +46,16 @@ text at all (most do not and are passed over unread past that test).
 import os
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
+from PySide6.QtWidgets import (QDialog, QFormLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMessageBox, QPushButton, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
 from core import projectfolders as PF
+from core import windowfit
 from core.projects import alias_warning, check_wcid
 from core.weenie.identity import filename_for, suggest_class_name, trim_name
+from core.roomy import button_row
+from core.theme import secondary
 
 TITLE, RENAME_TITLE = "New weenie", "Rename weenie"
 START_FROM = "Start from (a template or a Base ACE weenie; never blank)"
@@ -58,7 +67,7 @@ TYPE_MORE = "Type a WCID or a name to search Base ACE too."
 NOTHING_FOUND = "Nothing matches: try fewer words, or a WCID."
 WHY_PICK = "Pick a weenie to start from: a new weenie is never blank"
 WHY_NO_PROJECT = "No current project: pick one in the Project menu, and the new weenie goes into its folder"
-WHY_NO_FOLDER = "Project {name} has no folder yet: assign one in the Project panel"
+WHY_NO_FOLDER = "Project {name} has no folder yet: assign one on the Project tab"
 WHY_WCID = "Type a WCID: a positive whole number"
 WHY_NAME = "Type a name"
 WHY_SAME = "Type a new name or a new WCID"
@@ -105,9 +114,8 @@ class WcidBox(QWidget):
         super().__init__(parent)
         self.edit = QLineEdit()
         self.edit.setPlaceholderText("A WCID nothing else has")
-        self.line = QLabel("")
+        self.line = secondary(QLabel(""))
         self.line.setWordWrap(True)
-        self.line.setEnabled(False)            # drawn in the dimmed text colour
         self.typed = False
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
@@ -137,7 +145,7 @@ class WcidBox(QWidget):
         return n if isinstance(n, int) and n > 0 else None
 
 
-def _read_start(projects, kind, key):
+def read_start(projects, kind, key):
     """(text, weenie) of what to start from: a template's or a file's text, or one of Base
     ACE's; (None, why) when it cannot be read."""
     from core.weenie.sqlread import parse
@@ -151,12 +159,64 @@ def _read_start(projects, kind, key):
             if text is None:
                 return None, f"No weenie {key} in Base ACE"
         else:
-            with open(key, encoding="utf-8-sig") as fh:
+            with open(key, encoding="utf-8-sig", newline="") as fh:     # line endings as on disk
                 text = fh.read()
+        from core.weenie.sqlread import detect_newline
+        newline = detect_newline(text)
         text = text.replace("\r\n", "\n")
-        return text, parse(text, key if kind != "base" else None)
+        w = parse(text, key if kind != "base" else None)
+        w.newline = newline            # a copy keeps its source's line ending, as Save as… does
+        return text, w
     except Exception as exc:          # noqa: BLE001  a file that does not read: said, never raised
         return None, f"{type(exc).__name__}: {exc}"
+
+
+def words_of(text):
+    """The words of a search, case folded: a match holds every one."""
+    return [w.casefold() for w in str(text or "").split()]
+
+
+def hits(words, wcid, name):
+    """Whether a weenie's WCID and name hold every word of `words` (`words_of`)."""
+    hay = f"{wcid} {name}".casefold()
+    return all(x in hay for x in words)
+
+
+def template_rows(projects):
+    """[(wcid, name, path, kind)] of his templates, by WCID: read once by whoever searches them
+    (the folder index's cache makes it quick); [] with none."""
+    try:
+        items = projects.template_items() if projects is not None else []
+    except Exception:          # noqa: BLE001
+        items = []
+    return sorted((i.found.wcid, i.found.name or i.found.class_name or "", os.path.normpath(i.found.path),
+                   i.found.kind) for i in items)
+
+
+def base_matches(words, limit=BASE_LIMIT, listing=False):
+    """[(wcid, name)] of Base ACE's weenies holding every word, by WCID, at most `limit`; none
+    until something is typed (it holds tens of thousands) unless `listing`, which lists the
+    first `limit` by WCID (the Plan's "Start from…" window), and none with no library."""
+    if not words and not listing:
+        return []
+    from core import baseace
+    lib = baseace.library()
+    if lib is None:
+        return []
+    return [(int(wcid), name or "") for wcid, name in lib.search("weenies", " ".join(words), limit)]
+
+
+def base_kind(wcid):
+    """The kind (`core.projects.KINDS`) of Base ACE's weenie `wcid`, told from its file's bytes as
+    the folder index tells a file (`index.type_and_facts`); None when it cannot be read. About half
+    a millisecond each, measured over 200 matches."""
+    from core import baseace
+    from core.projectmodel import weenie_kind
+    from core.weenie import index
+    lib = baseace.library()
+    raw = lib.data("weenies", int(wcid)) if lib is not None else None
+    got = index.type_and_facts(raw) if raw else None
+    return weenie_kind(*got) if got else None
 
 
 def _kind_of(text, weenie):
@@ -184,10 +244,15 @@ class NewWeenieForm(QWidget):
     made = Signal(object)
     cancelled = Signal()
 
-    def __init__(self, projects, start=None, parent=None):
-        """`start`: (kind, key) picked already - ("file", path) for Duplicate."""
+    def __init__(self, projects, start=None, parent=None, note="", kinds=()):
+        """`start`: (kind, key) picked already - ("file", path) for Duplicate. `note`: a line shown under
+        the heading (a scripted fight's Duplicate says it copies the top generator only). `kinds`: only weenies
+        of these kinds (`core.projects.KINDS`) listed, his templates by their kind and Base ACE's by `base_kind`
+        (a Quest tab's New…: "Items" for an item or a reward, "Creatures" for a creature); () lists all."""
         super().__init__(parent)
         self.projects = projects
+        self.kinds = frozenset(kinds or ())
+        self._base_kinds = {}          # a Base ACE WCID -> its kind, told once (`base_kind`)
         self.confirm = lambda title, text: ask_anyway(self, title, text)     # a suite answers for him
         self.picked = None             # {"kind", "key", "wcid", "name", "class_name", "text", "type", "folder_kind"}
         self.answer = None
@@ -197,17 +262,18 @@ class NewWeenieForm(QWidget):
         f = head.font()
         f.setBold(True)
         head.setFont(f)
+        self.note = QLabel(note)
+        self.note.setWordWrap(True)
+        self.note.setVisible(bool(note))
         self.search = QLineEdit()
         self.search.setPlaceholderText(SEARCH_HINT)
         self.search.setClearButtonEnabled(True)
         self.results = QListWidget()
         self.results.setMinimumHeight(160)
-        self.more = QLabel(TYPE_MORE)
-        self.more.setEnabled(False)
+        self.more = secondary(QLabel(TYPE_MORE))
         self.wcid = WcidBox()
         self.name = QLineEdit()
-        self.class_line = QLabel("")
-        self.class_line.setEnabled(False)
+        self.class_line = secondary(QLabel(""))
         self.why = QLabel("")
         self.why.setWordWrap(True)
         self.cancel = QPushButton(CANCEL)
@@ -219,12 +285,10 @@ class NewWeenieForm(QWidget):
         form.addRow("WCID", self.wcid)
         form.addRow("Name", self.name)
         form.addRow("", self.class_line)
-        buttons = QHBoxLayout()
-        buttons.addWidget(self.why, 1)
-        buttons.addWidget(self.cancel)
-        buttons.addWidget(self.create)
+        buttons = button_row(self.create, self.cancel, beside=self.why)
         v = QVBoxLayout(self)
         v.addWidget(head)
+        v.addWidget(self.note)
         v.addWidget(self.search)
         v.addWidget(self.results, 1)
         v.addWidget(self.more)
@@ -248,35 +312,32 @@ class NewWeenieForm(QWidget):
     # ---- what to start from ----------------------------------------------------------
     def templates(self):
         if self._templates is None:
-            try:
-                items = self.projects.template_items() if self.projects is not None else []
-            except Exception:          # noqa: BLE001
-                items = []
-            self._templates = sorted(((i.found.wcid, i.found.name or i.found.class_name or "",
-                                       os.path.normpath(i.found.path)) for i in items))
+            self._templates = template_rows(self.projects)
         return self._templates
 
     def matches(self, words):
         """[(kind, key, wcid, name, mark)] for the search's words: the weenie given first
         (Duplicate), then his templates, then Base ACE's (only once something is typed)."""
-        words = [w.casefold() for w in str(words or "").split()]
+        words = words_of(words)
         out = []
         if self.given is not None:
             kind, key = self.given
-            text, w = _read_start(self.projects, kind, key)
+            text, w = read_start(self.projects, kind, key)
             if text is not None:
                 out.append((kind, key, w.class_id, w.name or "", THIS_MARK))
-        for wcid, name, path in self.templates():
-            hay = f"{wcid} {name}".casefold()
-            if all(x in hay for x in words):
+        for wcid, name, path, kind in self.templates():
+            if hits(words, wcid, name) and self._kept(kind):
                 out.append(("template", path, wcid, name, TEMPLATE_MARK))
-        if words:
-            from core import baseace
-            lib = baseace.library()
-            if lib is not None:
-                for wcid, name in lib.search("weenies", " ".join(words), BASE_LIMIT):
-                    out.append(("base", int(wcid), int(wcid), name or "", BASE_MARK))
+        for wcid, name in base_matches(words):
+            if self.kinds and wcid not in self._base_kinds:
+                self._base_kinds[wcid] = base_kind(wcid)
+            if self._kept(self._base_kinds.get(wcid)):
+                out.append(("base", wcid, wcid, name, BASE_MARK))
         return out
+
+    def _kept(self, kind):
+        """Whether a weenie of that kind is listed: every one, or one of `kinds`."""
+        return not self.kinds or kind in self.kinds
 
     def fill(self):
         words = self.search.text()
@@ -301,7 +362,7 @@ class NewWeenieForm(QWidget):
         if not what:
             return
         kind, key = what
-        text, w = _read_start(self.projects, kind, key)
+        text, w = read_start(self.projects, kind, key)
         if text is None:
             self.picked = None
             self.why.setText(f"It cannot be read: {w}")
@@ -371,16 +432,17 @@ class NewWeenieWindow(QDialog):
     What the form has is read through the window (`win.search`, `win.try_create()`), and a
     suite answers the WCID question by setting `win.confirm`."""
 
-    def __init__(self, projects, start=None, parent=None):
+    def __init__(self, projects, start=None, parent=None, note="", kinds=()):
         super().__init__(parent)
         self.setWindowTitle(TITLE)
-        self.form = NewWeenieForm(projects, start, self)
+        self.form = NewWeenieForm(projects, start, self, note, kinds)
         self.create = self.form.create        # QWidget.create would answer otherwise
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.addWidget(self.form)
         self.form.made.connect(lambda _a: self.accept())
         self.form.cancelled.connect(self.reject)
+        windowfit.keep_room(self)
         self.resize(560, 520)
 
     def __getattr__(self, name):
@@ -408,7 +470,7 @@ class RenameWindow(QDialog):
         self.confirm = lambda title, text: ask_anyway(self, title, text)
         self.answer = None
         self.refs = None               # searched once, when the WCID first differs
-        text, w = _read_start(projects, "file", self.path)
+        text, w = read_start(projects, "file", self.path)
         self.weenie = w if text is not None else None
         self.old = w.class_id if self.weenie is not None else None
         self.old_name = (w.name or "") if self.weenie is not None else ""
@@ -422,10 +484,8 @@ class RenameWindow(QDialog):
         n, words = offer_for(projects, kind)
         tail = f" {words}" if n is not None else ""
         self.wcid.offer(self.old, NOW_WORDS + tail)
-        self.class_line = QLabel("")
-        self.class_line.setEnabled(False)
-        self.file_line = QLabel("")
-        self.file_line.setEnabled(False)
+        self.class_line = secondary(QLabel(""))
+        self.file_line = secondary(QLabel(""))
         self.refs_head = QLabel("")
         self.refs_head.setWordWrap(True)
         self.refs_list = QTreeWidget()
@@ -449,16 +509,14 @@ class RenameWindow(QDialog):
         form.addRow("WCID", self.wcid)
         form.addRow("", self.class_line)
         form.addRow("", self.file_line)
-        buttons = QHBoxLayout()
-        buttons.addWidget(self.why, 1)
-        buttons.addWidget(self.cancel)
-        buttons.addWidget(self.go)
+        buttons = button_row(self.go, self.cancel, beside=self.why)
         v = QVBoxLayout(self)
         v.addWidget(self.said)
         v.addLayout(form)
         v.addWidget(self.refs_head)
         v.addWidget(self.refs_list, 1)
         v.addLayout(buttons)
+        windowfit.keep_room(self)
         self.resize(860, 480)
         self.name.textChanged.connect(lambda _t: self._follow())
         self.wcid.changed.connect(self._follow)
@@ -545,9 +603,10 @@ class RenameWindow(QDialog):
         return True
 
 
-def ask_new(parent, projects, start=None):
-    """Show the New weenie window; its answer, or None."""
-    box = NewWeenieWindow(projects, start, parent)
+def ask_new(parent, projects, start=None, note="", kinds=()):
+    """Show the New weenie window (`note`: a line under its heading; `kinds`: only those listed); its answer,
+    or None."""
+    box = NewWeenieWindow(projects, start, parent, note, kinds)
     box.exec()
     return box.answer
 

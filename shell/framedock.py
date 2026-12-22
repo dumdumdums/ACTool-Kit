@@ -52,7 +52,8 @@ class FrameDock:
         if mine:
             from core.problems import in_order
             problems = in_order(mine + (problems or []))
-        self.dock.show_problems(problems, title)
+        waiting = getattr(w, "problems_wait", None)       # a weenie still being read
+        self.dock.show_problems(problems, title, waiting() if waiting is not None else "")
         if self.dock.shown == D.SQL_PREVIEW and not self.pane_states[P.DOCK].folded:
             text, failed = None, ""
             sw, stitle = self.files_source()   # a tool pane's heading shown: the SQL of its file picked
@@ -78,7 +79,7 @@ class FrameDock:
                 pages = list(w.dock_pages())
             except Exception:              # a broken heading, not a broken window
                 pages = []
-        self.dock.offer_pages(pages)       # the tab's own headings (step 6: AoE hot spots' Graphics, Timeline)
+        self.dock.offer_pages(pages)       # the tab's own headings (step 6: AoE hot spots' Timeline)
         self.dock.offer_files(offered)
         if offered and self.dock.shown == D.FILES and not self.pane_states[P.DOCK].folded:
             lines, failed = None, ""

@@ -31,6 +31,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QPushButton, QSplitter,
                                QStackedWidget, QVBoxLayout, QWidget)
 
+from core.counting import counted
 from core import settings, viewswitch, vscodeview
 from core.fileact import FileRow
 from core.scriptedit import (ScriptEditor, check_text, names as script_names, read_file, refusal,
@@ -270,7 +271,7 @@ class ScriptTab(QWidget):
         else:
             self._set_text(prepared[0])
         self._dirty = False
-        self.status.setText(f"{len(w.emotes)} set(s) from the weenie")
+        self.status.setText(f"{counted(len(w.emotes), 'set')} from the weenie")
         self.recheck(None if prepared is None else prepared[1:])
         return True
 
@@ -318,7 +319,7 @@ class ScriptTab(QWidget):
         # rather than what it held when you last remembered to press a button.
         if script is not None and not script.errors:
             if self._put(script, step):
-                self.status.setText(f"{len(script.sets)} set(s) on the weenie "
+                self.status.setText(f"{counted(len(script.sets), 'set')} on the weenie "
                                     f"- not saved")
 
     # ---- checking ------------------------------------------------------------
@@ -359,8 +360,8 @@ class ScriptTab(QWidget):
         script = self.recheck()
         applied = not script.errors and self._put(script, (LOAD_STEP, None))
         self.status.setText(
-            f"Loaded {os.path.basename(path)} - {len(script.sets)} set(s)"
-            + (f", {len(script.errors)} problem(s) - nothing applied"
+            f"Loaded {os.path.basename(path)} - {counted(len(script.sets), 'set')}"
+            + (f", {counted(len(script.errors), 'problem')} - nothing applied"
                if script.errors else
                " - on the weenie, not saved" if applied else ""))
         return True
@@ -400,7 +401,7 @@ class ScriptTab(QWidget):
         before = len(w.emotes)
         self._put(script, ("Apply script", None))
         self.status.setText(
-            f"Applied - {before} set(s) replaced by {len(script.sets)} - not saved")
+            f"Applied - {counted(before, 'set')} replaced by {len(script.sets)} - not saved")
         return True
 
     def _put(self, script, step=None):

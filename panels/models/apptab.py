@@ -23,9 +23,11 @@ tab (`send_look_to`), unsaved, one Undo step there, and this tab stays shown; an
 weenie's is taken as meant: in the same step the weenie's Setup (DID 1) is set,
 and its MotionTable (DID 2), SoundTable (DID 3) and PhysicsEffectTable (DID 22) become the new Setup's
 own defaults (`Scene.default_tables`, read from the Setup file; `_with_tables`), each one the Setup has -
-a default of 0 leaves the weenie's own, said in the line. Nothing else: the look's rows are its own
-(`tailor.Note.properties`), which carry another template's rows only for a template opened, and opening
-one forgets the weenie. The weenie's tab closed since, it warns and
+a default of 0 leaves the weenie's own, said in the line. The box "Translucency:" over the view (his
+note 13), changed from the weenie's own Translucency (float 76, unset read as 0), goes in the same step
+as typed (`translucency_edit`, `TRANS_ROW`); unchanged, nothing is written for it. Nothing else: the
+look's rows are its own (`tailor.Note.properties`), which carry another template's rows only for a
+template opened, and opening one forgets the weenie. The weenie's tab closed since, it warns and
 asks (`ask_reopen`): Yes opens it again and puts the look on it there (`send_look_reopen`), No puts it
 on nothing. Then the weenie is saved too, through its tab's own Save (`core.handoff.send_save_weenie`): at once when the look's edit
 is its only one; when its tab had other edits not saved, asked first: "Save the
@@ -123,6 +125,7 @@ PUT_KEPT = "; {names} kept (the model has none of its own)"
 # numbers (core.enums ENUMS["PropertyDataId"]): MotionTable 2, SoundTable 3, PhysicsEffectTable 22; the Setup's
 # own defaults in the order `core.dat.scenes.Scene.default_tables` keeps them
 SETUP_TABLES = (("MotionTable", 2), ("SoundTable", 3), ("PhysicsEffectTable", 22))
+TRANS_ROW = ("weenie_properties_float", 76)     # Translucency, the box over the view
 PUT_REFUSED = "{saved}; not put on {who}: {why}"
 # the weenie saved too, after the look is put on it: what ends the line
 WEENIE_SAVED = " - the weenie is saved too."
@@ -467,7 +470,8 @@ class AppearanceTab(ModelsPanel):
         there = self._started()
         if there is not None and there["read_only"]:
             return no(READ_ONLY.format(who=there["name"]))
-        self._saving = {"src": dict(src), "tables": self._setup_tables()}
+        self._saving = {"src": dict(src), "tables": self._setup_tables(),
+                        "translucency": self.translucency_edit()}
         if self._edits() != self.asis:
             # a changed look: a ClothingBase for this weenie alone, the one made for it before or a new id
             self._fill_templates()
@@ -530,6 +534,11 @@ class AppearanceTab(ModelsPanel):
         there = self._started()
         rows, setup_words = self._with_tables(rows, tables, setup,
                                               src.get("setup") if there is None else there.get("setup"))
+        trans = saving.get("translucency") if saving else None
+        if trans is not None:
+            # the box changed from the weenie's own: Translucency (float 76) goes in the same step, as
+            # typed - 0 too, which ACE sends as it sends none (WorldObject_Networking.cs:504)
+            rows = [r for r in rows if (r[0], r[1]) != TRANS_ROW] + [TRANS_ROW + (trans,)]
         look = {"name": who, "source": "the Appearance editor", "rows": rows}
         if cid:
             look.update(written={"cloth": cid, "folder": self.templates_dir()}, on_server=True)
@@ -546,6 +555,7 @@ class AppearanceTab(ModelsPanel):
                                       PUT_REFUSED.format(saved=saved, who=who, why=(got or {}).get("said", "")))
             if self.source is not None and self.source.get("wcid") == src.get("wcid"):
                 self.source["tab"] = got["tab"]       # Back to my view, and the next Save, go to it now
+            self._trans_put(src, trans)
             if got.get("waiting"):
                 return self._say_line(REOPEN_READING.format(saved=saved, who=who, words=setup_words))
             line = _with_words(REOPENED.format(saved=saved, who=who), setup_words)
@@ -554,6 +564,7 @@ class AppearanceTab(ModelsPanel):
             return self._say_line(line)
         said = handoff.send_look_to(there["tab"], look)
         if said.startswith("Set "):
+            self._trans_put(src, trans)
             line = _with_words(PUT_SAVED.format(cid=cid, who=who) if cid else PUT_PLAIN.format(who=who),
                                setup_words)
             line = self._then_save(there["tab"], who, line, there.get("unsaved"))
@@ -562,6 +573,11 @@ class AppearanceTab(ModelsPanel):
         else:
             line = PUT_REFUSED.format(saved=saved, who=who, why=said)
         return self._say_line(line)
+
+    def _trans_put(self, src, trans):
+        """The Translucency put on the weenie: what it has now, so the box no longer counts as a change."""
+        if trans is not None and self.source is not None and self.source.get("wcid") == src.get("wcid"):
+            self.source["translucency"] = trans
 
     def _then_save(self, tab, who, line, unsaved):
         """The look on the weenie's tab: the weenie saved too, through that tab's own Save

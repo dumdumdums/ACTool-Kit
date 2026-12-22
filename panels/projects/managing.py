@@ -10,6 +10,7 @@ change in behaviour (`view.py`'s docstring says how the panel works).
 import os
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QLabel, QVBoxLayout
+from core.counting import counted
 from core import githubsync
 from core import projectblocks
 from core import projectfolders
@@ -23,6 +24,10 @@ from .questions import AdoptDialog, LocationDialog, NewProjectDialog
 # where the sentences that once said "choose Adopt again" now send the user
 FIND_AGAIN = "Project \u25b8 New project\u2026 \u25b8 Find projects in the server content folder\u2026 again"
 
+REPO_LEFT = "{name} is renamed, but its GitHub repo could not be kept under the new name: {why}. Use Attach to a repo\u2026 again."
+MOVED_NOT_KEPT = ("The {n} of \"{name}\" moved into {target}, but the project list could not be saved, so it "
+                  "still names the old folder: {why}\n\nAdd {target} to the project with Assign\u2026 on the Project tab.")
+
 
 class Managing:
     # ---- projects -------------------------------------------------------------
@@ -33,7 +38,7 @@ class Managing:
         from core import places as P
         return self.places.get(P.CONTENT) or ""
 
-    def new_project(self):
+    def new_project(self, tail=""):
         """Project ▸ New project… and the Project tab's "+ New project…": one window
         (`ask_new_project`, `questions.NewProjectDialog`) in place of the chain of questions it
         replaced, and nothing made until Create. A new, empty project gets its folder, with the sub
@@ -73,10 +78,17 @@ class Managing:
         else:
             n = sum(1 for f in made if os.path.normpath(f) != os.path.normpath(root))
             said = f"Made the project {project.name} in {native(root)}: {n} folders made in it."
-        self.say(said + (f" {project.name} is now the current project." if current else "")
-                 + (" " + projectblocks.given_text(given) if given else ""))
+        said += (f" {project.name} is now the current project." if current else "") \
+            + (" " + projectblocks.given_text(given) if given else "")
+        if tail and isinstance(tail, str):      # started from Home (friction 16): its pointer on, and returned to say
+            said += " " + tail
+        else:
+            tail = ""
+        self.say(said)
+        self._result = said                     # kept in front of the reading's sum-up (`_lead`), not said over at once
         self.refresh(pick=project.name)
         self._queue([root])
+        return said if tail else None
 
     def new_project_dialog(self):
         """The New project window (`questions.NewProjectDialog`), built and not shown: its checks
@@ -102,7 +114,8 @@ class Managing:
 
         return NewProjectDialog(self, self.content_folder(), check, lambda: self.new_project_ranges, more,
                                 lambda title, start: self.ask_folder(title, start), self._ask_content_folder, find,
-                                self.new_project_details, self._content_hint)
+                                self.new_project_details, self._content_hint,
+                                lambda space, a, b: projectblocks.new_range_fault(registry, space, a, b))
 
     def ask_new_project(self):
         """(how, name, folder, current) from the New project window on Create, or None. A test replaces it."""
@@ -122,8 +135,8 @@ class Managing:
                 "(Folders ▸ Server content folder).")
 
     def new_project_details(self, root):
-        """What "Show the folders that will be made" shows for a new, empty project at `root`: the one
-        thing to do for the server, the server's note, then every folder to be made."""
+        """What "Show the folders that will be made" shows for a new, empty project at `root`: every
+        folder to be made comes first, then the one thing to do for the server and the server's note."""
         tree = projectfolders.ace_tree(root)
         up = os.path.dirname(os.path.normpath(root))
         shown = "\n".join(native(os.path.relpath(f, up)) for f in tree)
@@ -131,7 +144,8 @@ class Managing:
         # (ACEmulator/ACE @ aadedb3: PropertyManager.cs:677; /fetchstring and
         # /modifystring: AdminCommands.cs:4447 and 4459; a path with spaces needs double
         # quotes: CommandManager.cs:219-226)
-        return ("AC Toolkit will automatically organize everything into sub folders.\n\n"
+        return ("The folders that will be made:\n" + shown + "\n\n"
+                "AC Toolkit will automatically organize everything into sub folders.\n\n"
                 "Later, to try it in game: point the server's content_folder (a setting in "
                 "the server's database, not a line of Config.js) at this project's folder.\n\n"
                 "The server's content_folder is a setting kept in the server's database, not a "
@@ -140,8 +154,7 @@ class Managing:
                 "double quotes). The server's /import-sql reads <content folder>\\sql, not a "
                 "project's folder inside it: point content_folder at the project's folder to "
                 "import it, and use /import-sql-folders for weenies in the kind folders. The "
-                "json folders stay empty: the toolkit writes SQL.\n\n"
-                "The folders that will be made:\n" + shown)
+                "json folders stay empty: the toolkit writes SQL.")
 
     def _more_range(self, planned):
         """A kind with no free block left for a new project: asked; Yes
@@ -217,7 +230,7 @@ class Managing:
             self.say("Nothing was ticked, so no project was made.")
             return []
         made, notes = self.projects.registry.adopt(found)
-        self.say(f"Made {len(made)} project(s): {', '.join(made)}." + (" " + " ".join(notes) if notes else ""))
+        self.say(f"Made {counted(len(made), 'project')}: {', '.join(made)}." + (" " + " ".join(notes) if notes else ""))
         if notes:
             self.tell("Not adopted", "\n".join(notes))
         self.refresh(pick=made[0] if made else None)
@@ -287,22 +300,27 @@ class Managing:
         done, failed = projectfolders.carry_out(plan)
         moved = {k: v for k, v in projectfolders.mapped(plan, project, plan.root).items()
                  if not failed or k in {projectfolders._key(s) for s, _d in done}}
-        self.projects.registry.moved_into(name, plan.target, plan.olds, moved, keep_olds=bool(failed))
+        try:
+            self.projects.registry.moved_into(name, plan.target, plan.olds, moved, keep_olds=bool(failed))
+        except pj.ProjectError as err:
+            return self.tell("Not done", MOVED_NOT_KEPT.format(
+                n=counted(len(done), "file"), name=name, target=native(plan.target), why=err))
         binned = [d for d in projectfolders.left_empty(plan) if self.bin(d)] if not failed else []
         for f in plan.olds:
             self.projects.drop_scan(f)
         self.refresh(pick=name)
         self._queue(list(self.projects.registry.get(name).folders))
         if failed:
-            return self.tell("Stopped part-way", f"{len(done)} of {len(plan.moves)} file(s) moved before this "
+            return self.tell("Stopped part-way", f"{len(done)} of {counted(len(plan.moves), 'file')} moved before this "
                              f"one failed:\n\n{failed}\n\nThe old folders are still part of \"{name}\" beside "
                              f"{native(plan.target)}, so every file is read wherever it is."
                              + (f" Nothing that was in {native(plan.target)} before was touched." if plan.existing else ""))
-        self.say(f"Moved {len(done)} file(s) of {name} to {native(plan.target)}"
+        self.say(f"Moved {counted(len(done), 'file')} of {name} to {native(plan.target)}"
                  + (", sorted into AC Toolkit's sub folders" if sort else "")
-                 + (f"; {len(binned)} empty folder(s) went to the bin" if binned else "")
-                 + (f"; the {plan.existing} thing(s) already there stay as they were and are read as part of "
-                    f"{name} now." if plan.existing else "."))
+                 + (f"; {counted(len(binned), 'empty folder')} went to the bin" if binned else "")
+                 + (f"; the {counted(plan.existing, 'thing')} already there "
+                    f"{'stays as it was and is' if plan.existing == 1 else 'stay as they were and are'} "
+                    f"read as part of {name} now." if plan.existing else "."))
 
     def rename_project(self):
         name = self._need_project()
@@ -315,7 +333,10 @@ class Managing:
             project = self.projects.registry.rename_project(name, new)
         except pj.ProjectError as err:
             return self._refused(err)
-        githubsync.rename_link(name, project.name)       # its GitHub repo goes with it
+        try:
+            githubsync.rename_link(name, project.name)       # its GitHub repo goes with it
+        except OSError as err:
+            self.tell("Not remembered", REPO_LEFT.format(name=project.name, why=err.strerror or err))
         self.refresh(pick=project.name)
 
     def ask_delete_project(self, name, folders):
@@ -347,19 +368,22 @@ class Managing:
         got = self.ask_delete_project(name, folders)
         if not got:
             return
-        for folder in folders:
-            self.projects.drop_scan(folder)
         try:
             self.projects.registry.remove_project(name)
         except pj.ProjectError as err:
             return self._refused(err)
-        githubsync.drop_link(name)                       # a new project of this name has no repo
+        for folder in folders:
+            self.projects.drop_scan(folder)
+        try:
+            githubsync.drop_link(name)                       # a new project of this name has no repo
+        except OSError:
+            pass                                         # only a project of the same name would meet it
         left = []
         if got[1]:
             for folder in folders:
                 if os.path.isdir(folder) and not self.bin(folder):
                     left.append(folder)
-        self.say(f"Deleted the project {name}." + (f" Its {len(folders)} folder(s) went to the bin."
+        self.say(f"Deleted the project {name}." + (f" Its {counted(len(folders), 'folder')} went to the bin."
                                                   if got[1] and not left else "")
                  + (" The bin would not take: " + ", ".join(native(f) for f in left) if left else ""))
         if left:
@@ -463,7 +487,10 @@ class Managing:
         if os.path.isdir(folder) and not self.bin(folder):
             return self.tell("Not moved to the bin", f"The bin would not take {native(folder)}; it is still part of "
                              f"\"{name}\".")
-        self.projects.registry.unassign_folder(name, folder)
+        try:
+            self.projects.registry.unassign_folder(name, folder)
+        except pj.ProjectError as err:
+            return self._refused(err, f"{native(folder)} went to the bin, but is still listed as part of {name}.")
         self.projects.drop_scan(folder)
         self.say(f"{native(folder)} went to the bin and is no longer part of {name}.")
         self.refresh()
@@ -531,9 +558,9 @@ class Managing:
             f = item.font()
             f.setBold(mine)
             item.setFont(f)
-            item.setToolTip("The current project: every panel saves new things into it" if mine else
-                            "Pick it, or choose it in the Project menu, to make it the one every panel "
-                            "saves into")
+            item.setToolTip("The current project: every tab saves new things into it" if mine else
+                            "Pick it, or choose it in the Project menu, to make it the one every tab saves "
+                            "into")
         self.no_current.setText(NO_CURRENT if self.plist.count() else NO_PROJECT_YET)
         self.no_current.setVisible(now is None)
         self.buttons["current"].setEnabled(self.current() is not None and self.current() != now)
@@ -543,7 +570,7 @@ class Managing:
         if name is None:
             return
         self.projects.set_current(name)
-        self.say(f"{name} is the current project: every panel saves new things into it.")
+        self.say(f"{name} is the current project: every tab saves new things into it.")
 
     def _project_changed(self, what):
         """The current project may have changed: the list

@@ -4,7 +4,8 @@ What an encounter or a quest needs standing in the world, rows grouped by where 
 came from, each ticked by the map and never by hand: `core.toplace` decides what is on
 the list and whether it stands (its docstring has the rule and ACE's lines). This page
 only shows it and places through the editor's own placing: "Place" puts the editor in
-placing landblock instances with the row's WCID as the weenie to place, so the next
+placing landblock instances with the row's WCID as the weenie to place (a double click on the row does
+the same), so the next
 click on the map places it through the same check, Undo and Save as any other; nothing
 is written here but the list itself, kept per project (`toplace.save`).
 
@@ -27,16 +28,31 @@ from core.placedreader import PlacedReader, Runner
 from core.roomy import Flow, loose
 
 TITLE = "To place"
-HOW = ("What an encounter or a quest needs standing in the world. Press Place on a row, then click the map. "
+HOW = ("What an encounter or a quest needs standing in the world. Press Place on a row (or double-click the "
+       "row), then click the map. "
        "A row ticks itself once its thing is on a landblock.")
-EMPTY = ("Nothing to place yet. When you build an encounter in Complex Encounter or a quest in the Quest "
-         "builder, the things that must stand in the world - its generators, building blocks, levers, a "
+EMPTY = ("Nothing to place yet. When you build a fight on the Scripted fight tab or a quest on the Quest "
+         "tab, the things that must stand in the world - its generators, building blocks, levers, a "
          "quest's NPC - are listed here, and each ticks itself once it is on a landblock.")
+NOT_KEPT = "The To place list could not be kept: {why}."
 NO_PROJECT = "Pick a project in the Project menu first: the list is kept for each project."
 LOAD_SAVED, LOAD_QUEST, LOAD_OPEN = "A saved encounter…", "A quest from this project…", \
-    "What Complex Encounter has open"
+    "What the Scripted fight tab has open"
 NONE_LINE = "Made by the generators above, or not things in the world."
 PLACE, PLACING, SHOW = "Place", "Placing…", "Show"
+
+
+class _Row(QWidget):
+    """One row of the list: a double click anywhere on it, its tick and words included, does what its button
+    does."""
+    button = None
+
+    def mouseDoubleClickEvent(self, event):
+        if self.button is not None and self.button.isEnabled():
+            self.button.click()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
 
 
 class ToPlacePage(QWidget):
@@ -105,7 +121,7 @@ class ToPlacePage(QWidget):
         self.rows_lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.rows_box)
         lay.addStretch(1)
-        self.ticks, self.buttons, self.lines, self.group_heads = {}, {}, {}, []
+        self.ticks, self.buttons, self.lines, self.group_heads, self.row_widgets = {}, {}, {}, [], {}
         self.none_label = None
         projects = view.projects
         if projects is not None and hasattr(projects, "watch_scans"):
@@ -226,7 +242,7 @@ class ToPlacePage(QWidget):
             if w is not None:
                 w.hide()
                 w.deleteLater()
-        self.ticks, self.buttons, self.lines, self.group_heads = {}, {}, {}, []
+        self.ticks, self.buttons, self.lines, self.group_heads, self.row_widgets = {}, {}, {}, [], {}
         self.none_label = None
         none = {}
         for gi, (g, states) in enumerate(zip(self.groups, self.states)):
@@ -254,7 +270,7 @@ class ToPlacePage(QWidget):
             self.rows_lay.addWidget(self.none_label)
 
     def _row(self, gi, ri, r, s, armed):
-        w = QWidget()
+        w = _Row()
         h = QHBoxLayout(w)
         h.setContentsMargins(0, 2, 0, 2)
         tick = QCheckBox()
@@ -281,13 +297,18 @@ class ToPlacePage(QWidget):
             button.setToolTip("The next click on the map places it, as a plain landblock instance")
             button.clicked.connect(lambda *_a, w_=r.wcid: self.place(w_))
         h.addWidget(button, 0, Qt.AlignTop)
+        w.button = button
+        w.setToolTip(f"Double-click: {button.text()}, as its button does")
         self.ticks[(gi, ri)] = tick
         self.buttons[(gi, ri)] = button
+        self.row_widgets[(gi, ri)] = w
         self.lines[(gi, ri)] = line
         return w
 
     def place(self, wcid):
-        """Arm the map to place this weenie as a plain landblock instance with the next click."""
+        """Arm the map to place this weenie as a landblock instance with the next click: a plain one,
+        or linked to the link parent chosen under "How a weenie is placed" (kept,
+        Dec 20; only a generator's building is left, after the question)."""
         v = self.view
         for g in self.groups:           # its own name for the row: the picked label says it, not "WCID"
             for r in g.rows:
@@ -296,7 +317,7 @@ class ToPlacePage(QWidget):
         if v.landblock is None:          # a landblock tab always has one; a generator's heading places its own way
             v.say(f"Open a landblock first, then press Place again for {wcid}")
             return False
-        if v.mode() != "instances" or (v.building is not None and v.building.link_parent is not None):
+        if v.mode() != "instances":
             v.back_to_instances()
             if v.mode() != "instances":
                 return False             # a generator's edits kept, after the question
@@ -305,7 +326,14 @@ class ToPlacePage(QWidget):
         if v.tool != "place":
             return False                 # the editor said why it cannot place now
         self.armed = (wcid, self._standing(wcid))
-        v.say(f"The next click places {wcid} {v.name_of(wcid)} as a landblock instance, and ticks it in "
+        b = v.building
+        parent = b.link_parent if b is not None and b.mode == "instances" else None
+        how = "as a landblock instance"
+        if parent is not None:
+            pi = b.index_of(parent)
+            pn = v.name_of(b.items[pi].value("weenie_Class_Id")) if pi is not None else ""
+            how = f"linked to 0x{parent:08X} {pn}".rstrip()
+        v.say(f"The next click places {wcid} {v.name_of(wcid)} {how}, and ticks it in "
               f"To place; Esc to stop")
         self.refresh()
         return True
@@ -339,21 +367,32 @@ class ToPlacePage(QWidget):
         elif got == LOAD_OPEN:
             self.load_open()
 
-    def add(self, group):
-        self.groups = toplace.put(self.groups, group)
-        toplace.save(self.project, self.groups)
+    def _keep(self):
+        """The list kept for the project; "" or why it could not be, said too: it stands in this tab
+        all the same, until it is closed."""
+        try:
+            toplace.save(self.project, self.groups)
+        except OSError as err:
+            why = NOT_KEPT.format(why=err.strerror or err)
+            self.view.say(why)
+            return why
+        return ""
+
+    def add(self, group, first=False):
+        self.groups = (toplace.put_first if first else toplace.put)(self.groups, group)
+        why = self._keep()
         self._shown = None
         self.refresh()
         done = sum(1 for s in self.states[[g.key for g in self.groups].index(group.key)] if s.done)
-        return f"{group.title}: {len(group.rows)} to stand in the world, {done} placed. In the To place tab."
+        return f"{group.title}: {len(group.rows)} to stand in the world, {done} placed. In the To place tab." + (f" {why}" if why else "")
 
     def load_saved(self):
         if not self.project:
             return self.view.say(NO_PROJECT)
         found = [x for x in sv.listing() if not isinstance(x[3], str)]
         if not found:
-            return self.view.say("No saved encounters yet: Complex Encounter's \"Save this encounter…\" "
-                                 "keeps one")
+            return self.view.say("No saved encounters yet: the Scripted fight tab's \"Save this encounter…\" keeps "
+                                 "one")
         lines = [f"{n}  ({k} weenies, saved {when})" for n, _p, when, k in found]
         i = self.ask_item("Load a saved encounter", "Which saved encounter? Its weenies are listed under the "
                           "numbers they had when it was saved:", lines)
@@ -388,7 +427,7 @@ class ToPlacePage(QWidget):
             return self.view.say(f"The project's quests could not be read: {reading}")
         found = [g for g in reading.quests if g.npc]
         if not found:
-            return self.view.say("This project has no quest with an NPC yet: the Quest builder makes one")
+            return self.view.say("This project has no quest with an NPC yet: the Quest tab makes one")
         lines = [f"{g.name} - NPC {g.npc} {getattr(reading.boxes.get(g.npc), 'name', '')}".rstrip()
                  for g in found]
         i = self.ask_item("Load a quest", "Which quest?", lines)
@@ -421,7 +460,7 @@ class ToPlacePage(QWidget):
         if req.get("project") and req["project"] != self.project:
             return (f"Not taken: it is {req['project']}'s, and the current project is {self.project}. Pick "
                     f"{req['project']} in the Project menu first.")
-        said = self.add(group)
+        said = self.add(group, first=True)       # the fight whose Place opened the tab: listed first
         v = self.view
         v.pages.setCurrentWidget(self)
         v.say(said)
@@ -437,10 +476,10 @@ class ToPlacePage(QWidget):
         if not self.ask_yes(f"Take {g.title} off the To place list? Nothing placed on a landblock is changed."):
             return False
         self.groups = [x for x in self.groups if x is not g]
-        toplace.save(self.project, self.groups)
+        why = self._keep()
         self._shown = None
         self.refresh()
-        self.view.say(f"{g.title} is off the To place list")
+        self.view.say(f"{g.title} is off the To place list" + (f". {why}" if why else ""))
         return True
 
     def finish(self):

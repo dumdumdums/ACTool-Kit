@@ -85,9 +85,9 @@ class CookTab(QWidget):
         self.remove_button = QPushButton("Remove the selected targets")
         self.remove_button.clicked.connect(self.remove_selected)
         flow.addWidget(self.remove_button)
-        self.open_button = QPushButton("Open in the Weenie panel")
+        self.open_button = QPushButton("Open in a weenie tab")
         self.open_button.setToolTip("Show the selected target - or, with none selected, the source "
-                                    "picked - in the Weenie panel, from the folder open there")
+                                    "picked - in a weenie tab, from the folder open there")
         self.open_button.clicked.connect(lambda _c=False: self.open_weenie())
         flow.addWidget(self.open_button)
         v.addWidget(bar)
@@ -198,7 +198,7 @@ class CookTab(QWidget):
         if wcid is None:
             said = "Pick a source or a target to open"
         elif handoff is None:
-            said = "No Weenie panel to open it in"
+            said = "No weenie tab to open it in"
         else:
             said = handoff.send_open_weenie(wcid)
         self._say(said)

@@ -177,7 +177,11 @@ def folder_rows(enc, folders=(), new=()):
 class Shelf:
     """The rows one list picks from: own first, then base ACE's not already there."""
 
-    def __init__(self, own=(), base=()):
+    def __init__(self, own=(), base=(), planned=None):
+        """`planned` {WCID: library} the Plan's Kind of a row: a project's blank placeholder (kind
+        Placeholders) is found in that library too, as well as in
+        Placeholders and All; a row that is no placeholder any more is in its own."""
+        self.planned = dict(planned or {})
         own = list(own)
         have = {r[0] for r in own}
         self.rows = own + [r for r in base if r[0] not in have]
@@ -206,7 +210,9 @@ class Shelf:
         else:
             hit = range(len(rows))
         if mine:
-            return [rows[i] for i in hit if rows[i][2] == library]
+            plan = self.planned
+            return [rows[i] for i in hit if rows[i][2] == library
+                    or (rows[i][2] == P.PLACEHOLDERS and plan.get(rows[i][0]) == library)]
         return [rows[i] for i in hit]
 
 

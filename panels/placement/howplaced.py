@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QF
                                QLabel, QLineEdit, QListView, QPushButton, QVBoxLayout,
                                QWidget)
 
+from core.counting import counted
 from core import newgen, placealone, placeedit, placement, projectfolders, linkable
 from core.fileact import FileRow
 from core.encounter import stubs
@@ -23,6 +24,7 @@ from core.roomy import Pages, loose, narrow, scrolling
 from .scattertable import ScatterTable
 from .common import (ADD_INSTANCES, CHOOSE_GENERATOR, CHOOSE_ONE, CHOOSE_ROW, DROP_SCATTER, DROP_SCATTER_TIP,
                      EDITING_FIRST, GEN_HEADER, GENERATOR, INSTANCES, LINK_NEW, LINK_ROW, native,
+                     LINK_IT, LINK_TO, UNLINK, UNLINK_FROM,
                      NEW_GENERATOR, NEW_ONE, NEW_ROW, NO_RADIUS, PLACE, RADIUS_TIP, ROW_FIELDS,
                      SAVE_GENERATOR, SAVE_GENERATOR_AS, SCATTER_FIRST, SCATTER_NO_COUNTS, SELECT, STAND_FIRST,
                      STEP_DONE, WAY_EXACT, WAY_INSTANCE, WAY_LINK, WAY_LISTED, WAY_RELATIVE, WAY_ROWS,
@@ -315,12 +317,17 @@ class HowPlaced:
             if parent is None and not pending:
                 box.addItem(CHOOSE_ONE, CHOOSE_ROW)
             if b is not None and b.mode == INSTANCES:
-                # the linkable generators standing here: what is placed is linked to the one chosen
+                # the linkable generators standing here, then the doors, switches and pressure plates
+                # (`core.linkable.PARENTS`): what is placed is linked to the one chosen
                 can = self.linkable_wcids()
-                for it in b.items:
-                    if it.value("weenie_Class_Id") in can:
+                for gens in (True, False):
+                    for k, it in enumerate(b.items):
                         guid, w = it.value("guid"), it.value("weenie_Class_Id")
-                        box.addItem(f"Linked to 0x{guid:08X} {self.name_of(w)}".rstrip(), f"{LINK_ROW}{guid}")
+                        kind = self.parent_kind_at(k, can)
+                        if kind is None or (kind == "generator") != gens:
+                            continue
+                        box.addItem(f"Linked to 0x{guid:08X} {self.name_of(w)}".rstrip()
+                                    + ("" if gens else f" ({kind})"), f"{LINK_ROW}{guid}")
                         if guid == parent:
                             current = box.count() - 1
             box.addItem(NEW_ONE, LINK_NEW)
@@ -510,6 +517,11 @@ class HowPlaced:
             return ["Choose a weenie in the list below.", "Click the map where it stands."]
         if self.way == WAY_LINK:
             stood = not self.link_pending and b is not None and b.link_parent is not None
+            kind = self.parent_kind_of(b.link_parent) if stood else None
+            if kind not in (None, "generator"):         # a door, a switch or a pressure plate placed here
+                return [f"Choose the {kind} in the list above: it stands already." + STEP_DONE,
+                        "Choose a weenie in the list below.",
+                        f"Click the map where each one stands: each is linked under the {kind}."]
             return ["Stand the generator: click the map." + (STEP_DONE if stood else ""),
                     "Choose a weenie in the list below.",
                     "Click the map where each one stands: each is linked to the generator."]
@@ -906,17 +918,58 @@ class HowPlaced:
                         "is linked to it")
 
     def link_to(self, guid):
-        """Weenies placed from now on are linked to the linkable generator with this GUID."""
+        """Weenies placed from now on are linked to the instance with this GUID: a linkable
+        generator, a door, a switch or a pressure plate (`core.linkable.PARENTS`); anything
+        else is refused, saying why."""
         if self.mode() != INSTANCES:
             self.back_to_instances()
         b = self.building
         if b is None or b.mode != INSTANCES or b.index_of(guid) is None:
             return self.say("That generator is not among the instances being edited")
+        k = b.index_of(guid)
+        why = self.parent_why_at(k)
+        if why:
+            return self.say(f"0x{guid:08X} cannot be a link's parent: {why}")
         b.link_parent, self.link_pending = guid, False
-        w = b.items[b.index_of(guid)].value("weenie_Class_Id")
+        w = b.items[k].value("weenie_Class_Id")
+        kind = self.parent_kind_of(guid)
         self._show_adding()
+        if kind != "generator":
+            return self.say(f"Weenies placed are linked to 0x{guid:08X} {self.name_of(w)}".rstrip()
+                            + f": the {kind} makes each of them where it is placed as the landblock "
+                            f"loads, and their Activate works it")
         return self.say(f"Weenies placed are linked to 0x{guid:08X} {self.name_of(w)}".rstrip()
                         + ": it makes each of them, where it is placed")
+
+    def parent_kind_at(self, k, can=None):
+        """What instance k is as a link's parent (`core.linkable.parent_kind`): "generator",
+        "door", "switch", "pressure plate", or None."""
+        w = self.building.items[k].value("weenie_Class_Id")
+        f = self.facts().get(w)
+        gen = w in (self.linkable_wcids() if can is None else can)
+        return linkable.parent_kind(f.weenie_type if f is not None else None, gen)
+
+    def parent_why_at(self, k):
+        """Why instance k cannot be a link's parent, or ""."""
+        w = self.building.items[k].value("weenie_Class_Id")
+        f = self.facts().get(w)
+        return linkable.parent_why(f.weenie_type if f is not None else None, w in self.linkable_wcids(),
+                                   f is not None)
+
+    def parent_kind_of(self, guid):
+        """`parent_kind_at` by GUID; None when no instance here has it."""
+        b = self.building
+        k = b.index_of(guid) if b is not None and guid is not None else None
+        return None if k is None else self.parent_kind_at(k)
+
+    def link_words(self, guid):
+        """The right click's Link and Unlink rows for a parent with this GUID: a linkable
+        generator's own words, else the kind named ("Link to the door chosen"; "parent" when
+        what it is is not known here)."""
+        kind = self.parent_kind_of(guid) or "parent"
+        if kind == "generator":
+            return LINK_IT, UNLINK
+        return LINK_TO.format(kind=kind), UNLINK_FROM.format(kind=kind)
 
     def link_picked(self, on=True):
         """The right-click menu: link the thing picked to the generator chosen in
@@ -926,7 +979,7 @@ class HowPlaced:
         if b is None or b.mode != INSTANCES or k is None:
             return
         if on and b.link_parent is None:
-            return self.say("Choose the linkable generator under \"How a weenie is placed\" first")
+            return self.say("Choose the linkable generator, or the door, under \"How a weenie is placed\" first")
         done = b.link(k, b.link_parent) if on else b.unlink(k)
         if done:
             self.say(f"0x{b.items[k].value('guid'):08X} is "
@@ -997,7 +1050,7 @@ class HowPlaced:
             note = "Set the generator's spot first: each row is placed from it."
         else:
             self.ghosts = placeedit.template_poses(b.anchor, self.template_offsets())
-            note = (f"{len(self.ghosts)} row(s), each relative to the generator: they "
+            note = (f"{counted(len(self.ghosts), 'row')}, relative to the generator, to "
                     f"move and turn with it. Shown dashed on the map.")
         self.tpl_note.setText(note)
         self.tpl_add.setEnabled(bool(self.ghosts))
@@ -1016,7 +1069,7 @@ class HowPlaced:
             return
         like = b.items[self.sel_item] if self.sel_item is not None else None
         got = b.add_relative(self.to_place, self.ghosts, like)
-        self.say(f"Added {len(got)} row(s) of {self.name_of(self.to_place)} "
+        self.say(f"Added {counted(len(got), 'row')} of {self.name_of(self.to_place)} "
                  f"({self.to_place}), relative to the generator")
         self._edited(got[-1] if got else None)
 

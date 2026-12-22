@@ -63,7 +63,7 @@ class NameLibrary:
         # is its own: the panel takes its lookups from a services dictionary and
         # gets None when the key is missing, which would otherwise be silent.
         if lookups is None:
-            self.problem = "no ACE name data was given to this panel"
+            self.problem = "no ACE name data was given here"
         else:
             self.problem = getattr(lookups, "problem", "") or ""
         # wcid -> (name, which folder it came from)

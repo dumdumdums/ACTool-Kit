@@ -8,8 +8,9 @@ questions (`panels/encounters/quests.py`, `panels/npcbuilder/npcaction.py`; the 
 **What a template keeps** (`make`): the quest's description as the Quest builder and
 the NPC Builder's Actions tab share it (`core/npcaction.py`) - its kind, every reply and
 line, its lists (a quest read in the wide format keeps its parts and sets as they are),
-timers, counts, XP and every other number - which boxes it has (how many creatures to
-kill or that drop the item, whether the item has its pick-up timer), and no weenie:
+timers, counts, XP, the level it needs and the line said below it, and every other
+number - which boxes it has (how many creatures to kill or that drop the item, whether
+the item has its pick-up timer), and no weenie:
 the NPC, each creature, the item to bring (and any other item its lists take), and each
 item given are **blanks** (`Blank`), named in words ("the NPC", "creature 1", "the item
 to bring", "reward item 1"), with the weenie that was there kept as a hint (`was`,
@@ -79,7 +80,8 @@ VERSION = 1
 EXT = ".json"
 KIND = "quest template"
 NPC_KEY = "npc"
-TEXT_FIELDS = ("took", "too_few", "first", "start", "not_yet", "done", "again")
+FINISHER = "finisher"                 # the NPC that finishes the quest, a blank of its own ("A second NPC")
+TEXT_FIELDS = ("took", "too_few", "first", "start", "not_yet", "done", "again", "go_see")
 WCID_KEYS = ("weenie_Class_Id",)
 _LINES = frozenset(P.ROW_KINDS[k] for k in P.LINE_KINDS)    # what a quest says: Tell, Say, broadcasts
 
@@ -303,6 +305,10 @@ def make(g, name, label_of=None, project="", when=None, rows=None):
                  saved=(when or datetime.datetime.now()).strftime("%Y-%m-%d %H:%M:%S"))
     t.blanks.append(Blank(NPC_KEY, "the NPC", "npc", int(g.npc), _name(words(g.npc)), "gives the quest"))
     seen = {int(g.npc): NPC_KEY}
+    if g.finisher:
+        t.blanks.append(Blank(FINISHER, "the NPC that finishes it", "npc", int(g.finisher), _name(words(g.finisher)),
+                              "finishes the quest"))
+        seen[int(g.finisher)] = FINISHER
 
     def blank_for(w, label_, pick, role, later):
         w = int(w)
@@ -518,7 +524,7 @@ def _swap(d, m):
     single fields' item and reward, a part's item, every `weenie_Class_Id` - and the old
     weenie's name the row's comment kept dropped, so the writer names the new one."""
     def one(x):
-        for k in WCID_KEYS + ("item", "reward"):
+        for k in WCID_KEYS + ("item", "reward", "finisher"):
             v = x.get(k)
             if _is_wcid(v) and v in m and m[v] != v:
                 x[k] = m[v]

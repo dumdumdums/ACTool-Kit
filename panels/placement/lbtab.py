@@ -973,8 +973,8 @@ class LandblockTab(PlacementPanel):
             self.opener(paths[0])
 
     # ---- saving ------------------------------------------------------------------------------
-    def save(self, quiet=False):
-        done = super().save(quiet)
+    def save(self, quiet=False, copy=False):
+        done = super().save(quiet, copy)
         self._tab_follow()
         return done
 

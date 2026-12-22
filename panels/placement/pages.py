@@ -16,7 +16,7 @@ from core import decallink, settings, projects as projects_mod, templateproject
 from .common import K, NO_PROJECT_WEENIES
 from .pickers import NameModel
 
-NO_TEMPLATES = "No template weenies yet: \"Save as template\" in the Weenie panel adds one."
+NO_TEMPLATES = "No template weenies yet: \"Save as template\" on a weenie's tab adds one."
 
 
 class SidePages:

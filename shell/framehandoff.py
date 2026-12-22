@@ -161,12 +161,23 @@ class FrameHandoff:
         """"Place in the Landblock editor…" of a Scripted fight tab or a Quest tab (`core.handoff.send_to_place`;
         step 14, piece 1: it opened the whole Landblock editor): the landblock tab shown last shown, with its
         To place heading, and what is to place put on that list (the project's own list, `core.toplace`). With
-        no landblock tab open, the line says what to open. What it did, in words."""
-        from core.handoff import NO_LANDBLOCK_TAB
+        no landblock tab open, which landblock to open is asked (`choose_landblock`, 5c) and the
+        placing carries on in its tab; cancelled, nothing changes and the line says where a landblock is opened.
+        A Scripted fight with a Where sends its landblock: that landblock's tab is opened or shown, nothing asked.
+        What it did, in words."""
+        from core.handoff import NO_LANDBLOCK_CHOSEN
         tabs = self._landblock_tabs()
+        lb = req.get("landblock")
+        if isinstance(lb, int):             # a Scripted fight's Where: that landblock's tab, not asked
+            tid = self._landblock_tab(lb)
+            tabs = [(t, w) for t, w in self._landblock_tabs() if t == tid] if tid is not None else []
         if not tabs:
-            self.say(NO_LANDBLOCK_TAB)
-            return NO_LANDBLOCK_TAB
+            tid = self.choose_landblock()
+            tabs = [(t, w) for t, w in self._landblock_tabs() if t == tid] if tid is not None else []
+            if not tabs:
+                said = NO_LANDBLOCK_CHOSEN if tid is None else self._line.text() if hasattr(self, "_line") else ""
+                self.say(said or NO_LANDBLOCK_CHOSEN)
+                return said or NO_LANDBLOCK_CHOSEN
         tid, w = tabs[0]
         self.show_tab(tid)
         said = w.to_place_page.take(dict(req))
@@ -197,6 +208,19 @@ class FrameHandoff:
         """The hand-off's recipe file (`core.handoff.send_open_recipe`; step 9, piece 2): opened as a Recipe
         tab, or its tab shown. What it did, in words."""
         return self._row_sent(path, RECIPE_PART, RECIPE_OWNER)
+
+    def landblock_sent(self, path):
+        """The hand-off's landblock file (`core.handoff.send_open_landblock_tab`): opened as a landblock tab, or
+        its tab shown, as a double click in the Explorer's Landblocks does. What it did, in words."""
+        before = self._line.text() if hasattr(self, "_line") else ""
+        tid = self.open_item(LANDBLOCK_OWNER, str(path))
+        if tid is None:
+            now = self._line.text() if hasattr(self, "_line") else ""
+            return now if now and now != before else NOT_OPENED.format(
+                file=os.path.basename(str(path)), why="no landblock tab took it")
+        said = ROW_SENT.format(file=os.path.basename(str(path)), what="a landblock tab")
+        self.say(said)
+        return said
 
     def _by_recent(self):
         """The open tabs of one thing, the one shown last first (then the rest in the bar's order)."""
@@ -437,6 +461,9 @@ class FrameHandoff:
         projects = self.services.get("projects")
         if projects is not None:
             projects.wrote(path, new_path, *done)
+            if got["wcid"] != got["old"]:
+                carried = projects.carry_plan(new_path, got["old"], got["wcid"])   # the plan's row follows the weenie
+                said += f"; {carried}" if carried else ""
         tid = self.find_item_tab("weenie", path)
         if tid is not None:
             self.part_tabs[tid][1].moved_to(new_path)

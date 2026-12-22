@@ -8,8 +8,11 @@ behaviour is described in `shell/frame.py`'s docstring. Its words are `shell/fra
 from PySide6.QtCore import QModelIndex
 
 from core import panes as P
+from core import theme
+from core.sharedpanes import inspector_icon
 from core.services import hand
 
+from . import framewords as W
 from .framewords import NOT_OPENED
 
 
@@ -71,6 +74,87 @@ class FrameSide:
         cur = self.current_pid()
         return pid == P.INSPECTOR and (self._alone(cur) or self._no_side(cur))
 
+    def _inspector_why_hidden(self):
+        """The words for why the right pane is hidden for the tab shown, or "" when it is not."""
+        cur = self.current_pid()
+        if self._alone(cur):
+            return W.INSPECTOR_TIP_ALONE
+        return W.INSPECTOR_TIP_NONE if self._no_side(cur) else ""
+
+    def inspector_clicked(self):
+        """The top bar's Inspector button, a toggle as the icon bar's Content is: lit while the
+        pane is open, a click folds it; folded or closed, it shows it open (`fold_pane`, `bring_back`, the
+        ones View's tick uses). the button and its place. Returns whether the pane is open."""
+        pid = P.INSPECTOR
+        st = self.pane_states[pid]
+        if self._pane_open(pid):
+            self.fold_pane(pid, True)
+        elif st.closed:
+            self.bring_back(pid)
+        else:
+            self.fold_pane(pid, False)
+        self._sync_inspector_button()
+        return self._pane_open(pid)
+
+    def open_side(self):
+        """A tab asks for the right pane (`side_asked`: the AoE tab's "Choose from the list…"): opened if it
+        was folded or closed, as `show_tool_pane` does, and the button lit. Never folds it."""
+        st = self.pane_states[P.INSPECTOR]
+        if self._inspector_why_hidden():
+            return False
+        if st.closed:
+            self.bring_back(P.INSPECTOR)
+        elif st.folded:
+            self.fold_pane(P.INSPECTOR, False)
+        self._sync_inspector_button()
+        return self._pane_open(P.INSPECTOR)
+
+    def _sync_inspector_button(self):
+        """Lit while the Inspector is open, greyed with the reason while this tab hides it; View's row says the same."""
+        btn = getattr(self, "inspector_button", None)
+        st = getattr(self, "pane_states", None)
+        if btn is None or st is None or P.INSPECTOR not in self.pane_actions:
+            return
+        st = st[P.INSPECTOR]
+        why = self._inspector_why_hidden()
+        btn.setEnabled(not why)
+        btn.setChecked(not why and not st.closed and not st.folded)
+        if why:
+            tip = why
+        else:
+            tip = W.INSPECTOR_TIP_FOLD if btn.isChecked() else W.INSPECTOR_TIP_OPEN
+        btn.setToolTip(tip)
+        c = theme.frame_colours()
+        btn.setIcon(inspector_icon(c["text"] if btn.isEnabled() else c["faint"]))
+        self.pane_actions[P.INSPECTOR].setToolTip(why)
+
+    def _wants_side_open(self, pid):
+        """Whether the tab says `side_open`: the right pane is opened by itself while it is shown
+        (the Plan's Inspector; AoE hot spots', whose whole form is there)."""
+        w = self.part_tabs[pid][1] if pid in self.part_tabs else \
+            self.stack.widget(self._pages[pid]) if pid in self._pages else None
+        return w is not None and bool(getattr(w, "side_open", False))
+
+    def _open_side_for(self, pid, st):
+        """The right pane opened for the tab shown that asks it (`side_open`) and folded back as another is
+        shown, to how he had it. a pane he folds by hand while that tab is shown stays folded
+        when it is shown again this session (`_side_declined`), until he opens it; one he closed (×) is left
+        closed; one he had open stays open."""
+        if self._wants_side_open(pid) and pid not in self.popped:
+            if st.closed:
+                return
+            if st.folded and not self._side_opened and not self._side_declined:
+                self.fold_pane(P.INSPECTOR, False)
+                self._side_opened = True
+            elif not st.folded and not self._side_opened:
+                self._side_declined = False           # open already, or opened by him: his again
+        elif self._side_opened:
+            self._side_opened = False
+            if st.folded:
+                self._side_declined = True            # he folded it on that tab: it stays so
+            elif not st.closed:
+                self.fold_pane(P.INSPECTOR, True)
+
     def _give_room(self, pid):
         """The panes as the tab shown wants them: a tab that wants the middle to itself hides the
         right pane (only while it is shown: its state, its width and View's tick stay) and folds the
@@ -100,6 +184,7 @@ class FrameSide:
             self._room_folded = False
             if st.folded and not st.closed:
                 self.fold_pane(P.INSPECTOR, False)
+        self._open_side_for(pid, st)
         if alone and not self.pane_states[P.DOCK].folded:
             self.fold_pane(P.DOCK, True)
         if alone:
@@ -190,11 +275,13 @@ class FrameSide:
         self._retitle_side(pid)
         entry = self.part_tabs.get(pid)
         side = None
-        if entry is not None and hasattr(entry[1], "side"):
-            try:
-                side = entry[1].side()
-            except Exception:
-                side = None
+        whole = self.stack.widget(self._pages[pid]) if entry is None and pid in self._pages else None
+        for w in ((entry[1],) if entry is not None else (whole,)):    # a whole panel's tab may offer a side too (the Plan's)
+            if w is not None and hasattr(w, "side"):
+                try:
+                    side = w.side()
+                except Exception:
+                    side = None
         if side is None:
             self.side_stack.setCurrentWidget(self.side_empty)
             self.place_tools(pid)
@@ -206,8 +293,13 @@ class FrameSide:
             return
         if self.side_stack.indexOf(side) < 0:
             self.side_stack.addWidget(side)
+        if entry is not None and hasattr(entry[1], "side_asked") and not getattr(entry[1], "_side_wired", False):
+            entry[1]._side_wired = True
+            entry[1].side_asked.connect(self.open_side)      # "Choose from the list…" opens the Inspector
         self.side_stack.setCurrentWidget(side)
         self.place_tools(pid)             # a tool pane shown: lent to its headings, or beside it
+        if entry is None:
+            return
         try:
             self.explorer.select(entry[1].path or getattr(entry[1], "_first", "") or "", owner=entry[0])
         except Exception:

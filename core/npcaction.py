@@ -69,6 +69,52 @@ between the lines (a ladder of n sets, each 5/(N n) above the last).
   as stock `AcidZenithDead`'s: stamped once it can not be solved again, so InqQuest
   succeeds (`QuestManager.cs:266-278, 334-365`). The NPC side alone is written here;
   the boss's Death set is the quest builder's (`core/encounter/quests.py`).
+* **Needs level** (the quest builder's switch, every kind, "how do we add this to every quest type?"): `quest["level"]` None (no gate, and
+  every kind writes what it wrote before, byte for byte) or N, at least 1 (below 1 is
+  refused, `LEVEL_LOW`), and `quest["below"]` the line said below it. Read in his fork
+  ACEmulator/ACE @ 7aab12b: InqIntStat (36) asks the property `stat` of the target -
+  the player who clicked, or who handed the item over (`OnUse`, `EmoteManager.cs:1917-1920`;
+  a Refuse set runs with the giver as target and the item left with him, `Player_Inventory.cs:3464-3471`) - and runs
+  the TestSuccess set named by its message when min <= value <= max, a blank bound none
+  (int.MinValue, int.MaxValue), else TestFailure, or TestNoQuality when the property is
+  absent and such a set exists (`EmoteManager.cs:554-569`); Level is PropertyInt 25
+  (`PropertyInt.cs:45`), always set on a player, so no TestNoQuality set is written. The
+  gate is the only test in its set: the Use sets (or the Bring's Refuse set) end in
+  InqIntStat `<Quest>Level` (`gate_name`), stat 25, min N, no max, where they asked the
+  quest's own first test; that test (InqQuest Q) moves alone into TestSuccess `<Quest>Level`,
+  and the line alone into TestFailure `<Quest>Level` (left out with no line: nothing is
+  said). So below the level nothing else runs, and on a Bring the item, never taken by a
+  Refuse set (`Player_Inventory.cs:3461-3467`), stays with the player: TakeItems is only
+  behind the gate's success and the count's. No quest row is written for the gate. The
+  shape is stock 36533 Guard Taziq's gate in front of its kill task (`core/npcparts.py`,
+  KILL_COUNT_GATED, which asks 100-999 and so is read wide, not as this); the wide reader
+  opens the builder's own gated quests as their kind behind a gate (`npcparts.gated`).
+* **Every time** (the quest builder's third answer to "Can be done again", Bring me an item only; his,
+  Dec 17: "we need to include 1 2 and 4", 2 a hand-in that repeats, a trophy collector): `quest["every"]`
+  False (every kind writes what it wrote before, byte for byte) or True. Read in ACEmulator/ACE @ aadedb3
+  at `7aab12b` (`Source/ACE.Server/`): an item handed to an NPC is matched by its WCID, a Refuse set first,
+  then a Give set (`WorldObjects/WorldObject.cs:266-284`); a Give set takes the item only when the NPC has
+  AllowGive (bool 8, read from the NPC: `WorldObjects/Player_Inventory.cs:3441-3442`,
+  `WorldObject_Properties.cs:3299-3303`), and then exactly one from a stack whatever was offered
+  (`Player_Inventory.cs:3443-3446`), runs the set and destroys the item (`:3458-3460`); without AllowGive it
+  is handed back, "is not accepting gifts right now" (`:3471-3476`); with no set it is handed back (`:3496-
+  3497`); while the NPC's emote runs it is refused (`:3426-3431`); a set's probability is rolled
+  (`Managers/EmoteManager.cs:1546-1551`), so probability 1. So it is written as stock 15809's Give-set
+  shape (`core/npcparts.py`, GIVE_ALWAYS), which the wide reader already opens: one Give set (6) for the
+  item, probability 1 - TurnToTarget when the NPC turns, the thanks line, StampQuest Q, the rewards - and
+  AllowGive True on the NPC; no Refuse set, no count (the count and hours write nothing). Q is stamped so
+  the builder can find and name the quest again, and Q's row is (0, -1): Stamp adds the player's entry, then
+  counts every later stamp unless the row's max_Solves is reached (`Managers/QuestManager.cs:173-215,
+  282-291`), so a (0, 1) row would stop counting after one and -1 never does; the row is written so the quest
+  has its file like every other kind. **With "Needs level"**: the item is taken before a Give set runs (`Player_Inventory.cs:
+  3443-3460`), so the gate is not on the hand-in but on the click: the Use set(s) end in the level gate as
+  above, its TestSuccess stamps `<Quest>Accepted` (`accepted_name`), alone, and its TestFailure says the line;
+  `<Quest>Accepted`'s row is (0, 1), stamped once and kept for ever (`QuestManager.cs:196-200`). The quest
+  builder puts that name on the item as its QuestRestriction (string 37, `core/encounter/quests.py`): a pick-up
+  from the world or a container not the player's is refused, WeenieError ItemRequiresQuestToBePickedUp, unless
+  the player has the quest at all (`Player_Inventory.cs:1062, 1204-1213, 1616`; `QuestManager.cs:94-103,
+  528-536`). The Give set itself is not gated, so no item is lost to the gate. The wide reader opens the click
+  as ACCEPT behind its gate (`core/npcparts.py`).
 * Rewards, last in their set and in this order: the fixed XP - AwardNoShareXP (62,
   amount_64: the player alone, `EmoteManager.cs:142-147`, `EarnXP` with ShareType.None)
   or, ticked "Shared with the fellowship", AwardXP (2, amount_64: `:170-184`,
@@ -79,7 +125,13 @@ between the lines (a ladder of n sets, each 5/(N n) above the last).
   `Player_Xp.cs:441-455`; earned with ShareType.Allegiance, so never split by a
   fellowship), written as 449 of stock's 618 are: min_64 and max_64 always (0 for
   none), display False; the two are separate awards, so with both the player gets
-  both, added; then Give (3) - last, since a full pack gets nothing and the set goes on
+  both, added; then the luminance - AwardLuminance (113, amount_64: the player alone,
+  `EmoteManager.cs:135-140`, `EarnLuminance(Amount64 ?? HeroXP64, XpType.Quest, ShareType.None)`; the amount is
+  scaled by the server's luminance_modifier and quest_lum_modifier and by the player's XP-and-luminance
+  enchantments, `Player_Luminance.cs:15-30`; `AddLuminance` adds nothing, and says nothing, to a player whose
+  available luminance equals his maximum, which is 0 until he can earn it, `:52-58`; else it adds up to the
+  room left and tells him "You've earned N Luminance." with the whole amount, `:60-69`; fork `7aab12b`), the
+  `luminance` field of the quest, 0 or none for none, put where `_set_xp` puts it, after the XP and before the item; then Give (3) - last, since a full pack gets nothing and the set goes on
   (`Player_Inventory.cs:3741-3830`), so nothing after it is lost. Defaults write what
   this tab wrote before (XP not shared, no XP by level), byte for byte.
 * The "@" in `QKills@10` is a label only: the stamp and the count use the name before
@@ -152,6 +204,8 @@ A_GIVE, A_MOTION, A_SAY, A_TELL, A_TURN = 3, 5, 8, 10, 12
 A_INQ_QUEST, A_STAMP, A_INQ_SOLVES, A_ERASE, A_NOSHARE_XP, A_SET_SOLVES, A_TAKE, A_INQ_OWNS = (
     21, 22, 30, 31, 62, 70, 74, 76)
 A_SHARED_XP, A_LEVEL_XP = 2, 49     # AwardXP, AwardLevelProportionalXP
+A_LUMINANCE = 113                   # AwardLuminance
+A_INQ_INT, I_LEVEL = 36, 25         # InqIntStat, and the stat a level gate asks: PropertyInt.Level
 V_OPEN, V_CLOSE, V_SELL, V_BUY = 1, 2, 3, 4
 NONCOMBAT, READY = 0x8000003D, 0x41000003
 SAY_EXTENT = 20                     # stock 80092's
@@ -163,6 +217,8 @@ I_USEABLE, USE_REMOTE = 16, 32
 I_MERCH_TYPES, I_MERCH_MIN, I_MERCH_MAX = 74, 75, 76
 F_HEARTBEAT, F_BUY, F_SELL = 1, 37, 38
 B_MAGIC = 39
+B_ALLOW_GIVE = 8                    # PropertyBool.AllowGive: a Give set takes the item only with it ("Every time")
+C_GIVE = 6                          # EmoteCategory.Give
 MERCH_MAX = 1000000
 SELL_PRICE, BUY_PRICE = 1.5, 0.9    # base ACE's commonest
 
@@ -198,7 +254,8 @@ def blank():
                   "item": 0, "count": 1, "took": "", "too_few": "",
                   "first": "", "kills": 10, "start": "", "not_yet": "", "done": "", "again": "",
                   "reward": 0, "reward_count": 1, "xp": 0,
-                  "xp_shared": False, "level_xp": 0.0, "level_least": 0, "level_most": 0},
+                  "xp_shared": False, "level_xp": 0.0, "level_least": 0, "level_most": 0, "luminance": 0,
+                  "level": None, "below": "", "every": False, "finisher": 0, "go_see": ""},
         "shop": {"sells": [], "sell_price": SELL_PRICE, "buy_price": BUY_PRICE, "buys": 262144,
                  "open": "", "close": "", "sell": "", "buy": ""},
     }
@@ -206,21 +263,47 @@ def blank():
 
 def quest_name(text):
     """A quest name as one CamelCase word: letters and digits kept, every word after a
-    space, underscore or other mark given a capital ("find the crystal" ->
-    "FindTheCrystal"). "@" goes too: the server reads it as the end of the name."""
+    space or other mark given a capital ("find the crystal" -> "FindTheCrystal"). An
+    underscore is kept, the next letter a capital too ("Harbour_News" and Dec 19:
+    a quest's name may hold one, never a space). "@" goes: the server reads it as the end of the name."""
     out, up = [], True
     for ch in str(text or ""):
         if ch.isascii() and ch.isalnum():
             out.append(ch.upper() if up else ch)
             up = False
+        elif ch == "_" and out and out[-1] != "_":
+            out.append(ch)
+            up = True
         else:
             up = True
-    return "".join(out)
+    return "".join(out).rstrip("_")
 
 
 def counter_name(name):
     """The kill counter's quest name, and what each creature that counts carries."""
     return name + "Kills" if name else ""
+
+
+def gate_name(name):
+    """The name a level gate's InqIntStat and its two replies are found by ("Needs level")."""
+    return name + "Level" if name else ""
+
+
+def started_name(name):
+    """The "started" stamp of a quest finished at another NPC: the giver stamps it, the finisher asks how many
+    times it was stamped and erases it when the quest is done ("A second NPC")."""
+    return name + "Started" if name else ""
+
+
+def accepted_name(name):
+    """The mark a click gives a player of the level, on "Every time" with "Needs level": the item to bring
+    carries it as its QuestRestriction, so only a marked player can pick the item up (module docstring)."""
+    return name + "Accepted" if name else ""
+
+
+def every_of(q):
+    """Whether a quest is "Every time": a Bring me an item handed in again and again (module docstring)."""
+    return q.get("kind", BRING) == BRING and bool(q.get("every"))
 
 
 def boss_flag_name(name):
@@ -298,6 +381,8 @@ def _rewards(acts, q):
     if level > 0:
         acts.add(A_LEVEL_XP, min_64=max(0, int(q.get("level_least") or 0)),
                  max_64=max(0, int(q.get("level_most") or 0)), display=False, percent=level)
+    if int(q.get("luminance") or 0) > 0:
+        acts.add(A_LUMINANCE, amount_64=int(q["luminance"]))
     if item:
         acts.add(A_GIVE, **_item(item, max(1, int(q.get("reward_count") or 1))))
 
@@ -309,6 +394,8 @@ def _reward_words(q, names):
                                               else "to that player alone"))
     if float(q.get("level_xp") or 0) > 0:
         out.append(level_words(q.get("level_xp"), q.get("level_least"), q.get("level_most")))
+    if int(q.get("luminance") or 0) > 0:
+        out.append(f"{int(q['luminance']):,} luminance to that player alone")
     if int(q.get("reward") or 0):
         n = max(1, int(q.get("reward_count") or 1))
         nm = names.get(int(q["reward"])) or f"WCID {int(q['reward'])}"
@@ -400,6 +487,18 @@ def _say(text):
 
 
 NEEDS_NAME = "The quest is not written until it has a name."
+LEVEL_LOW = "The quest is not written until its level is 1 or more."
+
+
+def level_of(q):
+    """A quest's "Needs level": None (no gate), or the level as written (a whole number; below 1 is refused)."""
+    v = q.get("level")
+    if v is None or v is False:
+        return None
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return 0
 
 
 def _quest(d, out, names):
@@ -415,20 +514,39 @@ def _quest(d, out, names):
     if kind == KILL and int(q.get("kills") or 0) < 1:
         out.missing.append("The quest is not written until the number of kills is 1 or more.")
         return None
+    level = level_of(q)
+    if level is not None and level < 1:
+        out.missing.append(LEVEL_LOW)
+        return None
+    if (d.get("finishes") or q.get("finisher")) and kind not in FINISHABLE:     # "A second NPC": not on a Bring
+        out.missing.append(NOT_FINISHABLE)
+        return None
+    if every_of(q):
+        return _every(d, out, names, name, level)
     hours = int(q.get("hours") or 0)
+    if d.get("finishes"):
+        return _finish(d, out, names, name, kind, hours)
+    # the quest's own first test, and what asks first: the level gate alone in its set when there is one, the
+    # quest's test then in the gate's TestSuccess and the line below it alone in its TestFailure (docstring)
+    gate = gate_name(name) if level is not None else ""
+    ask = lambda acts: acts.add(A_INQ_QUEST, message=name)                 # noqa: E731
+    first = (lambda acts: acts.add(A_INQ_INT, message=gate, min=level, stat=I_LEVEL)) if gate else ask  # noqa: E731
+    gates = [_branch(C_TSUCCESS, gate, ask), _branch(C_TFAILURE, gate, _say(q.get("below")))] if gate else []
     stamp = lambda acts: acts.add(A_STAMP, message=name)                  # noqa: E731
     reward = lambda acts: _rewards(acts, q)                                # noqa: E731
     again = _say(q.get("again"))
     sets = []
-    if kind == BRING:
+    if q.get("finisher"):
+        rows = _start(d, out, names, name, kind, hours, first, gates)
+    elif kind == BRING:
         item, count = int(q["item"]), max(1, int(q.get("count") or 1))
         test = name + "Brought"
         refuse = emote_set(C_REFUSE, 1, weenie_Class_Id=item)
         acts = _Acts(refuse)
         if d["click"].get("turn", True):
             acts.add(A_TURN)
-        acts.add(A_INQ_QUEST, message=name)
-        sets += [refuse, _branch(C_QSUCCESS, name, again),
+        first(acts)
+        sets += [refuse] + gates + [_branch(C_QSUCCESS, name, again),
                  _branch(C_QFAILURE, name, lambda a: a.add(A_INQ_OWNS, message=test, **_item(item, count))),
                  _branch(C_TSUCCESS, test, lambda a: a.add(A_TAKE, **_item(item, count)),
                          _say(q.get("took")), stamp, reward),
@@ -441,7 +559,7 @@ def _quest(d, out, names):
                         + f" has {'them' if count > 1 else 'it'} taken" + (f" and gets {r}." if r else "."))
         rows = [_quest_row(name, hours)]
     elif kind == TALK_TO:
-        out.emotes += _click_sets(d["click"], lambda a: a.add(A_INQ_QUEST, message=name))
+        out.emotes += _click_sets(d["click"], first) + gates
         out.emotes += [_branch(C_QSUCCESS, name, again),
                        _branch(C_QFAILURE, name, _say(q.get("first")), stamp, reward)]
         r = _reward_words(q, names)
@@ -449,7 +567,7 @@ def _quest(d, out, names):
         rows = [_quest_row(name, hours)]
     elif kind == BOSS:
         flag = boss_flag_name(name)
-        out.emotes += _click_sets(d["click"], lambda a: a.add(A_INQ_QUEST, message=name))
+        out.emotes += _click_sets(d["click"], first) + gates
         out.emotes += [_branch(C_QSUCCESS, name, again),
                        _branch(C_QFAILURE, name, lambda a: a.add(A_INQ_QUEST, message=flag)),
                        _branch(C_QFAILURE, flag, _say(q.get("start"))),
@@ -463,7 +581,7 @@ def _quest(d, out, names):
         n = int(q["kills"])
         kills = counter_name(name)
         top, mid = f"{kills}@{n}", f"{kills}@1-{n - 1}"
-        out.emotes += _click_sets(d["click"], lambda a: a.add(A_INQ_QUEST, message=name))
+        out.emotes += _click_sets(d["click"], first) + gates
         start = (lambda a: a.add(A_SET_SOLVES, message=kills, amount=0))   # noqa: E731
         out.emotes += [_branch(C_QSUCCESS, name, again),
                        _branch(C_QFAILURE, name, lambda a: a.add(A_INQ_SOLVES, message=top, min=n, max=EVER))]
@@ -479,9 +597,148 @@ def _quest(d, out, names):
         out.said.append(f"Quest {name}: kill {n} creatures carrying the kill quest {kills}, then come back"
                         + (f" for {r}." if r else "."))
         rows = [_quest_row(name, hours), _quest_row(kills, 0, max_solves=n)]
+    if gate:
+        below = str(q.get("below") or "").strip()
+        out.said.append(f"Only a player of level {level} or more gets past its first check" +
+                        (f"; below it the NPC says \"{below}\"" if below else "; below it the NPC says nothing") +
+                        (", the item is not taken" if kind == BRING else "") + " and nothing else happens.")
     out.said.append(f"It can be done again {hours} hour{'s' if hours != 1 else ''} after it is done."
                     if hours > 0 else "It can be done once only.")
     out.emotes = [es for es in out.emotes if es is not None]
+    out.quests += rows
+    return name
+
+
+FINISHABLE = (TALK_TO, KILL, BOSS)     # the kinds a second NPC can finish ("A second NPC")
+NOT_FINISHABLE = ("A quest finished at another NPC is built for Talk to me, Kill creatures and Kill the boss; "
+                  "Bring me an item is not built yet.")
+PENDING = -1                          # a giver read alone: a second NPC finishes it, not known yet (`describe`)
+
+
+def finisher_of(d, own=None):
+    """The second NPC's description, from the quest's `d` ("A second NPC"): its own click lines and aloud
+    from `own` (its description as read, else none), the quest's fields, `finishes` True so `build` writes the
+    finisher's sets (`_finish`, which writes no level gate: the giver's alone is gated)."""
+    b = copy.deepcopy(own) if own is not None else blank()
+    b.pop("wide", None)
+    b["mode"] = QUEST
+    b["quest"] = copy.deepcopy(d["quest"])
+    b["finishes"] = True
+    return b
+
+
+def _started_label(name):
+    return started_name(name) + "@1"
+
+
+def _start(d, out, names, name, kind, hours, first, gates):
+    """The giver of a quest a second NPC finishes ("A second NPC"): its Use sets end in the gate or InqQuest Q;
+    after it is done it says the "again" line; else it says the start line and stamps `<Quest>Started` - on a
+    kill task once only (InqQuestSolves `<Quest>Started@1` at least 1: "not yet"), starting the count at 0.
+    It never rewards. Its rows; `_quest` says the rest."""
+    q = d["quest"]
+    started, label = started_name(name), _started_label(name)
+    stamp_started = lambda a: a.add(A_STAMP, message=started)                 # noqa: E731
+    out.emotes += _click_sets(d["click"], first) + gates
+    out.emotes.append(_branch(C_QSUCCESS, name, _say(q.get("again"))))
+    rows = [_quest_row(name, hours), _quest_row(started, 0, max_solves=1)]
+    who = names.get(int(q.get("finisher") or 0)) or (f"WCID {q['finisher']}" if int(q.get("finisher") or 0) > 0
+                                                       else "the NPC that finishes it")
+    r = _reward_words(q, names)
+    if kind == KILL:
+        kills = counter_name(name)
+        out.emotes += [_branch(C_QFAILURE, name, lambda a: a.add(A_INQ_SOLVES, message=label, min=1, max=EVER)),
+                       _branch(C_QFAILURE, label, _say(q.get("start")), stamp_started,
+                               lambda a: a.add(A_SET_SOLVES, message=kills, amount=0)),
+                       _branch(C_QSUCCESS, label, _say(q.get("not_yet")))]
+        rows.append(_quest_row(kills, 0, max_solves=max(1, int(q.get("kills") or 1))))
+        task = f"kill {int(q.get('kills') or 1)} creatures carrying the kill quest {kills}"
+    else:
+        out.emotes.append(_branch(C_QFAILURE, name, _say(q.get("start")), stamp_started))
+        if kind == BOSS:
+            rows.append(_quest_row(boss_flag_name(name), 0, max_solves=1))
+            task = f"kill the creature whose death marks its killer with {boss_flag_name(name)}"
+        else:
+            task = "go"
+    out.said.append(f"Quest {name}: a click on this NPC starts it (marks {started}); the player must {task} "
+                    f"to {who}, who finishes it" + (f" and gives {r}." if r else "."))
+    return rows
+
+
+def _finish(d, out, names, name, kind, hours):
+    """The second NPC of a quest ("A second NPC"): its Use sets end in InqQuest Q (done first: the "again"
+    line); else InqQuestSolves `<Quest>Started@1` at least 1 - failing, the "go and see" line; passing, the
+    kind's own test (the kill count, the boss mark) or for Talk to me straight to the done line, which stamps
+    Q, erases what the quest made (the count, the mark) and `<Quest>Started`, and rewards. Writes no row:
+    the giver's description writes them."""
+    q = d["quest"]
+    started, label = started_name(name), _started_label(name)
+    out.emotes += _click_sets(d["click"], lambda a: a.add(A_INQ_QUEST, message=name))
+    stamp = lambda a: a.add(A_STAMP, message=name)                            # noqa: E731
+    erase_started = lambda a: a.add(A_ERASE, message=started)                 # noqa: E731
+    reward = lambda a: _rewards(a, q)                                         # noqa: E731
+    out.emotes += [_branch(C_QSUCCESS, name, _say(q.get("again"))),
+                   _branch(C_QFAILURE, name, lambda a: a.add(A_INQ_SOLVES, message=label, min=1, max=EVER)),
+                   _branch(C_QFAILURE, label, _say(q.get("go_see")))]
+    if kind == KILL:
+        n = max(1, int(q.get("kills") or 1))
+        kills = counter_name(name)
+        top = f"{kills}@{n}"
+        out.emotes += [_branch(C_QSUCCESS, label, lambda a: a.add(A_INQ_SOLVES, message=top, min=n, max=EVER)),
+                       _branch(C_QFAILURE, top, _say(q.get("not_yet"))),
+                       _branch(C_QSUCCESS, top, _say(q.get("done")), stamp,
+                               lambda a: a.add(A_ERASE, message=kills), erase_started, reward)]
+    elif kind == BOSS:
+        flag = boss_flag_name(name)
+        out.emotes += [_branch(C_QSUCCESS, label, lambda a: a.add(A_INQ_QUEST, message=flag)),
+                       _branch(C_QFAILURE, flag, _say(q.get("not_yet"))),
+                       _branch(C_QSUCCESS, flag, _say(q.get("done")), stamp,
+                               lambda a: a.add(A_ERASE, message=flag), erase_started, reward)]
+    else:
+        out.emotes.append(_branch(C_QSUCCESS, label, _say(q.get("done")), stamp, erase_started, reward))
+    r = _reward_words(q, names)
+    out.said.append(f"Quest {name}: this NPC finishes it for a player another NPC started (marked {started})"
+                    + (f" and gives {r}." if r else "."))
+    out.emotes = [es for es in out.emotes if es is not None]
+    return name
+
+
+def _every(d, out, names, name, level):
+    """"Every time" (module docstring): a Give set for the item, the click lines, AllowGive, the quest's row
+    (0, -1); with a level, the click's gate stamping `<Quest>Accepted` (the item's QuestRestriction, written
+    by the quest builder on the item)."""
+    q = d["quest"]
+    item = int(q["item"])
+    give = emote_set(C_GIVE, 1, weenie_Class_Id=item)
+    acts = _Acts(give)
+    if d["click"].get("turn", True):
+        acts.add(A_TURN)
+    _say(q.get("took"))(acts)
+    acts.add(A_STAMP, message=name)
+    _rewards(acts, q)
+    rows = [Quest(name=name, min_delta=0, max_solves=-1)]
+    if level is not None:
+        gate, mark = gate_name(name), accepted_name(name)
+        out.emotes += _click_sets(d["click"], lambda a: a.add(A_INQ_INT, message=gate, stat=I_LEVEL, min=level))
+        out.emotes += [es for es in (_branch(C_TSUCCESS, gate, lambda a: a.add(A_STAMP, message=mark)),
+                                     _branch(C_TFAILURE, gate, _say(q.get("below")))) if es is not None]
+        rows.append(Quest(name=mark, min_delta=0, max_solves=1))
+    else:
+        out.emotes += _click_sets(d["click"])
+    out.emotes.append(give)
+    out.bools.append((B_ALLOW_GIVE, True))
+    nm = names.get(item) or f"WCID {item}"
+    r = _reward_words(q, names)
+    out.said.append(f"Quest {name}: every time a player hands it {nm}, one is taken (one at a time, however many "
+                    f"are handed over)" + (f" and the player gets {r}." if r else ".")
+                    + f" The NPC is set to accept gifts (AllowGive); each hand-in counts for {name}, with no wait "
+                    f"and no limit.")
+    if level is not None:
+        below = str(q.get("below") or "").strip()
+        out.said.append(f"A click checks the player's level: of level {level} or more, the player is marked "
+                        f"{accepted_name(name)}, and only a marked player can pick the item up (its "
+                        f"QuestRestriction); below it the NPC says " + (f"\"{below}\"" if below else "nothing")
+                        + " and nothing else happens.")
     out.quests += rows
     return name
 
@@ -569,7 +826,8 @@ def creature_line(name, counter=None):
     `counter` (as a quest read wide writes it, `counter_of`), else `<Quest>Kills`."""
     kills = counter if counter is not None else counter_name(quest_name(name))
     return (f"On each creature that should count, add the text property KillQuest (45) with the value "
-            f"{kills}. List the creatures below to have the NPC Builder add it to their project files, after one question.") if kills else ""
+            f"{kills}. List the creatures below to have the NPC tab add it to their project files, after one "
+            f"question.") if kills else ""
 
 
 # ---- reading an NPC back (module docstring, "Reading an NPC back") -------------------------
@@ -596,6 +854,7 @@ class Described:
     reasons: list = field(default_factory=list)
     quest: str = ""
     kept: bool = False              # the quest builder's: a quest beside other sets of these categories
+    why: str = ""                  # a quest in lists: why the steps readings refused it (`quests.lists_why`)
 
     @property
     def full(self):
@@ -641,22 +900,30 @@ def _rewards_of(es, q):
     if es is None:
         return
     xp = next((a for a in es.actions if a.get("type") in (A_NOSHARE_XP, A_SHARED_XP)), None)
-    level, give = _first(es, A_LEVEL_XP), _first(es, A_GIVE)
+    level, give, lum = _first(es, A_LEVEL_XP), _first(es, A_GIVE), _first(es, A_LUMINANCE)
     if xp:
         q["xp"] = int(xp.get("amount_64") or 0)
         q["xp_shared"] = xp.get("type") == A_SHARED_XP
     if level:
         q["level_xp"] = float(level.get("percent") or 0)
         q["level_least"], q["level_most"] = int(level.get("min_64") or 0), int(level.get("max_64") or 0)
+    if lum:
+        q["luminance"] = int(_first_set(lum, "amount_64", "hero_X_P_64"))
     if give:
         q["reward"], q["reward_count"] = int(give.get("weenie_Class_Id") or 0), int(give.get("stack_Size") or 1)
 
 
-def _hours(name, rows, reasons):
-    """The quest's "can be done again" from its row: (0, 1) Never, (hours x 3600, -1)."""
+def _hours(name, rows, reasons, every=False):
+    """The quest's "can be done again" from its row: (0, 1) Never, (hours x 3600, -1); "Every time" (0, -1)."""
     row = (rows or {}).get(str(name).casefold())
     if row is None:
         return 0
+    if every:
+        if (int(row.min_delta), int(row.max_solves)) == (0, -1):
+            return 0
+        reasons.append(f"The quest row {row.name} (min_Delta {row.min_delta}, max_Solves {row.max_solves}) is not "
+                       f"one the builder writes for \"Every time\": (0, -1).")
+        return None
     if int(row.min_delta) == 0 and int(row.max_solves) == 1:
         return 0
     if int(row.max_solves) == -1 and int(row.min_delta) > 0 and int(row.min_delta) % 3600 == 0:
@@ -664,6 +931,15 @@ def _hours(name, rows, reasons):
     reasons.append(f"The quest row {row.name} (min_Delta {row.min_delta}, max_Solves {row.max_solves}) is not "
                    f"one the builder writes: \"Never\" is (0, 1), \"After N hours\" (N x 3600, -1).")
     return None
+
+
+def _gated(by, gate, q):
+    """A level gate read: its level and the line below it into `q`; the quest its TestSuccess asks ("" for
+    none). Whether it is the builder's gate (its name, no top, nothing else in its sets) is `build`'s check."""
+    ts = _branch_of(by, C_TSUCCESS, gate.get("message"))
+    q["level"] = gate.get("min")
+    q["below"] = _tell(_branch_of(by, C_TFAILURE, gate.get("message")))
+    return ((_first(ts, A_INQ_QUEST) or {}).get("message") or "") if ts is not None else ""
 
 
 def _derive(w, rows, reasons):
@@ -708,13 +984,17 @@ def _derive(w, rows, reasons):
             last = es.actions[-1] if es.actions else {}
             if last.get("type") == A_INQ_QUEST:
                 check = last.get("message") or ""
+            elif last.get("type") == A_INQ_INT and last.get("stat") == I_LEVEL:
+                check = _gated(by, last, d["quest"])
         d["click"]["lines"] = lines
         d["click"]["random"] = len(use) > 1
     q = d["quest"]
     refuse = by.get(C_REFUSE, [])
     if refuse:
         es = refuse[0]
-        name = (_first(es, A_INQ_QUEST) or {}).get("message") or ""
+        gate = _first(es, A_INQ_INT)
+        name = _gated(by, gate, q) if gate is not None and gate.get("stat") == I_LEVEL else \
+            (_first(es, A_INQ_QUEST) or {}).get("message") or ""
         if not use:
             d["click"]["turn"] = bool(es.actions) and es.actions[0].get("type") == A_TURN
         test = name + "Brought"
@@ -723,13 +1003,23 @@ def _derive(w, rows, reasons):
                  count=int(owns.get("stack_Size") or 1), again=_tell(_branch_of(by, C_QSUCCESS, name)),
                  took=_tell(_branch_of(by, C_TSUCCESS, test)), too_few=_tell(_branch_of(by, C_TFAILURE, test)))
         _rewards_of(_branch_of(by, C_TSUCCESS, test), q)
+    elif by.get(C_GIVE):                    # "Every time": the Give set stamps the quest (module docstring)
+        es = by[C_GIVE][0]
+        name = (_first(es, A_STAMP) or {}).get("message") or ""
+        if not use:
+            d["click"]["turn"] = bool(es.actions) and es.actions[0].get("type") == A_TURN
+        q.update(kind=BRING, every=True, name=name, item=int(es.fields.get("weenie_Class_Id") or 0), count=1,
+                 took=_tell(es))
+        _rewards_of(es, q)
     elif check:
         name = check
         q.update(name=name, again=_tell(_branch_of(by, C_QSUCCESS, name)))
         fail = _branch_of(by, C_QFAILURE, name)
         solves = _first(fail, A_INQ_SOLVES) if fail is not None else None
         inq = _first(fail, A_INQ_QUEST) if fail is not None else None
-        if solves is not None:
+        if _paired(by, name, fail, solves, q, d):
+            pass
+        elif solves is not None:
             n = int(solves.get("min") or 0)
             kills = counter_name(name)
             top, mid = f"{kills}@{n}", f"{kills}@1-{n - 1}"
@@ -757,11 +1047,46 @@ def _derive(w, rows, reasons):
         reasons.append(f"The quest name \"{name}\" is not one word of letters and digits, as the builder "
                        f"writes one.")
         return None, name
-    hours = _hours(name, rows, reasons)
+    hours = _hours(name, rows, reasons, q.get("every"))
     if hours is None:
         return None, name
     q["hours"] = hours
     return d, name
+
+
+def _paired(by, name, fail, solves, q, d):
+    """A quest's giver or finisher read ("A second NPC"): True, the fields into `q` (and `d["finishes"]` for
+    the finisher); False for any other shape. The giver alone cannot tell Talk to me from Kill the boss (it
+    reads as Talk to me) nor its kills: the reader joins it to its finisher, which tells them
+    (`core.encounter.quests`). Whether the sets are exactly the builder's is `build`'s check."""
+    started, label = started_name(name), _started_label(name)
+    if fail is not None and any(a.get("type") == A_STAMP and a.get("message") == started for a in fail.actions):
+        q.update(kind=TALK_TO, finisher=PENDING, start=_tell(fail))            # the giver of a talk or boss quest
+        return True
+    if solves is None or solves.get("message") != label:
+        return False
+    lf, ls = _branch_of(by, C_QFAILURE, label), _branch_of(by, C_QSUCCESS, label)
+    if lf is not None and any(a.get("type") == A_STAMP and a.get("message") == started for a in lf.actions):
+        q.update(kind=KILL, finisher=PENDING, start=_tell(lf), not_yet=_tell(ls))     # the giver of a kill task
+        return True
+    d["finishes"] = True
+    q.update(finisher=PENDING, go_see=_tell(lf))
+    top = _first(ls, A_INQ_SOLVES) if ls is not None else None
+    flag = _first(ls, A_INQ_QUEST) if ls is not None else None
+    if top is not None:
+        n = int(top.get("min") or 0)
+        t = top.get("message") or ""
+        q.update(kind=KILL, kills=n, done=_tell(_branch_of(by, C_QSUCCESS, t)),
+                 not_yet=_tell(_branch_of(by, C_QFAILURE, t)))
+        _rewards_of(_branch_of(by, C_QSUCCESS, t), q)
+    elif flag is not None:
+        f = flag.get("message") or ""
+        q.update(kind=BOSS, done=_tell(_branch_of(by, C_QSUCCESS, f)), not_yet=_tell(_branch_of(by, C_QFAILURE, f)))
+        _rewards_of(_branch_of(by, C_QSUCCESS, f), q)
+    else:
+        q.update(kind=TALK_TO, done=_tell(ls))
+        _rewards_of(ls, q)
+    return True
 
 
 def describe(w, rows=None, names=None, props=True, wide=False):
@@ -790,7 +1115,7 @@ def _describe(w, rows, names, props):
     if d is None:
         return out
     built = build(d, names)
-    if d["mode"] == QUEST and not built.quests:
+    if d["mode"] == QUEST and not built.quests and not (d.get("finishes") and built.emotes):
         out.reasons += built.missing
         return out
     have = {}
@@ -873,7 +1198,8 @@ def same(a, b, names=None):
 
 # the single fields a screen of the narrow format shows, and the pattern's role each reads
 VIEW_KIND = {P.TALK_TO: TALK_TO, P.FLAG: TALK_TO, P.BRING: BRING, P.GIVE: BRING, P.GIVE_ALWAYS: BRING,
-             P.KILL: KILL, P.KILL_ONE: KILL, P.BOSS: BOSS, P.KILL_COUNT: KILL, P.KILL_COUNT_GATED: KILL}
+             P.KILL: KILL, P.KILL_ONE: KILL, P.BOSS: BOSS, P.KILL_COUNT: KILL, P.KILL_COUNT_GATED: KILL,
+             P.ACCEPT: BRING}
 TEXT_ROLES = {P.TALK_TO: {"again": "again", "first": "first"},
               P.FLAG: {"again": "done", "first": "not_done"},
               P.BRING: {"again": "again", "took": "took", "too_few": "too_few"},
@@ -883,10 +1209,12 @@ TEXT_ROLES = {P.TALK_TO: {"again": "again", "first": "first"},
               P.KILL_ONE: {"again": "again", "start": "start", "done": "done"},
               P.BOSS: {"again": "again", "start": "start", "done": "done"},
               P.KILL_COUNT: {"again": "again", "start": "start", "not_yet": "not_yet", "done": "done"},
-              P.KILL_COUNT_GATED: {"again": "again", "start": "start", "not_yet": "not_yet", "done": "done"}}
+              P.KILL_COUNT_GATED: {"again": "again", "start": "start", "not_yet": "not_yet", "done": "done"},
+              P.ACCEPT: {}}
 _QUEST_VIEW = ("kind", "name", "hours", "item", "count", "took", "too_few", "first", "kills", "start", "not_yet",
-               "done", "again", "reward", "reward_count", "xp", "xp_shared", "level_xp", "level_least", "level_most")
-REWARD_FIELDS = ("reward", "reward_count", "xp", "xp_shared", "level_xp", "level_least", "level_most")
+               "done", "again", "reward", "reward_count", "xp", "xp_shared", "level_xp", "level_least", "level_most", "luminance")
+REWARD_FIELDS = ("reward", "reward_count", "xp", "xp_shared", "level_xp", "level_least", "level_most",
+                 "luminance")
 _LINE_TYPES = frozenset(P.ROW_KINDS[k] for k in P.LINE_KINDS)
 _XP_TYPES = (A_NOSHARE_XP, P.ROW_KINDS["xp"])
 # the player quest writes that need a row of their own (an EraseQuest alone needs none)
@@ -972,11 +1300,18 @@ def _xp_rows(s):
 def _xp_of(s):
     """The Reward section's XP fields read from reward set `s` (`_xp_rows`)."""
     xp, level = _xp_rows(s)
+    lum = _lum_row(s["actions"]) if s else None
     return {"xp": int(_first_set(xp, "amount_64", "amount")) if xp else 0,
             "xp_shared": bool(xp) and xp.get("type") == A_SHARED_XP,
             "level_xp": float(level.get("percent") or 0) if level else 0.0,
             "level_least": int(_first_set(level, "min_64", "min")) if level else 0,
-            "level_most": int(_first_set(level, "max_64", "max")) if level else 0}
+            "level_most": int(_first_set(level, "max_64", "max")) if level else 0,
+            "luminance": int(_first_set(lum, "amount_64", "hero_X_P_64")) if lum else 0}
+
+
+def _lum_row(acts):
+    """The first luminance row (AwardLuminance) of a reward set's actions, or None."""
+    return next((a for a in acts if a.get("type") == A_LUMINANCE), None)
 
 
 def _first_set(a, *cols):
@@ -1020,6 +1355,14 @@ def _set_xp(acts, was, now):
                        display=False)
             xp, _l = _xp_rows({"actions": acts})
             acts.insert(acts.index(xp) + 1 if xp is not None else give_at(), row)
+    if now.get("luminance", 0) != was.get("luminance", 0):
+        lum, amount = _lum_row(acts), int(now.get("luminance") or 0)
+        if lum is not None and amount > 0:
+            lum["amount_64"] = amount               # read before HeroXP64 (EmoteManager.cs:138)
+        elif lum is not None:
+            acts.remove(lum)
+        elif amount > 0:
+            acts.insert(give_at(), P.new_row("luminance", amount=amount))    # after the XP, before the item
 
 
 def _renumber_if_needed(acts):
@@ -1119,7 +1462,7 @@ def flag_of(d):
 
 def _new_set(part, role):
     """A set for a role the part does not have yet (one with no control action)."""
-    spec = next(x for x in P.PATTERNS[part["kind"]][1] if x[0] == role)
+    spec = next(x for x in P.spec_of(part) if x[0] == role)
     cat, slot = spec[1]
     s = {"role": role, "fields": {c: None for c in SET_COLUMNS}, "actions": []}
     s["fields"].update(category=cat, probability=1, quest=part["asks"][slot])
@@ -1510,7 +1853,7 @@ def reward_set(d, i):
 
 
 def part_reward(d, i):
-    """Part i's Reward section: {"xp", "xp_shared", "level_xp", "level_least", "level_most"}
+    """Part i's Reward section: {"xp", "xp_shared", "level_xp", "level_least", "level_most", "luminance"}
     read from its reward set's first fixed XP row and first XP by level row, or None when
     its pattern rewards in no reply (a quest done elsewhere)."""
     try:
@@ -1588,7 +1931,7 @@ def missing_roles(part):
     """The roles of part `part`'s pattern that hold no control action and that it has no
     set for (a reply with nothing to say): a screen offers them empty, to be filled."""
     have = {s["role"] for s in part["sets"]}
-    return [role for role, where, ctls in P.PATTERNS[part["kind"]][1]
+    return [role for role, where, ctls in P.spec_of(part)
             if not ctls and where != P.ROOT and role not in have]
 
 

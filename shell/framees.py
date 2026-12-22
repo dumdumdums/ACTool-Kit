@@ -139,6 +139,13 @@ class FrameEs:
         self.say(ES_MADE.format(file=name, folder=folder, made=ES_MADE_FOLDER if made else ""))
         return tid
 
+    def explorer_note(self, owner, title):
+        """The line under an empty Explorer folder double-clicked: what its part offers there (`note_double(host)`;
+        Landblocks asks which landblock to open, 5c). What it did: its tab's id, or None."""
+        source = next((src for o, t, src in self.explorer.parts if o == owner and t == title), None)
+        fn = getattr(source, "note_double", None)
+        return fn(self) if fn is not None else None
+
     def explorer_rows(self, owner, path, wcid=None):
         """A right click on a weenie in the Explorer: what the author's part offers
         (`menu_rows(path, host)`: for the weenies, Open, Duplicate, Rename\u2026, Delete and

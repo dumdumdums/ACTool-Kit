@@ -12,10 +12,11 @@ silently editable as raw numbers.
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QBrush, QColor
+from PySide6.QtGui import QBrush, QColor, QFontMetrics
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QLabel, QPushButton, QSplitter, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from core import rightclick, settings
+from core import rightclick, roomy, settings
+from core.counting import counted
 from core.theme import DIM
 from core.flagpicker import FlagEdit, put as put_flags
 from core.flags import is_flag_enum, read as read_flags
@@ -23,6 +24,8 @@ from core.propmeta import enum_choices
 from core.search import attach_search, resolve_combo
 from core.weenie import bodyinfo, createmeta, spellmeta
 from core.weenie.csfmt import enum_get_name
+from core import theme
+from .common import commit_open
 from .info import body_info, create_info, position_info, spell_info
 from .locpaste import paste_into
 from .pagetext import PageText, one_line
@@ -69,6 +72,7 @@ class TableSpec:
 TYPED_BRUSH = QBrush(QColor(255, 200, 60, 48))
 
 _WIDTH_ENUM = 170
+HEAD_ROOM = 16                     # the padding and line of a heading, both sides (`core/theme.py`: 4 and 1), and some air
 _WIDTH = {OWNER: 85, DERIVED: 150, TEXT: 260, PERCENT: 80, EFFECTIVE: 90,
           DROP: 90, BOOL: 70, HEX: 100}
 
@@ -211,15 +215,16 @@ class Grid(QWidget):
         for i, c in enumerate(spec.columns):
             self.table.setColumnWidth(i, _WIDTH.get(c.kind, _WIDTH_ENUM
                                                     if _enum(c.kind) else 90))
+        born = [self.table.columnWidth(i) for i in range(len(spec.columns))]
         key = "panel.weenie.cols." + spec.table + (".lower" if spec.lower else "")
         settings.restore_header(self.table.horizontalHeader(), key)
+        self._fit_headings(born)
         self.table.horizontalHeader().sectionResized.connect(
             lambda *_a: settings.keep_header(self.table.horizontalHeader(), key))
 
         self.heading = QLabel(f"<b>{spec.title}</b>")
         self.count = QLabel("")
-        self.hint = QLabel("")
-        self.hint.setStyleSheet(f"color: {DIM};")
+        self.hint = theme.secondary(QLabel(""))
         self.warn = QLabel("")          # the Creates tab: a creature that wears and has no pack
         self.warn.setWordWrap(True)
         self.warn.hide()
@@ -235,8 +240,6 @@ class Grid(QWidget):
         bar.addWidget(self.count)
         bar.addWidget(self.hint)
         bar.addStretch(1)
-        if spec.note:
-            bar.addWidget(QLabel(spec.note))
         if spec.info:
             self.info = QPushButton("Info")
             self.info.setToolTip("What these numbers mean, for this weenie")
@@ -245,7 +248,7 @@ class Grid(QWidget):
         if spec.picker:
             label, opener = spec.picker
             self.pick = QPushButton(label)
-            self.pick.clicked.connect(lambda _c=False, f=opener: f(self))
+            self.pick.clicked.connect(lambda _c=False, f=opener: (self.commit_open(), f(self)))
             self._editing.append(self.pick)
             bar.addWidget(self.pick)
         bar.addWidget(add)
@@ -257,12 +260,28 @@ class Grid(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 2, 0, 0)
         lay.addLayout(bar)
+        if spec.note:                 # a line of its own: beside the buttons it made the whole weenie tab
+            note = roomy.loose(QLabel(spec.note))        # wider than its room with the Inspector open
+            note.setWordWrap(True)
+            lay.addWidget(note)
         lay.addWidget(self.warn)
         lay.addWidget(self.table, 1)
         # a right click on a row: Remove selected (hidden where the rows are the upper
         # table's), and Info, which needs no row (core/rightclick.py)
         rightclick.attach(self.table, lambda hit: ([self.remove_b] if hit is not None else [])
                           + ([None, self.info] if hasattr(self, "info") else []))
+
+    def _fit_headings(self, born):
+        """Every heading readable whole: a column narrower than its own words, measured in the font they
+        are drawn in (bold, as a header draws them over what is picked), is made as wide as they need. One
+        he dragged keeps the width he gave it: only a width the column was born with (`born`) is changed."""
+        f = self.table.horizontalHeader().font()
+        f.setBold(True)
+        words = QFontMetrics(f)
+        for i, c in enumerate(self.spec.columns):
+            need = words.horizontalAdvance(c.heading) + HEAD_ROOM
+            if self.table.columnWidth(i) == born[i] < need:
+                self.table.setColumnWidth(i, need)
 
     def set_editable(self, on):
         """Off for a weenie only looked at: no cell edits, no Add, Remove or picker;
@@ -347,7 +366,7 @@ class Grid(QWidget):
                     self.table.setItem(i, c, item)
         finally:
             self._loading = False
-        self.count.setText(f"{len(rows)} row(s)")
+        self.count.setText(f"{counted(len(rows), 'row')}")
         self.say("")
         self._warn()
         if not _sibling:              # the same rows are shown in a second table
@@ -450,10 +469,16 @@ class Grid(QWidget):
         self.panel._touch()
         self.refresh()
 
+    def commit_open(self):
+        """The editor open in this table, or in one over the same rows, is committed first
+        (`common.commit_open`): the buttons below fill every one of them again."""
+        commit_open(self.table, *(g.table for g in self.siblings))
+
     def add_row(self):
         w = self.panel.weenie
         if w is None:
             return False
+        self.commit_open()
         rows = w.tables.setdefault(self.spec.table, [])
         row = dict(self.spec.new_row, object_Id=w.class_id)
         key = self.spec.numbered
@@ -470,6 +495,7 @@ class Grid(QWidget):
         w = self.panel.weenie
         if w is None:
             return False
+        self.commit_open()
         picked = sorted({i.row() for i in self.table.selectedItems()}, reverse=True)
         if not picked:
             return False

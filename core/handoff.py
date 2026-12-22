@@ -63,15 +63,25 @@ which the application creates once and passes to every panel as the
                         said = handoff.send_new_npc({"quest": "FindTheCrystal", "project": "MyProject"})
     the NPC Builder     said = handoff.send_npc_made({"wcid": 900101, "path": "...", "name": "Ama"})
                         said = handoff.send_npc_made({"cancelled": True})
+    the shell           handoff.accept_new_weenie_for(self.new_weenie_for)   # a role card's New…
+    a Quest tab         said = handoff.send_new_weenie_for({"role": "item", "kinds": ("Items",), "quest": "Q",
+                                                            "project": "MyProject"}, self.npc_made, shows="encounters:3")
     Encounters' Complex Encounter and Quest builder pages
                         said = handoff.send_to_place({"project": "MyProject", "group": core.toplace.Group.blob()})
     the Landblock editor    got = handoff.fetch_open_encounter()    # a Group's blob, or a sentence
     the shell           handoff.accept_open_quest(self.quest_row_sent)     # a Quest row tab (step 7)
     a Quest tab, a Scripted fight tab    said = handoff.send_open_quest(".../quests/FindTheCrystal.sql")
+    the shell           handoff.accept_close_tab(self.close_tab)           # a tab closing itself
+    a Scripted fight tab's form    closed = handoff.send_close_tab(its tab id)   # Cancel; False when it stayed open
     the shell           handoff.accept_open_event(self.event_sent)         # an Event tab (step 7)
     the Events and signals tab    said = handoff.send_open_event(".../events/HoshWaveOne.sql")
     the shell           handoff.accept_open_recipe(self.recipe_sent)   # a Recipe tab (step 9)
     a weenie tab's References    said = handoff.send_open_recipe(".../recipes/7001 Pie.sql")
+    the shell           handoff.accept_open_landblock_tab(self.landblock_sent)   # a landblock tab (the Plan's Other things)
+    the Plan tab        said = handoff.send_open_landblock_tab(".../landblocks/A9B4.sql")
+    the Plan tab        handoff.accept_make_all(self.make_all)      # its Make all not made (N)
+    the Home tab        made = handoff.send_make_all()              # the Plan shown, its Make all done
+                        said = handoff.open_panel("plan")           # a panel opened whole, shown by its id
     the shell           handoff.accept_open_treasure(self.treasure_sent)   # a Treasure table tab (step 8)
     a weenie tab's References    said = handoff.send_open_treasure(".../treasurewield/Wielded 9001.sql", by={"wcid": 5772, "name": "...", "path": "..."})
     the shell           handoff.accept_open_library(self.library_sent)   # the Library's items (step 13)
@@ -91,15 +101,21 @@ which the application creates once and passes to every panel as the
 "New NPC" is the Quest builder's: a new NPC's tab is opened (the shell's) with a
 blank NPC made "for" the quest named, and when that NPC is saved it is sent back to the Quest
 builder, which is shown (the Quest tab that asked, or the Encounters panel) and takes it as the
-quest's NPC; Cancel there sends back that none was made. Since step 7 of the window's rebuild
+quest's NPC; Cancel there sends back that none was made, and closing its tab unsaved sends that it was closed (the
+shell's, `made_waiting`). A role card's New… is the same answer for a weenie: the
+shell's New weenie window, the weenie it makes opened as a tab and, written, sent back the same way to the
+Quest tab that asked (`send_new_weenie_for`), at once, so an NPC waiting for another Quest tab still goes
+there. Since step 7 of the window's rebuild
 nothing here opens the whole NPC Builder panel: it is no longer in the panel list. Whether the NPC Builder is installed at all is the shell's to say
 (`set_installed`), so the button can be greyed with a reason before it is pressed.
 
 "Place in the Landblock editor…"
 is the Complex Encounter and Quest builder pages': what the encounter or quest shown needs
 standing in the world (`core.toplace`, worked out by the page) goes to a landblock tab's
-To place (the one shown last, shown with To place's heading; with none open the line says to
-open one). Its "Load ▸ What Complex Encounter has open" asks the other way: the Scripted
+To place (the one shown last, shown with To place's heading). With none open the shell asks which
+landblock to open (`core/landblock/landblockpick.py`, 5c), opens it and puts the
+encounter there; Cancel opens nothing and the line says where a landblock is opened
+(NO_LANDBLOCK_CHOSEN). Its "Load ▸ What Complex Encounter has open" asks the other way: the Scripted
 fight tab shown last. Both carry plain data, never a panel's objects.
 
 **Step 14 of the window's rebuild, piece 1: no hand-off opens, or needs, a whole
@@ -154,14 +170,14 @@ failing: the Weenie panel is only built the first time it is opened.
 """
 import weakref
 
-NO_RECEIVER = "Open the Weenie panel and a weenie first"
+NO_RECEIVER = "Open a weenie in a tab first"
 NO_MODELS = "The Appearance editor could not be opened"
 NO_ICONS = "The icon viewer could not be opened"
-NO_WEENIE_PANEL = "The Weenie panel could not be opened to show that weenie"
+NO_WEENIE_PANEL = "That weenie's tab could not be opened"
 NO_WEENIE_TAB = "The window could not open a weenie's tab to show these emotes"
 NO_WEENIE_WINDOWS = "The window could not open the New weenie or Rename… window"
-NO_PROJECTS = "The Project panel could not be opened to make a project"
-NO_PROJECT_FOLDERS = "The Project panel could not be opened to change a project's folders"
+NO_PROJECTS = "The Project tab could not be opened to make a project"
+NO_PROJECT_FOLDERS = "The Project tab could not be opened to change a project's folders"
 NO_HISTORY = "GitHub for projects is not available here, so a file's history cannot be shown"
 # the menu bar's Project ▸ Project folders rows: (key, words, tooltip). The shell shows them and the
 # Project panel does them (`send_folder_action`); the panel's own Folders drop-down is gone.
@@ -176,22 +192,28 @@ FOLDER_ROWS = (
      "folder, as they are or sorted into the sub folders AC Toolkit makes; shown before anything moves"),
 )
 NO_NEW_NPC = "The window could not open a new NPC's tab"
-NO_QUEST_BUILDER = "The Quest builder could not be opened to take the NPC"
+NO_QUEST_BUILDER = "The Quest tab could not be opened to take the NPC"
 NO_QUEST_EDITOR = "The window could not open that quest file as a Quest row tab"
 NO_EVENT_EDITOR = "The window could not open that event file as an Event tab"
 NO_RECIPE_EDITOR = "The window could not open that recipe file as a Recipe tab"
+NO_LANDBLOCK_TAB_EDITOR = "The window could not open that landblock file as a landblock tab"
 NO_TREASURE_EDITOR = "The window could not open that treasure table's file as a Treasure table tab"
 NO_LIBRARY = "The window could not open that from the Library"
+NO_PANEL = "The window could not show the {pid} tab"
+NO_PLAN = "The Plan tab could not be opened to make its rows"
 NO_COPY_RECEIVER = "The window could not make a project copy of that"
 NOT_SAVED_GONE = "its tab is closed"     # `send_save_weenie` with no tab to save
 USE_CANCELLED = "Not put on any weenie"       # `send_use_on_weenies`: the window asked which and was cancelled
 NO_ENCOUNTER = "No Scripted fight tab is open: open one (Explorer \u25b8 Scripted fights) with its encounter written"
-NO_LANDBLOCK_TAB = ("No landblock tab is open to take it: open a landblock (Explorer \u25b8 Landblocks), then press "
-                    "Place in the Landblock editor\u2026 again")
+NO_LANDBLOCK_TAB = ("No landblock tab is open to take it: open a landblock (Library \u25b8 Base ACE, type the "
+                    "landblock's number; or Explorer \u25b8 Landblocks), then press Place in the Landblock editor\u2026 again")
+NO_LANDBLOCK_CHOSEN = ("Not placed: no landblock was chosen. A landblock also opens from Library \u25b8 Base ACE (type the "
+                       "landblock's number) or Explorer \u25b8 Landblocks; then press Place in the Landblock editor\u2026 again")
 MODELS = "models"
 PROJECTS = "projects"
 NPCS = "npcs"
 PLACEMENT = "placement"
+PLAN = "plan"
 
 
 class Handoff:
@@ -212,11 +234,15 @@ class Handoff:
         self._new_npc = None
         self._npc_made = None
         self._npc_made_shows = ""
+        self._made_open = False         # an ask of `accept_npc_made` not yet answered
+        self._new_for = None            # the shell's, the New weenie window for a Quest tab's role
         self._installed = None
         self._opener = None
         self._open_quest = None
+        self._close_tab = None
         self._open_event = None
         self._open_recipe = None
+        self._open_landblock_tab = None
         self._open_treasure = None
         self._open_library = None
         self._copy_library = None
@@ -229,6 +255,7 @@ class Handoff:
         self._tab_call = None           # the shell's, the weenie tab shown last asked a thing
         self._to_place_tab = None       # the shell's, a landblock tab's To place
         self._encounter_tab = None      # the shell's, the Scripted fight tab shown last
+        self._make_all = None           # the Plan tab's Make all not made (N) (the Home tab's button)
 
     # ---- the weenie a look, layers or a question goes to (step 14 of the window's rebuild) ----
     def provide_weenie_tab_call(self, method):
@@ -460,16 +487,17 @@ class Handoff:
         "New project…" does, and returns nothing or a sentence."""
         self._new_project = weakref.WeakMethod(method)
 
-    def send_new_project(self):
+    def send_new_project(self, tail=""):
         """The Project menu's "New project…": show the Project panel, building it the
-        first time, and do what its own "New project…" does. Says so when it cannot."""
+        first time, and do what its own "New project…" does. Says so when it cannot. With
+        `tail` (Home's pointer on) the panel adds it to its line and returns the line."""
         opener = self._opener() if self._opener else None
         if opener is not None:
             opener(PROJECTS)
         fn = self._new_project() if self._new_project else None
         if fn is None:
             return NO_PROJECTS
-        return fn() or ""
+        return (fn(tail) if tail else fn()) or ""
 
     def accept_weenie_windows(self, new, rename):
         """The shell's: `new(path or None)` opens the New weenie window (with that weenie to
@@ -556,15 +584,27 @@ class Handoff:
         return fn({"quest": str(req.get("quest") or ""), "project": str(req.get("project") or "")})
 
     def accept_npc_made(self, method, shows=""):
-        """Register a bound method taking what `send_npc_made` sends and returning what it did.
-        `shows`: what the window shows before it is sent - the Quest tab that asked (its tab id); ""
-        shows nothing first (step 14 took out the whole Encounters panel)."""
+        """Register a bound method taking what `send_npc_made` sends and returning what it did: the
+        one answer of "made for a quest", an NPC's or a weenie's (`send_new_weenie_for`). `shows`: what
+        the window shows before it is sent - the Quest tab that asked (its tab id); "" shows nothing
+        first (step 14 took out the whole Encounters panel). From now until it is answered it waits
+        (`made_waiting`)."""
         self._npc_made = weakref.WeakMethod(method)
         self._npc_made_shows = str(shows or "")
+        self._made_open = True
+
+    accept_made = accept_npc_made
+
+    def made_waiting(self):
+        """Whether an ask is waiting for its answer (`accept_npc_made` given, `send_npc_made` not yet sent):
+        the shell's, so closing the tab that was to answer it sends that it was closed."""
+        return self._made_open and self._npc_made is not None and self._npc_made() is not None
 
     def send_npc_made(self, made):
-        """The NPC made for a quest, saved - {"wcid", "path", "name"} - or {"cancelled":
-        True}: sent back to the Quest builder, showing it first (the Quest tab that asked)."""
+        """What was made for a quest, saved - {"wcid", "path", "name"} - or {"cancelled": True}, with
+        "closed": True when its tab was closed unsaved: sent back to the Quest builder, showing it first (the
+        Quest tab that asked)."""
+        self._made_open = False
         opener = self._opener() if self._opener else None
         if opener is not None and self._npc_made_shows:
             opener(self._npc_made_shows)
@@ -572,8 +612,31 @@ class Handoff:
         if fn is None:
             return NO_QUEST_BUILDER
         if made.get("cancelled"):
-            return fn({"cancelled": True})
+            return fn({"cancelled": True, "closed": True} if made.get("closed") else {"cancelled": True})
         return fn({"wcid": int(made["wcid"]), "path": str(made.get("path") or ""), "name": str(made.get("name") or "")})
+
+    send_made = send_npc_made
+
+    def accept_new_weenie_for(self, method):
+        """The shell's: `method(req)` opens the New weenie window for a Quest tab's role ({"role", "kinds", "quest",
+        "project"}), opens the weenie made as its tab, and answers through `send_made` before it returns. What it
+        did, in words."""
+        self._new_for = weakref.WeakMethod(method)
+
+    def send_new_weenie_for(self, req, back, shows=""):
+        """A Quest tab's New… on a role card: the shell's New weenie window, its weenie handed back to `back` (the
+        page that asked; `shows` its tab) as `send_made` hands an NPC. The answer comes before this returns, so an
+        NPC still waiting for another tab keeps waiting for it. Says so when nothing takes it."""
+        fn = self._new_for() if self._new_for else None
+        if fn is None:
+            return NO_WEENIE_WINDOWS
+        kept = (self._npc_made, self._npc_made_shows, self._made_open)
+        self.accept_made(back, shows)
+        try:
+            return fn({"role": str(req.get("role") or ""), "kinds": tuple(req.get("kinds") or ()),
+                       "quest": str(req.get("quest") or ""), "project": str(req.get("project") or "")}) or ""
+        finally:
+            self._npc_made, self._npc_made_shows, self._made_open = kept
 
     def accept_to_place_tab(self, method):
         """Register the shell's bound method taking {"project": its name, "group": a
@@ -584,8 +647,12 @@ class Handoff:
     def send_to_place(self, req):
         """Hand what an encounter or a quest needs standing to To place: the shell's landblock tab
         (step 14; the whole Landblock editor that took it before went in step 14's pruning). No
-        panel is opened for it. With nothing to take it, NO_LANDBLOCK_TAB."""
+        panel is opened for it. With no shell to take it, NO_LANDBLOCK_TAB (the shell itself asks which landblock
+        to open when no landblock tab is open)."""
         got = {"project": str(req.get("project") or ""), "group": dict(req.get("group") or {})}
+        lb = req.get("landblock")
+        if isinstance(lb, int) and not isinstance(lb, bool):
+            got["landblock"] = lb       # a Scripted fight's Where: that landblock's tab, opened or shown, not asked
         shell = self._to_place_tab() if self._to_place_tab else None
         if shell is None:
             return NO_LANDBLOCK_TAB
@@ -617,6 +684,19 @@ class Handoff:
             return NO_QUEST_EDITOR
         return fn(str(path))
 
+    def accept_close_tab(self, method):
+        """Register the frame's own close path (its tab's x button), a bound method taking a tab id and
+        returning whether the tab closed. It asks what that path asks (the unsaved-changes question)."""
+        self._close_tab = weakref.WeakMethod(method)
+
+    def send_close_tab(self, tab_id):
+        """A tab asks the frame to close it, through the frame's own close path. Whether the tab closed; False when nothing
+        takes it, so the caller does what it did before."""
+        fn = self._close_tab() if self._close_tab else None
+        if fn is None or not tab_id:
+            return False
+        return bool(fn(tab_id))
+
     def accept_open_event(self, method):
         """Register a bound method taking an event file's path, opening it as an Event tab (the
         shell's, step 7) and returning what it did, in words."""
@@ -642,6 +722,41 @@ class Handoff:
         fn = self._open_recipe() if self._open_recipe else None
         if fn is None:
             return NO_RECIPE_EDITOR
+        return fn(str(path))
+
+    def open_panel(self, pid):
+        """Show a panel opened whole by its id ("plan", "projects"), building it the first time (the shell's
+        opener): "" when it is shown, else why not (the Home tab's Open the plan and Manage projects…)."""
+        opener = self._opener() if self._opener else None
+        if opener is None or not opener(pid):
+            return NO_PANEL.format(pid=pid)
+        return ""
+
+    def accept_make_all(self, method):
+        """Register the Plan tab's bound method doing its own Make all not made (N), with its warning for the
+        rows whose Starts from is not picked yet; it returns how many it made. Held weakly."""
+        self._make_all = weakref.WeakMethod(method)
+
+    def send_make_all(self):
+        """The Plan's Make all not made (N), from elsewhere (the Home tab's card "The plan"): the Plan tab shown,
+        built first if it is not, and its own Make all done. How many it made, or a sentence when it could not."""
+        said = self.open_panel(PLAN)
+        fn = self._make_all() if self._make_all else None
+        if said or fn is None:
+            return NO_PLAN
+        return fn()
+
+    def accept_open_landblock_tab(self, method):
+        """Register a bound method taking a landblock file's path, opening it as a landblock tab (the
+        shell's) and returning what it did, in words."""
+        self._open_landblock_tab = weakref.WeakMethod(method)
+
+    def send_open_landblock_tab(self, path):
+        """Open a landblock file as a landblock tab (the Plan's Other things tab; the Explorer's Landblocks
+        part opens the same). Says so when nothing takes it."""
+        fn = self._open_landblock_tab() if self._open_landblock_tab else None
+        if fn is None:
+            return NO_LANDBLOCK_TAB_EDITOR
         return fn(str(path))
 
     def accept_open_treasure(self, method):

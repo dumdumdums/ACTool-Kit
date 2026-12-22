@@ -47,6 +47,7 @@ import gzip
 import json
 import os
 
+from ..counting import counted
 from core import cachedwalk, filecache, safewrite
 from core.folderwalk import sql_files
 from . import meaning
@@ -276,7 +277,7 @@ def read_folders(folders, cache_root=None, should_stop=None, on_progress=None, r
             elif what == "recipe" and got[0] not in by_id and got[0] not in removed:
                 by_id[got[0]] = Entry(*got, path=path)
     gone = f"; {len(removed):,} removed by a delete-only file" if removed else ""
-    bad = f"; {len(unread):,} file(s) did not read" if unread else ""
+    bad = f"; {counted(len(unread), 'file')} did not read" if unread else ""
     said = (f"{len(by_id):,} stock recipes, from your Base ACE folder ({files:,} files in "
             f"{len(folders)} recipe folder{'s' if len(folders) != 1 else ''}{gone}{bad})")
     return Library(by_id.values(), said, removed, unread)

@@ -9,6 +9,7 @@ import os
 
 from PySide6.QtWidgets import QMessageBox
 
+from core.counting import counted
 from core import emotefiles, settings
 from core.weenie.identity import filename_matches, wcid_in_filename
 from core.weenie.drafts import stamp
@@ -249,7 +250,7 @@ class Opening:
         return True
 
     def _reading_said(self):
-        said = (f"The Weenie panel is reading {self._open_job.label}: nothing was set. "
+        said = (f"The weenie's tab is reading {self._open_job.label}: nothing was set. "
                 "Try again once it is open")
         self.status.setText(said)
         return said
@@ -338,7 +339,7 @@ class Opening:
         for other in dict.fromkeys(w for w, _t, _n in self.weenie.foreign_rows()):
             n = sum(c for w, _t, c in self.weenie.foreign_rows() if w == other)
             first = first_row_line(got.get("text") or "", other)
-            note += (f"   [{n:,} row(s) in this file are for weenie {other}: on import they are "
+            note += (f"   [{counted(n, 'row')} in this file are for weenie {other}: on import they are "
                      f"added to {other}, not to this one"
                      + (f" (first at line {first})" if first else "") + "]")
         # Tables or columns ACE's schema does not have. The file is open and editable;

@@ -309,7 +309,8 @@ def build(enc, start, *, opened=(), new=(), changed=(), placeholders=(), generat
     `stock` is {WCID: name} of ACE-World's own weenies. With `loot` off what a
     creature drops on death is not drawn: its box says how many (`drops_hidden`).
     `copies` is {WCID: stock WCID} of the project's copies of ACE's own weenies:
-    such a box says which it is a copy of. `idle` is the WCIDs of deaths
+    such a box says which it is a copy of ("copy of Base ACE's N"; of a number
+    not ACE's, a project weenie copied for a fight, "copy of the project's N"). `idle` is the WCIDs of deaths
     counters that count nothing yet (`templates.counts_nothing`): such a box
     says so, and how to tick its creatures (`IDLE`). A deaths counter's box
     says what it sends after how many deaths of what (`counter_words`).
@@ -342,7 +343,7 @@ def build(enc, start, *, opened=(), new=(), changed=(), placeholders=(), generat
             marks.append("changed")
         words = kind_words(part, kind, stock.get(wcid), enc)
         if wcid in copies:
-            words = f"copy of Base ACE's {copies[wcid]}, {words}"
+            words = f"copy of {'Base ACE' if copies[wcid] in stock else 'the project'}'s {copies[wcid]}, {words}"
         b = Box(key, wcid, parent, link, row, part.name if part is not None else stock.get(wcid, ""), kind,
                 words, how, tuple(marks),
                 part.icon if part is not None else (base_icon(wcid) if wcid in stock else None),

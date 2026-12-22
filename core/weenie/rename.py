@@ -78,6 +78,7 @@ import re
 from dataclasses import dataclass, field
 
 from core import emotefiles, readfile, safewrite
+from core.folderwalk import PLACEHOLDER, is_placeholder
 from core import projects as pj
 from core.weenie.identity import filename_for, suggest_class_name, trim_name
 from core.weenie.sqlread import COMMENT, LINE, PUNCT, STRING, WORD, parse_file, tokenize
@@ -561,8 +562,11 @@ def emote_files(refs):
 
 # ---- the weenie's own file --------------------------------------------------------------
 def target_of(path, wcid, name):
-    """Where the renamed weenie goes: the same folder, "<WCID> <Name>.sql"."""
-    return os.path.join(os.path.dirname(os.path.normpath(path)), filename_for(int(wcid), trim_name(name)))
+    """Where the renamed weenie goes: the same folder, "<WCID> <Name>.sql"; a blank placeholder's file
+    keeps its own ending, "<WCID> <Name>.placeholder" (note 44: it stays one the server does not take
+    until he edits and saves it in its weenie tab, that a rename is not that save)."""
+    ext = PLACEHOLDER if is_placeholder(path) else ".sql"
+    return os.path.join(os.path.dirname(os.path.normpath(path)), filename_for(int(wcid), trim_name(name), ext))
 
 
 def rename_file(path, name, wcid, writer, bin):

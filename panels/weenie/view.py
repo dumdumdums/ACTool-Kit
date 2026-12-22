@@ -80,7 +80,7 @@ import os
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
                                QFormLayout, QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSizePolicy,
-                               QTabWidget, QTableWidget, QVBoxLayout, QWidget)
+                               QTableWidget, QVBoxLayout, QWidget)
 
 from core import baseace
 from core import places as places_mod
@@ -102,13 +102,13 @@ from core.fileact import DISCARD, RELOAD, FileRow, changed, may_reload, offer
 from core import rightclick
 from core.iconpics import IconPictures
 from core.look3d import LookView
-from core.roomy import Flow, loose, scrolling
+from core.roomy import Flow, ListedTabs, loose, scrolling
 from .rowtab import RowTab, TABS as ROW_TABS
 from .scripttab import ScriptTab
 from .sqltab import FROM_WEENIE, SqlTab
 # The panel's other modules (this docstring says which holds what). Every name they
 # define, and every name imported above, is still answered for by `panels.weenie.view`.
-from .common import (TABS, TAB_TIPS, K, STRING_TABLE, CLOTHING_BASE, ValueDelegate, STOCK, SQL_TAB, PCAP_KIND,
+from .common import (TABS, TAB_TIPS, K, STRING_TABLE, CLOTHING_BASE, ValueDelegate, STOCK, SQL_TAB, EVERY_TAB, PCAP_KIND,
                      EDIT_TEMPLATE, EDIT_ICON, EDIT_LOOK, LOCK_TEMPLATE, OPEN_FILE, AS_TEMPLATE, NO_WEENIE, SAVE,
                      SAVE_AS, TEMPLATE_PROMPT, DRAFT_DELAY_MS, _name, TAB_UNSAVED)
 from .questions import ask_new_weenie, ask_kind, ask_keep, ask_copy, ask_es_take, ask_es_over, ask
@@ -165,7 +165,7 @@ class WeeniePanel(Header, Opening, ReadOnly, Tabs, Drafts, Looks, Saving, QWidge
         self.ask_save = lambda start: QFileDialog.getSaveFileName(
             self, "Save the new weenie as", start, "Weenie SQL (*.sql)")[0] or None
         self.ask_open = lambda start: QFileDialog.getOpenFileName(
-            self, "Open a weenie", start, "Weenie SQL (*.sql)")[0] or None
+            self, "Open a weenie", start, "Weenie SQL (*.sql *.placeholder)")[0] or None
         self._open_dir = None            # the folder "Open file…" last took a file from (this session)
         self.ask_kind = lambda guess, label_now, **more: ask_kind(self, guess, label_now, **more)
         self.ask_copy = lambda text, yes: ask_copy(self, text, yes)
@@ -235,7 +235,7 @@ class WeeniePanel(Header, Opening, ReadOnly, Tabs, Drafts, Looks, Saving, QWidge
         self.header = QLabel("No weenie open")
         self.header.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.ident = self._build_identity()
-        self.tabs = QTabWidget()
+        self.tabs = ListedTabs(EVERY_TAB)
         self.tables = {}
         self.adders = {}
         self.removers = {}               # table -> its "Remove selected" button
@@ -256,7 +256,7 @@ class WeeniePanel(Header, Opening, ReadOnly, Tabs, Drafts, Looks, Saving, QWidge
                 settings.keep_header(th, K + "cols." + tb))
 
             add = QComboBox()
-            add.setMinimumWidth(320)
+            add.setMinimumWidth(160)          # it takes the rest of its row; this is only how far it gives way
             for ty, name in available_properties(PROPERTY_OWNERS[table]):
                 add.addItem(f"{ty}  {name}", ty)
             # 403 properties on the Int tab alone, so typing has to find one; what

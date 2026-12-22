@@ -49,6 +49,7 @@ import time
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QFileDialog, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
+from core.counting import counted
 from core.fileact import FileRow
 from core import gcwindow
 from core.encounter import canvas as cv
@@ -354,7 +355,7 @@ class ScriptPane(QWidget):
                 self.edit.show_text(text)
             self.shown_text = text
             script = self.edit.recheck(self.wcid)
-            self.say(self._words or (f"{len(script.sets)} set(s) from the weenie" if text else
+            self.say(self._words or (f"{counted(len(script.sets), 'set')} from the weenie" if text else
                                      f"{self.label} has no emotes: type them here."))
             self._words = None
         self._enable()
@@ -389,12 +390,12 @@ class ScriptPane(QWidget):
         script = self.edit.recheck(self.wcid)
         name = os.path.basename(path)
         if script.errors:
-            self.say(f"Loaded {name}: {len(script.sets)} set(s), {len(script.errors)} problem(s) - nothing is "
-                     f"applied until they are mended.")
+            self.say(f"Loaded {name}: {counted(len(script.sets), 'set')}, {counted(len(script.errors), 'problem')} - "
+                     f"nothing is applied until mended.")
         elif not self.builder.apply_script():
-            self.say(f"Loaded {name}: {len(script.sets)} set(s), not applied - {self.status.text()}")
+            self.say(f"Loaded {name}: {counted(len(script.sets), 'set')}, not applied - {self.status.text()}")
         else:
-            self.say(f"Loaded {name}: {len(script.sets)} set(s), put on the weenie in the draft. Not written "
+            self.say(f"Loaded {name}: {counted(len(script.sets), 'set')}, put on the weenie in the draft. Not written "
                      f"yet; Undo takes it back.")
         self._enable()
         return True
@@ -436,7 +437,7 @@ class ScriptPane(QWidget):
         script = self.edit.recheck(self.wcid)
         if script.errors:
             self.timer.stop()
-            self.say(f"{len(script.errors)} problem(s): nothing is applied until they are mended.")
+            self.say(f"{counted(len(script.errors), 'problem')}: nothing is applied until mended.")
         elif not self.stale:
             self.timer.start()
             self.say("Typing: put on the weenie in the draft when you pause.")

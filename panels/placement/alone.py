@@ -53,6 +53,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QPlainTextEdit, QPushButton, QSizePolicy, QSplitter,
                                QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
+from core.counting import counted
 from core import newgen, placealone, placeedit, placement, rightclick, settings
 from core.roomy import Flow, Pages, narrow
 
@@ -501,12 +502,12 @@ class GeneratorAlone(QWidget):
         n = sum(1 for it in b.items if b.where_kind(it) == kind)
         if n:
             r = self.radius.value()
-            q = (f"Make the {n} row(s) placed at their own spots scattered around the "
-                 f"generator instead? Each loses its offset and its facing: the server "
+            q = (f"Make the {counted(n, 'row placed at its own spot', 'rows placed at their own spots')} scattered "
+                 f"around the generator instead? Each loses its offset and its facing: the server "
                  f"puts it anywhere up to {r:g} m from the generator."
                  if to_scatter else
-                 f"Make the {n} scattered row(s) each placed at a spot of its own "
-                 f"instead? They are laid in a ring "
+                 f"Place the {counted(n, 'scattered row')}, each at a spot of its own, "
+                 f"instead? {'It is' if n == 1 else 'They are'} laid in a ring "
                  f"{r if r > 0 else placealone.DEFAULT_RADIUS:g} m out, facing outward, "
                  f"for you to move.")
             if not self.panel.ask_yes(q):
@@ -518,7 +519,7 @@ class GeneratorAlone(QWidget):
                 placealone.to_scatter(b)
             else:
                 placealone.to_relative(b, r)
-            self.panel.say(f"{n} row(s) now " + ("scattered around the generator" if to_scatter
+            self.panel.say(f"{counted(n, 'row')} now " + ("scattered around the generator" if to_scatter
                                                  else "each at a spot of its own"))
             self._changed(None, edited=True)
             return
@@ -746,17 +747,17 @@ class GeneratorAlone(QWidget):
         if self.is_new:
             wcid, why = self.next_wcid()
             if wcid is not None:
-                to = (f". File \u25b8 Save generator writes it as WCID {wcid}, the next free number of project "
+                to = (f". File \u25b8 Save weenie writes it as WCID {wcid}, the next free number of project "
                       f"{why}, into {self.save_folder()}")
             elif why:
                 to = f". Not saved anywhere yet: {why}"
             else:
                 to = f". {self.gate_message}" if self.gate_message else ""
             return (f"A new generator, in no file yet, made as most of ACE-World's are: "
-                    f"{n} row(s){reach}{to}")
+                    f"{counted(n, 'row')}{reach}{to}")
         over = placealone.counts_note(self.opened, b.generator_rows()) if self.opened else ""
         return (f"Generator {b.generator} {self.name_of(b.generator)}, from "
-                f"{os.path.basename(self.source or '')}: {n} row(s){reach}"
+                f"{os.path.basename(self.source or '')}: {counted(n, 'row')}{reach}"
                 + (f". More than its max: {over}" if over else ""))
 
     def fit(self):
@@ -985,8 +986,8 @@ class GeneratorAlone(QWidget):
         z = self.height.value()
         self.ghosts = [((o[0], o[1], o[2] + z), r) for o, r in
                        placeedit.template_poses(self.b.anchor, self.template_offsets())]
-        self.tpl_note.setText(f"{len(self.ghosts)} row(s), each relative to the generator: "
-                              f"they move and turn with it. Shown dashed on the grid.")
+        self.tpl_note.setText(f"{counted(len(self.ghosts), 'row')}, relative to the generator, to "
+                              f"move and turn with it. Shown dashed on the grid.")
         on = self.pages.currentWidget() is self.template_page
         self.map.ghosts = [(o[0], o[1]) + placement.facing_of(*r)
                            for o, r in self.ghosts] if on else []
@@ -997,7 +998,7 @@ class GeneratorAlone(QWidget):
             self.panel.say("Pick the weenie the rows make first, in the Weenies tab")
             return
         got = self.b.add_relative(self.to_place, self.ghosts, self._like())
-        self.panel.say(f"Added {len(got)} row(s) of {self.name_of(self.to_place)} "
+        self.panel.say(f"Added {counted(len(got), 'row')} of {self.name_of(self.to_place)} "
                        f"({self.to_place}), relative to the generator")
         self._changed(got[-1] if got else None, edited=True)
 

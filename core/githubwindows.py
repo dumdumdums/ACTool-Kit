@@ -43,11 +43,13 @@ offers "Update Base ACE"; the check and the update run under `Progress` like any
 """
 from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QProgressBar, QPushButton, QVBoxLayout, QWidget)
+                               QListWidgetItem, QProgressBar, QPushButton, QVBoxLayout)
 
+from .counting import counted
 from core import github, githubhistory, githubsignin, githubsync
+from core import windowfit
 from core import gcwindow
-from core.roomy import Flow, loose
+from core.roomy import loose, wrapping_row
 
 OPEN_LETTERS = 64                  # how wide the windows open, in letters
 
@@ -140,12 +142,10 @@ class Progress(QDialog):
         self.bar = QProgressBar()
         self.bar.setRange(0, 0)
         lay.addWidget(self.bar)
-        row = QWidget()
-        flow = Flow(row)
         self.cancel_btn = QPushButton("Cancel")
         self.cancel_btn.clicked.connect(lambda _c=False: self.stop())
-        flow.addWidget(self.cancel_btn)
-        lay.addWidget(row)
+        lay.addWidget(wrapping_row(self.cancel_btn))
+        windowfit.keep_room(self)
         self.resize(_width(self, parent), self.sizeHint().height())
 
     def go(self):
@@ -195,8 +195,8 @@ class UploadWindow(QDialog):
         self.setWindowTitle(f"Upload to {repo}")
         self.changes = list(changes)
         lay = QVBoxLayout(self)
-        head = loose(QLabel(f"{len(self.changes)} file(s) differ from what {repo} holds. Untick a file to "
-                            "leave it out of this version."))
+        head = loose(QLabel(f"{counted(len(self.changes), 'file differs', 'files differ')} from what {repo} holds. "
+                            f"Untick a file to leave it out of this version."))
         head.setWordWrap(True)
         lay.addWidget(head)
         self.first = None
@@ -223,16 +223,13 @@ class UploadWindow(QDialog):
         self.status = loose(QLabel(""))
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
-        row = QWidget()
-        flow = Flow(row)
         self.upload_btn = QPushButton("Upload")
         self.upload_btn.setDefault(True)
         self.upload_btn.clicked.connect(lambda _c=False: self.take())
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(lambda _c=False: self.reject())
-        flow.addWidget(self.upload_btn)
-        flow.addWidget(cancel)
-        lay.addWidget(row)
+        lay.addWidget(wrapping_row(self.upload_btn, cancel))
+        windowfit.keep_room(self)
         self.resize(_width(self, parent), self.sizeHint().height())
 
     def chosen(self):
@@ -272,16 +269,13 @@ class NewRepoWindow(QDialog):
         self.status = loose(QLabel(""))
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
-        row = QWidget()
-        flow = Flow(row)
         ok = QPushButton("Make the repo")
         ok.setDefault(True)
         ok.clicked.connect(lambda _c=False: self.take())
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(lambda _c=False: self.reject())
-        flow.addWidget(ok)
-        flow.addWidget(cancel)
-        lay.addWidget(row)
+        lay.addWidget(wrapping_row(ok, cancel))
+        windowfit.keep_room(self)
         self.resize(_width(self, parent), self.sizeHint().height())
 
     def name(self):
@@ -339,7 +333,7 @@ class CompareWindow(QDialog):
         self.take_btn.clicked.connect(lambda _c=False: self.pick(TAKE_THEIRS))
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(lambda _c=False: self.reject())
-        lay.addWidget(_row(self.keep_btn, self.take_btn, cancel))
+        lay.addWidget(wrapping_row(self.keep_btn, self.take_btn, cancel))
         self.resize(_width(self, parent), self.sizeHint().height())
 
     def pick(self, choice):
@@ -365,19 +359,15 @@ class BaseAceWindow(QDialog):
         self.text = loose(QLabel(check.said()))
         self.text.setWordWrap(True)
         lay.addWidget(self.text)
-        row = QWidget()
-        flow = Flow(row)
         self.update_btn = None
         if check.newer():
             self.update_btn = QPushButton(UPDATE_BASE_ACE)
             self.update_btn.setDefault(True)
             self.update_btn.clicked.connect(lambda _c=False: self.accept())
-            flow.addWidget(self.update_btn)
         close = QPushButton("Cancel" if check.newer() else "Close")
         close.clicked.connect(lambda _c=False: self.reject())
-        flow.addWidget(close)
         self.close_btn = close
-        lay.addWidget(row)
+        lay.addWidget(wrapping_row(*([self.update_btn] if self.update_btn is not None else []), close))
         self.resize(_width(self, parent), self.sizeHint().height())
 
 
@@ -415,14 +405,6 @@ def _words(text):
     return label
 
 
-def _row(*buttons):
-    row = QWidget()
-    flow = Flow(row)
-    for b in buttons:
-        flow.addWidget(b)
-    return row
-
-
 class HistoryWindow(QDialog):
     """The uploads, newest first, and the files the one picked changed. `host` is the
     Project panel: `run_job`, `github_file_history(path)` and `github_step_back(upload)`.
@@ -456,11 +438,12 @@ class HistoryWindow(QDialog):
         self.older_btn.clicked.connect(lambda _c=False: self.older())
         close = QPushButton("Close")
         close.clicked.connect(lambda _c=False: self.reject())
-        lay.addWidget(_row(self.file_btn, self.back_btn, self.older_btn, close))
+        lay.addWidget(wrapping_row(self.file_btn, self.back_btn, self.older_btn, close))
         self.add(uploads, more_left)
         if self.list.count():
             self.list.setCurrentRow(0)
         self._buttons()
+        windowfit.keep_room(self)
         self.resize(_width(self, parent), max(self.sizeHint().height(), 420))
 
     def add(self, uploads, more_left):
@@ -556,13 +539,14 @@ class FileHistoryWindow(QDialog):
         self.older_btn.clicked.connect(lambda _c=False: self.older())
         close = QPushButton("Close")
         close.clicked.connect(lambda _c=False: self.reject())
-        lay.addWidget(_row(self.restore_btn, self.older_btn, close))
+        lay.addWidget(wrapping_row(self.restore_btn, self.older_btn, close))
         self.add(versions, more_left)
         self.restore_btn.setEnabled(False)
         if self.list.count():
             self.list.setCurrentRow(0)
         else:
             self.status.setText(f"GitHub lists no version of {path}.")
+        windowfit.keep_room(self)
         self.resize(_width(self, parent), max(self.sizeHint().height(), 480))
 
     def add(self, versions, more_left):
@@ -691,7 +675,8 @@ class RepoPicker(QDialog):
         ok.clicked.connect(lambda _c=False: self.accept())
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(lambda _c=False: self.reject())
-        lay.addWidget(_row(ok, cancel))
+        lay.addWidget(wrapping_row(ok, cancel))
+        windowfit.keep_room(self)
         self.resize(_width(self, parent), max(self.sizeHint().height(), 420))
 
     def showEvent(self, event):

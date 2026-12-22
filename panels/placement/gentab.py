@@ -42,6 +42,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QListWidget, QListWidgetItem, QScrollArea, QToolButton, QVBoxLayout,
                                QWidget)
 
+from core.counting import counted
 from core import placealone, placeedit, placement, settings
 from core.roomy import Flow
 
@@ -54,7 +55,7 @@ ADD_TIP = ("Find a weenie by WCID or name and add a row of it: placed where you 
            "(Esc cancels), or, scattered, at once")
 GEN_ID = "{tab}:generator"          # the hidden panel's own tab id
 STEP = "Spawns: {words}"            # a step of the tab's Undo made on the heading
-WHICH = "Generator {wcid} {name}: {n} row(s){reach}"
+WHICH = "Generator {wcid} {name}: {n}{reach}"
 WHICH_FAR = ". Outdoors, a row past the landblock's edge or on a slope too steep to walk is not made"
 TO_PLACE_ARMED = "Click the grid to place {wcid} {name} as a row of this generator; Esc to stop"
 TO_PLACE_SCATTER = "{wcid} {name}: scattered rows are added with Add weenie…"
@@ -193,7 +194,7 @@ class GenPage(GeneratorAlone):
         b = self.b
         far = placealone.reach(b)
         over = placealone.counts_note(self.opened, b.generator_rows()) if self.opened else ""
-        return (WHICH.format(wcid=b.generator, name=self.name_of(b.generator), n=len(b.items),
+        return (WHICH.format(wcid=b.generator, name=self.name_of(b.generator), n=counted(len(b.items), "row"),
                              reach=f", the farthest {far:.1f} m out" if far > 0 else "")
                 + (f". More than its max: {over}" if over else ""))
 

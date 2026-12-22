@@ -46,7 +46,9 @@ modified time and size, and reads again only the files whose time or size change
 files gone); a file over `questuse.MAX_BYTES` is not read, and at most `questuse.MAX_FILES` are looked
 at (`complete` False past that). What a read found is put in place on the window's thread
 (`Kept.apply`), which also makes the WCID-to-files map once, so a tab's question is a dictionary look-up.
-A tab asks when its References heading is shown and when a save is told (`Projects.watch_scans`);
+The Plan tab holds the same index (piece 5 of "Home and Plan"): a weenie file's `Facts` carry its
+`core.planfacts.WeenieFacts` and a landblock's how many places each weenie has, read with the rest, so the
+Plan reads no file of its own. A tab asks when its References heading is shown and when a save is told (`Projects.watch_scans`);
 the read stops when the last tab holding it lets go, and as the application quits (stopped and
 waited for, as `core.questrows.UseReader` is).
 """
@@ -60,6 +62,7 @@ from PySide6.QtCore import QCoreApplication, QObject, Signal
 
 from core import gcwindow, questuse
 from core.enums._generated import ENUMS
+from core.folderwalk import PLACEHOLDER
 from core.weenie import rename as RN
 
 # ---- the kinds, as the drawing heads them --------------------------------------------------------
@@ -223,11 +226,17 @@ def names_of(weenie):
 # ---- one file of the project ---------------------------------------------------------------------
 class Facts:
     """What one file is and what it names: `kind` (a kind above, QUEST_FILE or EVENT_FILE), the
-    weenie's WCID, its words on a row, [(wcid, words)] it names, and a quest's or event's name."""
-    __slots__ = ("kind", "wcid", "label", "names", "key")
+    weenie's WCID, its words on a row, [(wcid, words)] it names, and a quest's or event's name.
+    For a landblock, `counts` {wcid: how many places}; for a weenie that reads, `plan` its
+    `core.planfacts.WeenieFacts` (what the Plan works out a weenie has, read here on the same
+    thread so no file is read twice). `ids`, for a landblock, recipe or treasure table file, the numbers
+    the Plan's "Other things" tab asks for ("Home and Plan", piece 6; `Kept.numbered_file`)."""
+    __slots__ = ("kind", "wcid", "label", "names", "key", "counts", "plan", "ids")
 
     def __init__(self, kind, label, names=(), wcid=None, key=None):
         self.kind, self.label, self.names, self.wcid, self.key = kind, label, list(names), wcid, key
+        self.counts, self.plan = {}, None
+        self.ids = ()          # a landblock's four hex digits, a recipe's ids, a treasure table's types (lower case text)
 
 
 def _stem(path):
@@ -256,11 +265,14 @@ def facts_of(path, text=None):
             w = parse(text, path)
         except Exception:     # noqa: BLE001 - a weenie that does not read: known by its number alone
             return Facts(WEENIES, _stem(path), (), int(m.group(1)))
-        return Facts(WEENIES, _stem(path), [(x, joined(ws)) for x, ws in weenie_wcids(w)], w.class_id)
+        out = Facts(WEENIES, _stem(path), [(x, joined(ws)) for x, ws in weenie_wcids(w)], w.class_id)
+        from core import planfacts
+        out.plan = planfacts.of_weenie(w, text)
+        return out
     if not _TABLE_WORDS.search(text):
         return None
     from core.weenie.sqlread import iter_statements
-    kind, names, key = None, [], None
+    kind, names, key, counts, ids = None, [], None, {}, []
     try:
         for st, table, _cols, rows in iter_statements(_DELETES.sub("", text), path):
             if st != "insert" or table not in _TABLES:
@@ -271,12 +283,17 @@ def facts_of(path, text=None):
                     w = _int(r.get("weenie_Class_Id"))
                     if w:
                         names.append((w, LANDBLOCK_WORDS))
+                        counts[w] = counts.get(w, 0) + 1
                 elif table in ("recipe", "cook_book"):
+                    if table == "recipe" and _int(r.get("id")) is not None:
+                        ids.append(str(_int(r.get("id"))))
                     for col, words in RECIPE_WORDS.items():
                         w = _int(r.get(col))
                         if w:
                             names.append((w, words))
                 elif table == "treasure_wielded":
+                    if _int(r.get("treasure_Type")) is not None:
+                        ids.append(str(_int(r.get("treasure_Type"))))
                     w = _int(r.get("weenie_Class_Id"))
                     if w:
                         names.append((w, TREASURE_WORDS))
@@ -289,12 +306,16 @@ def facts_of(path, text=None):
     label = _stem(path)
     if kind == LANDBLOCKS and len(label) == 4:
         label = _landblock_words(label)
+        ids = [_stem(path).lower()]
     seen, uniq = set(), []
     for w, words in names:                          # one row a WCID and words: a landblock places many
         if (w, words) not in seen:
             seen.add((w, words))
             uniq.append((w, words))
-    return Facts(kind, label, uniq, key=key)
+    out = Facts(kind, label, uniq, key=key)
+    out.counts = counts
+    out.ids = tuple(dict.fromkeys(ids))
+    return out
 
 
 _shipped = None
@@ -319,7 +340,7 @@ def _key(path):
 
 
 def walk(folders, stamps, should_stop=None):
-    """The thread's part of a read: every `.sql` and `.es` under `folders`, each read again only when
+    """The thread's part of a read: every `.sql`, `.es` and blank placeholder's file under `folders`, each read again only when
     its (modified time, size) is not `stamps`' for it. Returns ({key: (stamp, path, Facts or None)}
     read, {key} seen, complete, files read)."""
     got, seen, complete, count, read = {}, set(), True, 0, 0
@@ -327,8 +348,8 @@ def walk(folders, stamps, should_stop=None):
         for root, dirs, files in os.walk(folder):
             dirs[:] = sorted(d for d in dirs if not d.startswith("."))
             for f in sorted(files):
-                if os.path.splitext(f)[1].lower() not in (".sql", ".es"):
-                    continue
+                if os.path.splitext(f)[1].lower() not in (".sql", ".es", PLACEHOLDER):
+                    continue           # a blank placeholder's file is a weenie of the project too
                 path = os.path.join(root, f)
                 key = _key(path)
                 if key in seen:
@@ -382,6 +403,7 @@ class Kept:
         self._by_target = {}             # wcid -> [key] of the files naming it
         self._weenie_file = {}           # wcid -> [key] of the project's files of that weenie
         self._named = {}                 # (QUEST_FILE|EVENT_FILE, folded name) -> [key]
+        self._numbered = {}              # (LANDBLOCKS|RECIPES|TREASURE, id text) -> [key]
 
     def stamps(self):
         return {k: v[0] for k, v in self.files.items()}
@@ -398,10 +420,12 @@ class Kept:
             self.read_partly.difference_update(roots)
         else:                                 # past MAX_FILES (a read stopped is never applied)
             self.read_partly.update(roots)
-        by, wf, named = {}, {}, {}
+        by, wf, named, numbered = {}, {}, {}, {}
         for k, (_s, _p, facts) in self.files.items():
             if facts is None:
                 continue
+            for i in facts.ids:
+                numbered.setdefault((facts.kind, i), []).append(k)
             for w, _words in facts.names:
                 lst = by.setdefault(w, [])
                 if not lst or lst[-1] != k:
@@ -410,7 +434,7 @@ class Kept:
                 wf.setdefault(facts.wcid, []).append(k)
             elif facts.kind in (QUEST_FILE, EVENT_FILE) and facts.key:
                 named.setdefault((facts.kind, quest_name(facts.key).casefold()), []).append(k)
-        self._by_target, self._weenie_file, self._named = by, wf, named
+        self._by_target, self._weenie_file, self._named, self._numbered = by, wf, named, numbered
 
     def has_read(self, folders):
         """Whether every folder has been read (whole, or as far as MAX_FILES)."""
@@ -433,9 +457,24 @@ class Kept:
         keys = self._mine(self._weenie_file.get(wcid, ()), folders)
         return self.files[keys[0]][2].label if keys else None
 
+    def facts_at(self, path):
+        """The `Facts` of the file at `path` as last read, or None (not read yet, or none of the kinds)."""
+        got = self.files.get(_key(path))
+        return got[2] if got is not None else None
+
+    def naming(self, wcid, folders):
+        """[(path, Facts)] of the files under `folders` naming `wcid`, in path order (every kind)."""
+        return [(self.files[k][1], self.files[k][2]) for k in self._mine(self._by_target.get(int(wcid), ()), folders)]
+
     def named_file(self, kind, name, folders):
         """The project's quest (QUEST_FILE) or event (EVENT_FILE) file of that name, or None."""
         keys = self._mine(self._named.get((kind, quest_name(name).casefold()), ()), folders)
+        return self.files[keys[0]][1] if keys else None
+
+    def numbered_file(self, kind, ident, folders):
+        """The project's landblock (LANDBLOCKS, by its four hex digits in lower case), recipe (RECIPES, by
+        its id) or treasure table (TREASURE, by its treasure type) file of that number, or None."""
+        keys = self._mine(self._numbered.get((kind, str(ident)), ()), folders)
         return self.files[keys[0]][1] if keys else None
 
     def named_by(self, wcid, folders):

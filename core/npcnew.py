@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QFormLayout, QH
                                QPushButton, QRadioButton, QVBoxLayout, QWidget)
 
 from core.npcanekshay import ANEKSHAY
+from core.roomy import button_row
 
 TITLE = "New NPC"
 CREATE, CANCEL = "Create and open as a tab", "Cancel"
@@ -42,7 +43,7 @@ def race_name(rid):
 
 
 class NewNpcForm(QWidget):
-    """Name, race and male or female, then Cancel and Create. `made` carries the answer."""
+    """Name, race and male or female, then Create and Cancel. `made` carries the answer."""
     made = Signal(object)
     cancelled = Signal()
 
@@ -73,16 +74,12 @@ class NewNpcForm(QWidget):
         note = QLabel(NOTE)
         note.setWordWrap(True)
         v.addWidget(note)
-        row = QHBoxLayout()
-        row.addStretch(1)
         self.cancel_btn = QPushButton(CANCEL)
         self.cancel_btn.clicked.connect(lambda _c=False: self.cancelled.emit())
         self.create_btn = QPushButton(CREATE)
         self.create_btn.setDefault(True)
         self.create_btn.clicked.connect(lambda _c=False: self.made.emit(self.answer()))
-        row.addWidget(self.cancel_btn)
-        row.addWidget(self.create_btn)
-        v.addLayout(row)
+        v.addLayout(button_row(self.create_btn, self.cancel_btn))
         self.name.returnPressed.connect(self.create_btn.click)
 
     def answer(self):

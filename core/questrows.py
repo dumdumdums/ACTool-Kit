@@ -28,8 +28,8 @@ on-disk cache) and its loose `.es` files.
 its name picked for typing - a quest row's name is its file's, and Save writes the new name's file
 and leaves the old one until "Delete the old file too" - so nothing is renamed on disk
 from here; and Delete, the file to the bin after one question naming it, refused while a tab holds
-its changes, a clean tab open on it closed with it. On a quest row and an event (not the treasure
-tables' or recipes' folders, which share this class: `duplicates`), Duplicate too: the New window titled "Duplicate quest
+its changes, a clean tab open on it closed with it. On a quest row and an event, Duplicate too (the treasure
+tables' and recipes' folders share this class and copy by a number, `core/dupnumber.py`; `duplicates`): the New window titled "Duplicate quest
 row" (or event), its name box holding the original's name; on Create the copy is written beside the
 original as a new file (`write_copy`: the row as the original's file holds it under the new name, written
 as ACE's writer writes it, Last Modified now, the original's line ending kept), never over a file there,
@@ -44,13 +44,15 @@ import threading
 
 from PySide6.QtCore import QFile, QObject, Signal
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout
 
 from core import folderwalk, gcwindow, pathsay, questuse, rightclick, safewrite
+from core import windowfit
 from core import projectfolders as PF
 from core import questevent as qe
 from core.projectfolder import ProjectFolder
 from core.questfolder import SHELF
+from core.roomy import button_row
 
 OWNER = "questevent"                  # the Quests/Events SQL Editor: a Quest row tab is "questevent:<n>"
 QUEST_TITLE, QUEST_TAB = "Quest rows", "Quest row"
@@ -136,7 +138,8 @@ class RowFolder(ProjectFolder):
     no_service, no_project, no_folders = NO_SERVICE, NO_PROJECT, NO_FOLDERS
     no_folder, none_found = NO_FOLDER, NONE_FOUND
     listing = staticmethod(listing)        # a kind with a number in its file's name lists it (`core/treasurerows.py`)
-    duplicates = False                     # Duplicate offered: quest rows and events only
+    duplicates = False                     # Duplicate offered: not on a folder that says False
+    dup_tip = DUPLICATE_TIP                # recipes and treasure tables say a new number (`core/dupnumber.py`)
 
     def __init__(self, services):
         super().__init__(services)
@@ -174,7 +177,7 @@ class RowFolder(ProjectFolder):
         self._actions = [opener, ren, dele]   # they live as long as the menu they are in
         rows = [rightclick.Row(opener, bold=True)]
         if self.duplicates:
-            dup = self._action(DUPLICATE, DUPLICATE_TIP, lambda: self.duplicate(path, host))
+            dup = self._action(DUPLICATE, self.dup_tip, lambda: self.duplicate(path, host))
             self._actions.append(dup)
             rows.append(rightclick.Row(dup))
         return rows + [rightclick.Row(ren), rightclick.Row(dele)]
@@ -334,17 +337,14 @@ class NameWindow(QDialog):
         self.why.setWordWrap(True)
         self.why.setStyleSheet("color: #d9534f;")
         v.addWidget(self.why)
-        row = QHBoxLayout()
-        row.addStretch(1)
         self.cancel = QPushButton(CANCEL)
         self.cancel.clicked.connect(self.reject)
         self.ok = QPushButton(CREATE)
         self.ok.setDefault(True)
         self.ok.clicked.connect(self._done)
-        row.addWidget(self.cancel)
-        row.addWidget(self.ok)
-        v.addLayout(row)
+        v.addLayout(button_row(self.ok, self.cancel))
         self.name.textChanged.connect(lambda _t: self._check())
+        windowfit.keep_room(self)
         self.resize(460, self.sizeHint().height())
         self._check()
 

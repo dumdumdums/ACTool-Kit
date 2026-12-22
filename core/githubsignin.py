@@ -44,13 +44,13 @@ import threading
 import time
 
 from PySide6.QtCore import QObject, Qt, QThread, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QPalette
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QDialog, QLabel, QLineEdit, QPushButton,
                                QVBoxLayout, QWidget)
 
 from core import github, theme
 from core import gcwindow
-from core.roomy import Flow, loose
+from core.roomy import Flow, loose, one_line, wrapping_row
 
 TITLE = "Sign in to GitHub"
 BROWSER_HEADING = "Sign in with your browser"
@@ -369,19 +369,13 @@ class SignIn(QDialog):
         lay.addWidget(self.token_part)
         # ---- where it is kept, and the way out
         self.kept = _wrapped(KEPT.format(where=service.where()))
-        pal = self.kept.palette()
-        pal.setColor(QPalette.WindowText, theme.secondary_colour(self.palette()))
-        self.kept.setPalette(pal)
+        theme.secondary(self.kept)
         lay.addWidget(self.kept)
-        end = QWidget()
-        end_flow = Flow(end)
         self.done_btn = QPushButton(DONE)
         self.done_btn.clicked.connect(lambda _c=False: self.accept())
         self.cancel_btn = QPushButton(CANCEL)
         self.cancel_btn.clicked.connect(lambda _c=False: self.reject())
-        end_flow.addWidget(self.done_btn)
-        end_flow.addWidget(self.cancel_btn)
-        lay.addWidget(end)
+        lay.addWidget(wrapping_row(self.done_btn, self.cancel_btn))
         # parts hidden once they have their parent
         for w in (self.again_btn, self.install_btn, self.token_part, self.done_btn):
             w.setVisible(False)
@@ -529,6 +523,19 @@ class SignIn(QDialog):
         super().done(result)
 
 
+def _open_at(window, letters, row):
+    """Open `window` `letters` wide, wider where its buttons need more to stand on one line, and never wider
+    than its screen (there the buttons go on to a second line)."""
+    lay = window.layout()
+    edges = lay.contentsMargins()
+    width = max(window.fontMetrics().averageCharWidth() * letters, one_line(row) + edges.left() + edges.right())
+    screen = window.screen() or QApplication.primaryScreen()
+    if screen is not None:
+        width = min(width, screen.availableGeometry().width() - 40)
+    width = max(width, window.minimumSizeHint().width())
+    window.resize(width, max(lay.totalHeightForWidth(width), window.minimumSizeHint().height()))
+
+
 class Reach(QDialog):
     """A repo step that failed, with a browser sign-in, on a repo it probably cannot reach:
     what went wrong, why it is likely, and the way to let AC Toolkit use that repo."""
@@ -539,18 +546,14 @@ class Reach(QDialog):
         lay = QVBoxLayout(self)
         self.text = _wrapped(text)
         lay.addWidget(self.text)
-        row = QWidget()
-        flow = Flow(row)
         self.choose_btn = QPushButton(CHOOSE)
         self.choose_btn.clicked.connect(lambda _c=False: (open_install(), self.accept()))
         self.close_btn = QPushButton("Close")
         self.close_btn.setDefault(True)
         self.close_btn.clicked.connect(lambda _c=False: self.reject())
-        flow.addWidget(self.choose_btn)
-        flow.addWidget(self.close_btn)
+        row = wrapping_row(self.choose_btn, self.close_btn)
         lay.addWidget(row)
-        width = max(self.fontMetrics().averageCharWidth() * 50, self.minimumSizeHint().width())
-        self.resize(width, max(lay.totalHeightForWidth(width), self.minimumSizeHint().height()))
+        _open_at(self, 50, row)
 
 
 class MakeRefused(QDialog):
@@ -567,8 +570,6 @@ class MakeRefused(QDialog):
         lay = QVBoxLayout(self)
         self.text = _wrapped(make_refused_text(error, way))
         lay.addWidget(self.text)
-        row = QWidget()
-        flow = Flow(row)
         self.make_btn = QPushButton(MAKE_ON_GITHUB)
         self.make_btn.clicked.connect(lambda _c=False: OPEN(QUrl(self.url)))
         self.into_btn = QPushButton(UPLOAD_INTO)
@@ -576,11 +577,9 @@ class MakeRefused(QDialog):
         self.close_btn = QPushButton("Close")
         self.close_btn.setDefault(True)
         self.close_btn.clicked.connect(lambda _c=False: self.reject())
-        for b in (self.make_btn, self.into_btn, self.close_btn):
-            flow.addWidget(b)
+        row = wrapping_row(self.make_btn, self.into_btn, self.close_btn)
         lay.addWidget(row)
-        width = max(self.fontMetrics().averageCharWidth() * OPEN_LETTERS, self.minimumSizeHint().width())
-        self.resize(width, max(lay.totalHeightForWidth(width), self.minimumSizeHint().height()))
+        _open_at(self, OPEN_LETTERS, row)
 
     def carry_on(self):
         self.go_on = True

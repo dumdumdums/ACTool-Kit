@@ -235,7 +235,7 @@ class ProjectsPanel(Scanning, Managing, Ranges, OtherRanges, Showing, Files, QWi
                 ("rename", "Rename…", "Change the picked project's name", self.rename_project),
                 ("remove", DELETE_PROJECT, "Take the project out of the list; its folders and files "
                  "stay as they are unless you also send them to the bin", self.remove_project),
-                ("current", "Make this the current project", "Every panel saves new things into the "
+                ("current", "Make this the current project", "Every tab saves new things into the "
                  "project picked here, as choosing it in the Project menu does", self.make_current)):
             item(key, label, tip, slot, pmenu)
         self.project_menu = pmenu

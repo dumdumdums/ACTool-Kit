@@ -24,6 +24,9 @@ the SQL ACE's own writer format gives it - the text the toolkit's parser and
 writer already round-trip - so a saved encounter is readable with the folders
 it came from gone. A file whose `version` is newer than `VERSION` is refused
 whole, said so (`NewerError`), and nothing is made from it.
+Format 3 is a fight file's (`fightfile.py`): the same keys and `"kind": "fight"`, each weenie's
+SQL a list of its lines, `test_only` on a test lever, no time of saving. `load` reads all three;
+"Save this encounter…" still writes format 2 (`WRITES`), byte for byte as before.
 
 **What a saved encounter is**: the shape of the tree - its nodes, each with its kind
 (creature, item, generator, controller), how it comes from the node above (the
@@ -99,6 +102,7 @@ import json
 import os
 from dataclasses import dataclass, field
 
+from ..counting import counted
 from .. import settings
 from .. import safewrite
 from ..propmeta import ENUMS
@@ -112,7 +116,8 @@ from . import model as M
 from . import links as lk
 from . import templates as tm
 
-VERSION = 2
+VERSION = 3                 # the newest format read: 3 is a fight file's (`fightfile.py`), its SQL a line a list item
+WRITES = 2                  # what "Save this encounter…" writes: a saved encounter has nothing of format 3's
 FOLDER = "saved encounters"
 GENERATION = ENUMS["EmoteCategory"]["Generation"]   # 9: as it is made (waves.py)
 OFF = ENUMS["GameEventState"]["Off"]         # 3: StartEvent can start it (templates.py, "A new event")
@@ -137,9 +142,10 @@ class Saved:
     path: str = ""
     ref_kinds: dict = field(default_factory=dict)   # {WCID: kind} of the references, for the question
     version: int = VERSION
+    fight: bool = False                             # a fight file's (format 3, `fightfile.py`)
 
     def blob(self):
-        return {"version": VERSION, "name": self.name, "saved": self.saved, "project": self.project,
+        return {"version": WRITES, "name": self.name, "saved": self.saved, "project": self.project,
                 "root": self.root, "weenies": self.weenies, "events": self.events, "refs": self.refs,
                 "ref_kinds": {str(k): v for k, v in self.ref_kinds.items()}}
 
@@ -184,11 +190,29 @@ def _uses_events(part):
     return [M.event_name(n) for n in names if str(n or "").strip()]
 
 
+def base_kind(wcid):
+    """The kind of Base ACE's weenie `wcid`, told from its file's bytes as the folder index tells a file
+    (the Explorer's and the Plan's reading); None when the library or the file cannot be read."""
+    try:
+        from .. import baseace
+        from ..weenie import index
+        lib = baseace.library()
+        raw = lib.data("weenies", int(wcid)) if lib is not None else None
+        got = index.type_and_facts(raw) if raw else None
+        return weenie_kind(*got) if got else None
+    except Exception:                  # noqa: BLE001
+        return None
+
+
 def _ref_kind(enc, wcid, part):
     """The kind of a weenie kept by number: its type where the folder read has
-    it, else an item when the tree has it only as a drop, else a creature."""
+    it, else what Base ACE's own file says of it (the Explorer's reading), else an
+    item when the tree has it only as a drop, else a creature (nothing could be read)."""
     if part is not None:
         return weenie_kind(part.type, {})
+    got = base_kind(wcid)
+    if got:
+        return got
     for p in enc.parts.values():
         if any(x.wcid == wcid for x in p.drops) and not any(sp.wcid == wcid for sp in p.spawns):
             return ITEMS
@@ -274,18 +298,31 @@ def load(path):
                          f"{blob['version']}; this one reads {VERSION}). Nothing was made from it.")
     try:
         # format 1 kept no record of templates: every node of it is asked about
+        # format 3 (a fight file) keeps each weenie's SQL as a list of its lines, and marks the test-only ones
         s = Saved(str(blob["name"]), int(blob["root"]),
-                  [{"wcid": int(w["wcid"]), "kind": str(w["kind"]), "sql": str(w["sql"]),
-                    "made_by": (dict(w["made_by"]) if isinstance(w.get("made_by"), dict)
-                                and w["made_by"].get("template") else None),
-                    "stub": bool(w.get("stub"))} for w in blob["weenies"]],
+                  [dict({"wcid": int(w["wcid"]), "kind": str(w["kind"]), "sql": _sql_text(w["sql"]),
+                         "made_by": (dict(w["made_by"]) if isinstance(w.get("made_by"), dict)
+                                     and w["made_by"].get("template") else None),
+                         "stub": bool(w.get("stub"))}, **({"test_only": True} if w.get("test_only") else {}))
+                   for w in blob["weenies"]],
                   [{"name": str(e["name"]), "state": int(e["state"])} for e in blob.get("events", [])],
                   [int(r) for r in blob.get("refs", [])], str(blob.get("saved", "")),
                   str(blob.get("project", "")), path,
-                  {int(k): str(v) for k, v in (blob.get("ref_kinds") or {}).items()}, blob["version"])
+                  {int(k): str(v) for k, v in (blob.get("ref_kinds") or {}).items()}, blob["version"],
+                  blob.get("kind") == "fight")
     except (KeyError, TypeError, ValueError) as err:
         raise ValueError(f"{os.path.basename(path)} is not a saved encounter ({err}).") from err
     return s
+
+
+def _sql_text(v):
+    """A weenie's SQL as kept: one string (formats 1 and 2), or its lines (format 3: a line a list item, so a
+    diff of the file shows the lines changed)."""
+    if isinstance(v, list):
+        return "\n".join(str(x) for x in v)
+    if not isinstance(v, str):
+        raise TypeError("a weenie's SQL is not text")
+    return v
 
 
 TEMPLATE_MARK = "  (template)"
@@ -469,6 +506,21 @@ def _replace_values(v, rules):
     return v
 
 
+def moved(v, wcids):
+    """`v` (a record, or any part of one) with every whole number that is an old WCID of `wcids` ({old: new}) changed
+    to the new one, at any depth: the boss, the way on, the reports, the Hot Spot's fight, the group. A bool is not a
+    number here. Shared with a fight file's copy (`fightfile.insert`)."""
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, int):
+        return wcids.get(v, v)
+    if isinstance(v, dict):
+        return {k: moved(x, wcids) for k, x in v.items()}
+    if isinstance(v, list):
+        return [moved(x, wcids) for x in v]
+    return v
+
+
 def _quest_types():
     global _EMOTE_TYPES
     if _EMOTE_TYPES is None:
@@ -567,7 +619,7 @@ def prepare(saved, d, enc, project_folders, stock=None):
             new = d.projects.next_free(d.own_project, taken=taken, kind=item["kind"], by=d.hold_key)
             if new is None:
                 raise ValueError(f"The project \"{d.own_project}\" has no free WCID left for all "
-                                 f"{len(saved.weenies)} weenies: give it another range in the Project panel.")
+                                 f"{len(saved.weenies)} weenies: give it another range on the Project tab.")
         else:
             new = d.take_wcid(item["kind"], also=taken)
         taken.add(new)
@@ -599,7 +651,8 @@ def prepare(saved, d, enc, project_folders, stock=None):
     stock = stock if stock is not None else getattr(d, "stock", {}) or {}
     for ref in saved.refs:
         part = enc.part(ref) if enc is not None else None
-        p.asked.append(Asked(ref, saved.ref_kinds.get(ref) or (weenie_kind(part.type, {}) if part else CREATURES),
+        p.asked.append(Asked(ref, (base_kind(ref) if part is None else None) or saved.ref_kinds.get(ref)
+                             or (weenie_kind(part.type, {}) if part else CREATURES),
                              (part.name if part is not None else "") or stock.get(ref, ""), OWN))
     for a in p.asked:
         a.places = max(1, places.get(a.old, 0))
@@ -689,7 +742,7 @@ def _carry(d, src, new, rules):
             put += 1
     if put:
         d._applied = None
-        return f"{d.label(new)} is given the {put} signal action(s) {src.name} had."
+        return f"{d.label(new)} is given the {counted(put, 'signal action')} {src.name} had."
     return None
 
 
@@ -782,14 +835,12 @@ def insert(d, p, at=None):
         if d.event_defined(name) is None:
             d.add_event(name, state)
     for new, rec in p.prepared.made_by.items():
-        rec = _replace_values(copy.deepcopy(rec), p.rules)
-        if rec.get("group") in p.wcids:
-            rec["group"] = p.wcids[rec["group"]]
+        rec = moved(_replace_values(copy.deepcopy(rec), p.rules), p.wcids)    # names and every WCID a record holds
         rec["reported"] = []
         d.made_by[new] = rec
     asked = [a for a in p.prepared.asked if p.choice(a.old).how != AS_SAVED]
-    said.insert(0, f"From the saved encounter \"{p.saved.name}\": {len(made)} new weenie(s) "
-                   f"({', '.join(str(w.class_id) for w in made)}) and {len(p.events)} new event file(s)."
+    said.insert(0, f"From the saved encounter \"{p.saved.name}\": {counted(len(made), 'new weenie')} "
+                   f"({', '.join(str(w.class_id) for w in made)}) and {counted(len(p.events), 'new event file')}."
                 + (" " + "; ".join(f"{a.old} {a.name} holds {p.choice(a.old).words()}" for a in asked) + "."
                    if asked else ""))
     root = final.get(p.root, p.root)

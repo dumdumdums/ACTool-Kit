@@ -10,6 +10,7 @@ says how the panel works).
 from PySide6.QtCore import QModelIndex, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QColorDialog
+from core.counting import counted
 from core import rangeasks, rightclick
 from core import projects as pj
 from core import rangemap as rm
@@ -61,7 +62,7 @@ class Ranges:
         self.range_pick = None
         self._show_ranges(self.projects.survey)
         self.fit_all()
-        self.say(f"The Ranges page shows {space}." + (
+        self.say(f"Ranges shows {space}." + (
             f" They are numbers here: 0x{pj.CLOTHING_FIRST:08X} is {pj.CLOTHING_FIRST:,}; a range's First "
             "and Last are typed in hex, with or without 0x (10000100)." if space == pj.CLOTHING_IDS else ""))
 
@@ -107,7 +108,7 @@ class Ranges:
         except pj.ProjectError as err:
             return self._refused(err, f"No range was added to {name}.")
         if found:                       # he was told before he chose: no second window
-            self.say(f"Added {got[0]:,} to {got[1]:,} to {name} with {len(found)} conflict(s); they are "
+            self.say(f"Added {got[0]:,} to {got[1]:,} to {name} with {counted(len(found), 'conflict')}; "
                      "listed under Problems." + self._joined())
             return self.refresh(pick=name)
         self._ranges_changed(notes, got)
@@ -166,7 +167,7 @@ class Ranges:
         if left:
             names = ", ".join(f"{w} {i.found.name or i.found.class_name}" for w, i in left[:8]) \
                 + (f" and {len(left) - 8} more" if len(left) > 8 else "")
-            mine = (f"{project.name} has {len(left)} weenie(s) in {plan.span()}: {names}, which would then be "
+            mine = (f"{project.name} has {counted(len(left), 'weenie')} in {plan.span()}: {names}, which would then be "
                     f"outside {project.name}'s ranges (listed under Problems).")
         else:
             mine = f"{project.name} has no weenie in {plan.span()}."
@@ -496,7 +497,7 @@ class Ranges:
             kept = self.projects.registry.set_bands(name, index, bands)
         except pj.ProjectError as err:
             return self._refused(err)
-        self.say(f"{len(kept)} band(s) in {self.projects.registry.get(name).ranges[index].text()}."
+        self.say(f"{counted(len(kept), 'band')} in {self.projects.registry.get(name).ranges[index].text()}."
                  if kept else "The range has no bands now.")
         self.refresh(pick=name)
 
@@ -643,7 +644,7 @@ class Ranges:
         r = self._ranges(name, sp)[index]
         if not self.confirm("Remove range", f"Take {r.text()} away from \"{name}\"? Weenies "
                             "in it stay where they are."
-                            + (f" Its {len(r.bands)} band(s) go with it." if r.bands else "")):
+                            + (f" Its {counted(len(r.bands), 'band goes', 'bands go')} with it." if r.bands else "")):
             return
         try:
             self.projects.registry.remove_range(name, index, space=sp)
@@ -666,10 +667,11 @@ class Ranges:
                      for i, own in inside[:12]]
             if len(inside) > 12:
                 lines.append(f"… and {len(inside) - 12} more")
-            text.append(f"{len(inside)} weenie(s) of other projects already have a WCID inside "
-                        f"{added[0]:,} to {added[1]:,}:\n" + "\n".join(lines))
+            text.append(f"{counted(len(inside), 'weenie of another project has', 'weenies of other projects have')} a "
+                        f"WCID inside {added[0]:,} to {added[1]:,}:\n" + "\n".join(lines))
             if not notes:
-                self.say(f"{len(inside)} weenie(s) of other projects are inside {added[0]:,} to {added[1]:,}."
+                self.say(f"{counted(len(inside), 'weenie of another project is', 'weenies of other projects are')} "
+                         f"inside {added[0]:,} to {added[1]:,}."
                          + self._joined())
         if text:
             self.tell("Ranges overlap" if notes else "Other projects' weenies in this range",

@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QLineEdit, QPlainTextEdit, QPushButton, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
+from core.counting import counted
 from core import projects as pj
 from core import rangemap as rm
 from core.roomy import Flow, narrow
@@ -594,7 +595,7 @@ class BandsDialog(QDialog):
             return
         self.box.button(QDialogButtonBox.Ok).setEnabled(True)
         left = self.range.size - sum(b.size for b in bands)
-        self.verdict.setText(f"{len(bands)} band(s); {left:,} of {self.range.size:,} numbers unassigned."
+        self.verdict.setText(f"{counted(len(bands), 'band')}; {left:,} of {self.range.size:,} numbers unassigned."
                              if bands else "No bands: the range is undivided.")
         self.strip.show_bands(self.range, bands)
         lines = []

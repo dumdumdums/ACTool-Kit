@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QHBoxLayout, QHeaderV
                                QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from core import theme
+from core.roomy import button_row
 
 TITLE = "Use on the open weenie"
 ASK = "Put {what} on which open weenies?"
@@ -79,16 +80,12 @@ class UseWindow(QDialog):
         self.line = QLabel(LINE)
         self.line.setWordWrap(True)
         v.addWidget(self.line)
-        buttons = QHBoxLayout()
-        buttons.addStretch(1)
         self.ok = QPushButton(OK)
         self.ok.setDefault(True)
         self.ok.clicked.connect(self._done)
         self.cancel = QPushButton(CANCEL)
         self.cancel.clicked.connect(self.reject)
-        buttons.addWidget(self.ok)
-        buttons.addWidget(self.cancel)
-        v.addLayout(buttons)
+        v.addLayout(button_row(self.ok, self.cancel))
         self.table.itemChanged.connect(lambda _i: self._check())
         self._check()
         self.table.resizeRowsToContents()

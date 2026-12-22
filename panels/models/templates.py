@@ -163,13 +163,13 @@ class TemplatePane(QWidget):
         self.open.setToolTip("Show the template in the workshop, to look at or change")
         self.use = QPushButton("Use on the open weenie")
         self.use.setToolTip("Set the template's ClothingBase, PaletteTemplate and Shade (a creature's "
-                            "Setup and PaletteBase too) on the weenie open in the Weenie panel. "
+                            "Setup and PaletteBase too) on the weenie open in its tab. "
                             "Not saved until you save the weenie")
         self.open.clicked.connect(lambda: self._send(self.open_wanted))
         self.use.clicked.connect(lambda: self._send(self.use_wanted))
         self.new = QPushButton("New weenie…")
         self.new.setToolTip("Make a new weenie with the template's look: a copy of the weenie the "
-                            "template came from - or of the one open in the Weenie panel - under a "
+                            "template came from - or of the one open in a weenie tab - under a "
                             "WCID and name you give, saved where you choose")
         self.new.clicked.connect(lambda: self._send(self.new_wanted))
         self.to_project = QPushButton(TO_PROJECT)

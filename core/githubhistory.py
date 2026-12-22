@@ -63,6 +63,7 @@ import difflib
 import os
 from dataclasses import dataclass
 
+from .counting import counted
 from .github import HttpError
 from .githubsync import (NEW, CHANGED, REMOVED, PROJECT_FILE, ENCOUNTERS, MOD_FOLDER, QUESTS, EMPTY, GONE,
                          TOO_BIG, Latest, Place, Refused, Remote, SyncError, Take, _named_for, blob_sha,
@@ -258,11 +259,11 @@ def differences(old, here, old_name="the version picked", here_name="your folder
     if rows and rows[-1][0] == SAME and group[-1][2] < len(la):
         rows.append((SKIP, ""))
     if old is None:
-        said = f"This version removed the file; {here_name} has {len(lb):,} line(s)."
+        said = f"This version removed the file; {here_name} has {counted(len(lb), 'line')}."
     elif here is None:
-        said = f"{here_name[0].upper() + here_name[1:]} has no such file; this version has {len(la):,} line(s)."
+        said = f"{here_name[0].upper() + here_name[1:]} has no such file; this version has {counted(len(la), 'line')}."
     else:
-        said = f"{gone:,} line(s) only in {old_name} (-), {added:,} only in {here_name} (+)."
+        said = f"{counted(gone, 'line')} only in {old_name} (-), {added:,} only in {here_name} (+)."
     return Diff(rows, said)
 
 

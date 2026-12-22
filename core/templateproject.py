@@ -90,12 +90,12 @@ def _into(projects, project, weenie, writer, taken, what, renumber=True):
     """Write a copy of `weenie` into `project`'s folder for its kind, renumbered to the
     project's next free WCID (`renumber`), or as it is. Returns (path, WCID, kind)."""
     if renumber and not project.ranges:
-        raise TemplateError(f"{what}: project {project.name} has no WCID ranges yet - give it one in the "
-                            "Project panel, so the copy has a number to take")
+        raise TemplateError(f"{what}: project {project.name} has no WCID ranges yet - give it one on the Project "
+                            "tab, so the copy has a number to take")
     kind = projectfolders.kind_of_sql(writer.write(weenie), weenie.type)
     folder = projectfolders.folder_for(project, projectfolders.WEENIES, kind)
     if folder is None:
-        raise TemplateError(f"{what}: project {project.name} has no folder yet - assign one in the Project panel")
+        raise TemplateError(f"{what}: project {project.name} has no folder yet - assign one on the Project tab")
     w = copy.deepcopy(weenie)
     w.newline = getattr(weenie, "newline", "\n")
     if renumber:

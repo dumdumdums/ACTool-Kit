@@ -35,7 +35,7 @@ texture's colours come from shows once a texture is picked; a texture naming a p
 one line, "ⓘ …", cut to fit, the whole sentence its tip; "N of 255 SubPalettes" under it, wrapping;
 what to wear under it, with "Wear under it" at the right; the clash; at the foot "ⓘ ACE sends colour
 ranges in steps of 8…", the whole sentence its tip, with "Got it". The range bar's own windows and
-numbers are as decided (`panels/models/CLAUDE.md`, "The range bar's windows and numbers").
+numbers are as decided (`docs/Appearance editor.md`, "The range bar's windows and numbers").
 
 **Where the work happens**: nothing new is read. The grids show the thumbnails and strips the panel
 already asks its worker for (`want_visible`, `Worker.strips`), drawn smaller by `Cells` as they are

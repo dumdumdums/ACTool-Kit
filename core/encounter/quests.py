@@ -83,7 +83,9 @@ listed so it can be drawn, and `plan` refuses it unless the caller replaces its 
 part (`replace=True`: every set of the categories Use, Refuse, Give, QuestSuccess,
 QuestFailure, TestSuccess and TestFailure goes, then the new description) or adds the
 quest beside them (`add=True`, "Adding" below). A kill
-quest string, boss flag or item timer no project NPC uses is a graph with no NPC.
+quest string, boss flag or item timer no project NPC uses is a graph with no NPC, except a stock creature's own
+stamp: one a Base ACE creature's own file carries too is no quest of the project, so no graph
+(`_base_stamps`).
 `read_project` never raises on a file: what does not parse is in `Reading.unread`.
 
 **Adding**.
@@ -101,6 +103,20 @@ kept"): the builder's part is found by its quest name and must read whole as `bu
 writes it, the rest kept untouched; an edit changes only that part, and removing the
 quest takes off exactly what it wrote (but ItemUseable and HeartbeatInterval, which stay,
 as ItemUseable already does on the Actions tab).
+
+**Every time** (`npcaction`, "Every time"). The NPC side is `npcaction.build`'s Give set and
+AllowGive. A Refuse or Give set of the NPC's own for the same WCID clashes (a Refuse set is looked for first,
+`WorldObjects/WorldObject.cs:266-284`; one Give set runs), as does AllowGive false on it or AiAcceptEverything
+(the whole stack offered would be taken, `Player_Inventory.cs:3439-3446`); `plan` warns in a plain line that
+the NPC is set to accept gifts. The pick-up timer is refused with it (`EVERY_TIMER`): the timer's row copies
+the quest's wait, and with none it would be (0, 1), one pick-up ever. With "Needs level" too the item carries
+the click's mark as its QuestRestriction (string 37, `restriction_of`): read in ACEmulator/ACE @ 7aab12b,
+`Player_Inventory.cs:1204-1213` (`VerifyQuest`, called on a pick-up from the world or another's container,
+`:1062`, and on a pick-up to wield, `:1616`) refuses the pick-up, WeenieError ItemRequiresQuestToBePickedUp,
+unless the player has that quest (`Managers/QuestManager.cs:94-103, 528-536`). The item is loaded, copied
+when it is Base ACE's, and one that stacks made unable to stack as for the timer (a stack merge never calls
+`VerifyQuest`: it is called from those two places alone); another QuestRestriction already on the item is
+refused; taken off again, when it is this quest's, once the level or "Every time" goes.
 
 **Checks** (`problems`) and warnings in `plan`: in words, each with the quest's name.
 
@@ -165,13 +181,14 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from ..counting import counted
 from .. import filecache
 from .. import npcaction as D
 from .. import readfile
 from .. import questevent as qe
 from ..enums._generated import ENUMS
 from ..projects import weenie_kind
-from ..weenie import sqlread
+from ..weenie import backslash, sqlread
 from ..weenie.index import cache_path_for, facts_of as facts_of_raw
 from ..weenie.identity import filename_for, suggest_class_name
 from ..weenie.emotescript import ace_order, parse, render, same_action
@@ -184,6 +201,7 @@ from . import model as M
 NPC, CREATURE, ITEM, REWARD = "npc", "creature", "item", "reward"
 # links
 HANDIN, GIVES, KILLS, MARK, DROP, TIMER = "handin", "reward", "kill", "mark", "drop", "timer"
+FINISH = "finish"                   # the giver -> the NPC that finishes the quest ("A second NPC")
 # shapes (the survey's letters)
 TALK_FLAG, HAND_IN, FETCH, KILL_TASK, BOSS_FLAG, OTHER = "I", "G", "D", "A", "H", "other"
 SHAPE_WORDS = {TALK_FLAG: "Talk to the NPC", HAND_IN: "Hand in an item", FETCH: "Fetch a drop and hand it in",
@@ -278,6 +296,11 @@ _PI = ENUMS["PropertyInt"]
 MAX_STACK, STACK_SIZE, UNIT_BURDEN, UNIT_VALUE, BURDEN, VALUE = (
     _PI["MaxStackSize"], _PI["StackSize"], _PI["StackUnitEncumbrance"], _PI["StackUnitValue"],
     _PI["EncumbranceVal"], _PI["Value"])                                     # 11, 12, 13, 15, 5, 19
+UNSTACK_RESTRICTION_SAID = ("Made unable to stack (MaxStackSize 1), so its QuestRestriction is checked on every one "
+                            "picked up: one joining a stack is never checked.")
+EVERY_TIMER = ("The pick-up timer is not written with \"Every time\": the timer copies the quest's wait, and an "
+               "\"Every time\" quest has none, so its row would let a player pick the item up once only. Untick "
+               "the timer, or pick Never or After.")
 UNSTACK_SAID = ("Made unable to stack (MaxStackSize 1), so its pick-up timer is checked on every one picked up: "
                 "one joining a stack is never checked.")
 
@@ -307,7 +330,7 @@ def is_vendor(w):
 
 
 def shop_words(label):
-    return f"{label} runs a shop: a shop gives no quest (the NPC Builder's Actions tab says so too)."
+    return f"{label} runs a shop: a shop gives no quest (the NPC tab's Actions says so too)."
 
 
 def kinds_kept(does):
@@ -354,9 +377,18 @@ class QuestGraph:
     item_timer: bool = False
     fmt: str = FULL
     reasons: list = field(default_factory=list)
+    why: str = ""                  # a quest in lists: why not as steps (`lists_why`)
     names: list = field(default_factory=list)
     found: dict = field(default_factory=dict)
     stored: list = field(default_factory=list)
+    finisher_does: dict = None      # the second NPC's own description (its click lines, aloud) as read; None: none
+    finisher_kept: bool = False     # the second NPC's part was read beside its own sets (KEPT)
+
+    @property
+    def finisher(self):
+        """The NPC that finishes the quest ("A second NPC"), or None: the giver finishes it."""
+        v = int((self.does or {}).get("quest", {}).get("finisher") or 0)
+        return v if v > 0 else None
 
     @property
     def editable(self):
@@ -402,6 +434,15 @@ def reward_of(g):
     return int(_q(g).get("reward") or 0)
 
 
+def restriction_of(g):
+    """The mark the item to bring carries as its QuestRestriction (string 37), or "": a quest "Every time" with
+    "Needs level" (`npcaction.accepted_name`; module docstring, "Every time")."""
+    q = _q(g)
+    if g.does is None or g.does.get("wide") or not D.every_of(q) or D.level_of(q) is None:
+        return ""
+    return D.accepted_name(D.quest_name(q.get("name")))
+
+
 def links_of(g):
     """Every link the graph draws (module docstring)."""
     if g.does is None:
@@ -413,6 +454,9 @@ def links_of(g):
         if g.item_timer:
             out.append(Link(TIMER, item, npc, pickup_name(name), "its pick-up timer"))
         out += [Link(DROP, c, item, "", "drops it on death") for c in g.droppers]
+    if g.finisher:
+        out.append(Link(FINISH, npc, g.finisher, D.started_name(name), "finishes the quest"))
+        npc = g.finisher                     # the NPC that checks the task and gives the reward ("A second NPC")
     if g.kind == D.KILL:
         out += [Link(KILLS, c, npc, D.counter_of(g.does), "counts as a kill") for c in g.creatures]
     elif g.kind == D.BOSS:
@@ -466,6 +510,8 @@ def boxes_of(g):
                     seen.add(w)
                     out.append((w, k))
         return out
+    if g.finisher:
+        out.append((g.finisher, NPC))
     if item_of(g):
         out.append((item_of(g), ITEM))
     out += [(c, CREATURE) for c in dict.fromkeys(list(g.creatures) + list(g.droppers))]
@@ -511,6 +557,8 @@ def without(g, link):
         g2.droppers = [c for c in g2.droppers if c != link.src]
     elif link.kind == TIMER:
         g2.item_timer = False
+    elif link.kind == FINISH:                     # the giver finishes it again ("A second NPC")
+        g2.does["quest"]["finisher"] = 0
     return g2
 
 
@@ -639,6 +687,7 @@ class Reading:
     seconds: float = 0.0
     _lib: object = None
     _lib_names: dict = None
+    stubs: dict = field(default_factory=dict)       # {WCID: name} of the project's blank placeholders (the page fills it)
 
     def graph_of(self, npc):
         """The quest graph of this NPC (one in the format has one), or None."""
@@ -656,9 +705,26 @@ class Reading:
             self._lib_names = dict(self._lib.list("weenies"))
         return self._lib_names.get(int(wcid), "")
 
-    def label(self, wcid):
+    def name_of(self, wcid):
+        """The name of a project weenie, else of a blank placeholder of the project (its file is no
+        weenie yet, so a project's `facts` lack it; it hides Base ACE's of the number), else Base ACE's."""
         f = self.facts.get(wcid)
-        name = f.name if f else self.base_name(wcid)
+        if f:
+            return f.name
+        return self.stubs.get(wcid) or self.base_name(wcid)
+
+    def is_stub(self, wcid):
+        """Whether `wcid` is a blank placeholder of the project and no weenie file yet."""
+        return wcid not in self.facts and wcid in self.stubs
+
+    def stub_words(self, wcid):
+        """What to do about a blank placeholder a quest uses."""
+        who = " ".join(str(t) for t in (wcid, self.stubs.get(wcid, "")) if t)
+        return (f"{who} is still a blank placeholder: open it, change something and Save to make its weenie "
+                f"file, then save the quest.")
+
+    def label(self, wcid):
+        name = self.name_of(wcid)
         return f"{name} ({wcid})" if name else f"WCID {wcid}"
 
 
@@ -715,7 +781,7 @@ def base_quest_rows(lib):
 # Raise it when what `facts_of` or a quest row keeps changes shape or meaning. It starts at 11: these
 # files were read and written through the encounter model's own number until this one was, and that
 # number was 11, so the files kept then are still read; from here the two numbers move apart.
-CACHE_VERSION = 11
+CACHE_VERSION = 13
 _ROW, _BAD, _LAND, _EVENT, _OTHER, _FACTS, _NONE = "row", "bad", "landblock", "event", "other", "facts", "none"
 
 
@@ -973,6 +1039,45 @@ def read_weenies(items, rows=None, lib=None):
     return r
 
 
+def _base_stamps(lib, kills, marks):
+    """{(KILLS or MARK, folded stamp)} of the given stamps that some Base ACE creature's own file carries in the
+    same place (its kill quest string, its Death set's stamp; compared as `fold` compares, ignoring case). Empty
+    without a library, so nothing is left out. Only files whose bytes hold the stamp are parsed, and the answer is
+    kept on the library object, so a refresh with no new stamp reads nothing. Runs on the read's thread."""
+    if lib is None or not (kills or marks):
+        return set()
+    try:
+        st = os.stat(lib.file)                     # a library file replaced (a Base ACE update) forgets
+        mark = (st.st_mtime_ns, st.st_size)
+        if lib.__dict__.get("_stamps_mark") != mark:
+            lib.__dict__["_stamps_mark"], lib.__dict__["_stamps_seen"] = mark, {}
+        kept = lib.__dict__["_stamps_seen"]
+        want = {(KILLS, k) for k in kills} | {(MARK, k) for k in marks}
+        todo = {x for x in want if x not in kept}
+        if todo:
+            words = {k: k.encode("utf-8", "replace") for _kind, k in todo}
+            found = set()
+            for _key, data in lib.each("weenies"):
+                low = data.lower()
+                if not any(wb in low for wb in words.values()):
+                    continue
+                try:
+                    f = facts_of(sqlread.parse(data.decode("utf-8-sig"), ""), "")
+                except Exception:                  # noqa: BLE001 - a file that will not read carries nothing
+                    continue
+                if not f.creature:
+                    continue
+                for k in f.kill_quests:
+                    found.add((KILLS, fold(k)))
+                for k in f.death_stamps:
+                    found.add((MARK, fold(k)))
+            for x in todo:
+                kept[x] = x in found
+        return {x for x in want if kept.get(x)}
+    except Exception:                              # noqa: BLE001 - a library of another shape lists everything
+        return set()
+
+
 def _join(r, rows):
     facts = r.facts
     by_kill, by_flag, by_timer, by_drop, by_name = {}, {}, {}, {}, {}
@@ -990,18 +1095,34 @@ def _join(r, rows):
             by_name.setdefault(k, []).append(f.wcid)
     claimed = set()                                # names a graph has drawn
     graphs = []
+    pairs = _pairs(facts)                          # "A second NPC": {giver: finisher}, and those left alone
     for f in sorted(facts.values(), key=lambda f: f.wcid):
         if not f.creature:
             continue
         dsc = f.described
-        if dsc is not None and dsc.does is not None and dsc.does["mode"] == D.QUEST:
+        if f.wcid in pairs.get("taken", ()):       # a finisher: shown in its giver's quest
+            continue
+        if f.wcid in pairs and pairs[f.wcid] is not None:
+            graphs.append(_graph_of(r, f, pairs[f.wcid][0], by_kill, by_flag, by_timer, by_drop, rows, claimed))
+            graphs[-1].finisher_does, graphs[-1].finisher_kept = pairs[f.wcid][1], pairs[f.wcid][2]
+        elif f.wcid in pairs:                      # a giver or finisher with no partner: drawn, not edited
+            graphs.append(_odd_graph(r, f, by_name, by_kill, by_drop, claimed, pairs["why"][f.wcid]))
+        elif dsc is not None and dsc.does is not None and dsc.does["mode"] == D.QUEST:
             graphs.append(_graph_of(r, f, dsc, by_kill, by_flag, by_timer, by_drop, rows, claimed))
         elif f.quest_npc:
             graphs.append(_odd_graph(r, f, by_name, by_kill, by_drop, claimed))
+    # A stock creature's own stamp is no quest of the project: a kill quest string or a Death
+    # set's stamp no NPC gives or finishes, which some Base ACE creature's own file carries as the same kind of
+    # stamp (`_base_stamps`), is left out of the rows and of "and N more that the builder cannot edit". One the
+    # project's own left behind (no Base ACE creature carries it), and an item's timer, is drawn as before.
+    loose = {}
+    for table, kind in ((by_kill, KILLS), (by_flag, MARK)):
+        loose[kind] = {k for k in table if k not in claimed}
+    seen = _base_stamps(r._lib, loose[KILLS], loose[MARK])
     for table, words, kind in ((by_kill, "a kill quest string", KILLS), (by_flag, "a Death set's stamp", MARK),
                                (by_timer, "an item's pick-up timer", TIMER)):
         for k, wcids in sorted(table.items()):
-            if k in claimed:
+            if k in claimed or (kind, k) in seen:
                 continue
             claimed.add(k)
             name = quest_of(next(n for w in wcids for n in (facts[w].kill_quests + facts[w].death_stamps
@@ -1033,7 +1154,7 @@ def _graph_of(r, f, dsc, by_kill, by_flag, by_timer, by_drop, rows, claimed):
     d = dsc.does
     name = d["quest"]["name"]
     g = QuestGraph(name=name, npc=f.wcid, does=d, fmt=FULL if dsc.whole else KEPT if dsc.kept else PART,
-                   reasons=list(dsc.reasons))
+                   reasons=list(dsc.reasons), why=dsc.why)
     if dsc.kept:                                   # the names its own sets use are its, not a graph of their own
         claimed.update(set(f.tests) | set(f.writes))
     kind = d["quest"]["kind"]
@@ -1055,11 +1176,76 @@ def _graph_of(r, f, dsc, by_kill, by_flag, by_timer, by_drop, rows, claimed):
     return g
 
 
-def _odd_graph(r, f, by_name, by_kill, by_drop, claimed):
+def _pairs(facts):
+    """The quests a second NPC finishes ("A second NPC"): {giver WCID: (the Described of the whole quest, the
+    finisher's own description, whether its part was kept beside its own sets)} for each giver joined to exactly
+    one finisher whose sets agree with it, {WCID: None} for a giver or finisher left alone, its reason under
+    "why", and the finishers joined under "taken". A giver alone cannot tell Talk to me from Kill the boss, nor
+    its kills; its finisher can, and the joined quest must write both NPCs' sets back exactly."""
+    givers, finishers = {}, {}
+    for f in facts.values():
+        dsc = f.described
+        if not f.creature or dsc is None or dsc.does is None or dsc.does.get("mode") != D.QUEST:
+            continue
+        if dsc.does.get("finishes"):
+            finishers.setdefault(fold(dsc.does["quest"]["name"]), []).append(f)
+        elif int(dsc.does["quest"].get("finisher") or 0) == D.PENDING:
+            givers.setdefault(fold(dsc.does["quest"]["name"]), []).append(f)
+    out = {"taken": set(), "why": {}}
+    for k, gs in givers.items():
+        fs = finishers.get(k, [])
+        for g in gs:
+            if len(gs) == 1 and len(fs) == 1:
+                joined = _joined(g, fs[0])
+                if joined is not None:
+                    out[g.wcid] = joined
+                    out["taken"].add(fs[0].wcid)
+                    continue
+                why = (f"It starts {g.described.quest}, which {fs[0].name} ({fs[0].wcid}) finishes, but the two "
+                       f"NPCs' lines or numbers do not agree as the builder writes them.")
+            elif not fs:
+                why = (f"It starts {g.described.quest} (it marks {D.started_name(g.described.quest)}), and no NPC "
+                       f"of the project finishes it.")
+            else:
+                why = f"{g.described.quest} is started or finished by more than one NPC of the project."
+            out[g.wcid] = None
+            out["why"][g.wcid] = why
+    for k, fs in finishers.items():
+        for f in fs:
+            if f.wcid not in out["taken"]:
+                out[f.wcid] = None
+                out["why"][f.wcid] = (f"It finishes {f.described.quest} for a player another NPC started, and "
+                                      f"no one NPC of the project starts it.")
+    return out
+
+
+def _joined(g, f):
+    """A giver's and its finisher's Facts as one quest, or None when their sets do not agree."""
+    a, b = g.described.does, f.described.does
+    d = copy.deepcopy(a)
+    q, qb = d["quest"], b["quest"]
+    for k in ("kind", "kills", "go_see", "done", "again", "item", "count") + D.REWARD_FIELDS:
+        q[k] = copy.deepcopy(qb[k])
+    if q["kind"] == D.BOSS:                        # the giver's not-yet line is its own on a kill task alone
+        q["not_yet"] = qb["not_yet"]
+    q["finisher"] = f.wcid
+    own = copy.deepcopy(b)
+    own.pop("finishes", None)
+    own["mode"] = D.TALK
+    own["quest"] = D.blank()["quest"]
+    keys = lambda act: sorted(D.set_key(es) for es in act.emotes)          # noqa: E731
+    if keys(D.build(d)) != keys(D.build(a)) or keys(D.build(D.finisher_of(d, own))) != keys(D.build(b)):
+        return None
+    dsc = D.Described(does=d, whole=g.described.whole, other=list(g.described.other),
+                      reasons=list(g.described.reasons), quest=g.described.quest, kept=g.described.kept)
+    return dsc, own, bool(f.described.kept)
+
+
+def _odd_graph(r, f, by_name, by_kill, by_drop, claimed, why=""):
     """An NPC with player quest actions, not in the builder's format: drawn, never guessed."""
     names = sorted({**f.tests, **f.writes}.values(), key=str.casefold)
     dsc = f.described
-    reasons = list(dsc.reasons) if dsc is not None and dsc.reasons else []
+    reasons = [why] if why else list(dsc.reasons) if dsc is not None and dsc.reasons else []
     if not reasons:
         reasons = ["Its quest is not one of the shapes the builder writes."]
     links = [Link(HANDIN, w, f.wcid, "", "handed in") for w in dict.fromkeys(f.handins)]
@@ -1160,6 +1346,9 @@ def plan(g, reading, next_free=None, folder_of=None, quests_folder=None, lookups
     if g.does["mode"] == D.QUEST and not built.quests and not g.does.get("wide"):
         out.refused += built.missing
         return out
+    if g.item_timer and g.kind == D.BRING and D.every_of(_q(g)) and not g.does.get("wide"):
+        out.refused.append(EVERY_TIMER)
+        return out
     next_free = next_free or _first_free()
     writer = WeenieWriter(lookups)
     taken = set(reading.facts)
@@ -1179,6 +1368,8 @@ def plan(g, reading, next_free=None, folder_of=None, quests_folder=None, lookups
             w.newline = sqlread.detect_newline(text)
             loaded[wcid] = [w, f.path, text, None, DR.roundtrip_problem(f.path, raw, lookups)]
             return w
+        if reading.is_stub(wcid):
+            raise LookupError(reading.stub_words(wcid))
         raw = lib.data("weenies", wcid) if lib is not None else None
         if raw is None:
             raise LookupError(f"WCID {wcid} is neither in the project nor in Base ACE: there is nothing to edit.")
@@ -1202,15 +1393,22 @@ def plan(g, reading, next_free=None, folder_of=None, quests_folder=None, lookups
 
     # what must change, and so be loaded (a copy made of ACE's own)
     new_g = copy.deepcopy(g)
+    fin = g.finisher
+    old_fin = old.finisher if old is not None and old.does is not None else None
+    if fin and int(fin) == int(g.npc):
+        out.refused.append(SAME_NPC)
+        return out
     try:
         npc_w = load(g.npc, NPC)
+        fin_w = load(fin, NPC) if fin else None
+        old_fin_w = load(old_fin, NPC) if old_fin and old_fin != fin else None
         if g.kind in (D.KILL, D.BOSS):
             for c in g.creatures:
                 load(c, CREATURE)
         if g.kind == D.BRING:
             for c in g.droppers:
                 load(c, CREATURE)
-            if g.item_timer:
+            if g.item_timer or restriction_of(g):
                 it = load(item_of(g), ITEM)
                 if item_of(g) in reading.facts and stacks(it):
                     # the project's own stacking item is left as it is (other weenies, treasure tables
@@ -1228,6 +1426,8 @@ def plan(g, reading, next_free=None, folder_of=None, quests_folder=None, lookups
     m = out.copies
     remap = lambda w: m.get(int(w), int(w))                                        # noqa: E731
     new_g.npc = remap(g.npc)
+    if fin:
+        new_g.does["quest"]["finisher"] = remap(fin)
     new_g.creatures = [remap(c) for c in g.creatures]
     new_g.droppers = [remap(c) for c in g.droppers]
     if item_of(g):
@@ -1272,6 +1472,12 @@ def plan(g, reading, next_free=None, folder_of=None, quests_folder=None, lookups
                                + (", the quest's written after them)." if was is None else
                                   ", the quest's written where its sets stood)."))
 
+    # the second NPC ("A second NPC"): its part on, or a second NPC taken off or changed left as it was before
+    why = _put_finisher(new_g, g, old, fin, fin_w, old_fin, old_fin_w, reading, said)
+    if why:
+        out.refused += why
+        return out
+
     # the other sides: the old graph's rows off (the project's own weenies only), the new ones on
     if old is not None and old.does is not None and not beside:
         _take_off(old, new_g, reading, load, said)
@@ -1283,6 +1489,11 @@ def plan(g, reading, next_free=None, folder_of=None, quests_folder=None, lookups
         return out
     _warn(new_g, reading, out)
 
+    for wcid, (w, *_rest) in loaded.items():
+        out.refused += [f"{reading.label(wcid)}: {said}." for said in backslash.of_weenie(w)]
+    if out.refused:                     # a text no file can hold (core/weenie/backslash.py)
+        out.changes = []
+        return out
     for wcid, (w, path, before, copy_of, note) in loaded.items():
         text = writer.write(w).replace("\n", w.newline or "\n")
         if not copy_of and text == before:
@@ -1319,6 +1530,48 @@ def plan(g, reading, next_free=None, folder_of=None, quests_folder=None, lookups
         _keep_removed(out, g.npc, npc_w, gone, script_folder, script_names, script_spells, reading.label)
     out.changes.sort(key=lambda c: (c.wcid is None, c.what != NEW, c.wcid or 0, c.path))
     return out
+
+
+SAME_NPC = "The NPC that finishes the quest must be another NPC than the one that gives it."
+GO_SEE_EMPTY = ("{name}: {npc} says nothing to a player who has not started the quest (\"Not started\"): a line "
+                "there sends the player to the NPC that gives it.")
+
+
+def _put_finisher(new_g, g, old, fin, fin_w, old_fin, old_fin_w, reading, said):
+    """`plan`'s second NPC ("A second NPC"): the finisher's part put on `fin_w` (its own sets kept: one read in
+    the format keeps its click lines and aloud under the quest's check; one not in the format gets the part
+    beside its own sets where nothing clashes), and a finisher taken off (`old_fin_w`) left as its own
+    description writes it. Sets `new_g.finisher_does`. [str] why it is refused, else []."""
+    if old_fin_w is not None:                     # the old finisher: its part off, its own sets as they were
+        put = put_action(old_fin_w, D.build(D.finisher_of(old.does, old.finisher_does)), old.finisher_kept,
+                         old.finisher_does or D.blank(), label_of=reading.label, name=reading.label(old_fin))
+        if put.refused:
+            return put.refused
+        said.setdefault(old_fin_w.class_id, []).append(f"{reading.label(old_fin)}: no longer finishes {g.name}.")
+    if not fin:
+        new_g.finisher_does, new_g.finisher_kept = None, False
+        return []
+    if is_vendor(fin_w):
+        return [shop_words(reading.label(fin))]
+    if old_fin == fin and old.finisher_does is not None:
+        own, kept = old.finisher_does, old.finisher_kept
+        was = D.build(D.finisher_of(old.does, own))
+    else:
+        dsc = described(fin_w)
+        if dsc.does is not None and dsc.does.get("mode") == D.QUEST:
+            return [f"{reading.label(fin)} already gives or finishes the quest {dsc.quest or dsc.does['quest']['name']}: "
+                    f"the NPC that finishes this one must have no quest of its own."]
+        if dsc.does is not None and dsc.does.get("mode") == D.TALK:
+            own, kept, was = dsc.does, False, D.build(dsc.does)
+        else:                                     # not in the format: the part beside its own sets, if nothing clashes
+            own, kept, was = D.blank(), True, None
+    does = D.finisher_of(new_g.does, own)
+    put = put_action(fin_w, was, kept, does, label_of=reading.label, name=reading.label(fin))
+    if put.refused:
+        return put.refused
+    new_g.finisher_does, new_g.finisher_kept = copy.deepcopy(own), kept
+    said.setdefault(fin_w.class_id, []).append(f"{reading.label(fin)}: finishes the quest. " + " ".join(put.built.said))
+    return []
 
 
 @dataclass
@@ -1440,7 +1693,7 @@ def kept_script(wcid, sets, names=None, spells=None):
     what, why = _script_difference(sets, back.sets)
     odd = []
     if why or back.errors:
-        odd.append((what, why or f"the script reads with {len(back.errors)} error(s), the first: "
+        odd.append((what, why or f"the script reads with {counted(len(back.errors), 'error')}, the first: "
                     f"{back.errors[0].detail}"))
     return text, odd
 
@@ -1448,14 +1701,14 @@ def kept_script(wcid, sets, names=None, spells=None):
 def _keep_removed(out, wcid, npc_w, gone, folder, names, spells, label):
     """The plan's one more file: the removed sets as a script, or a warning why not."""
     if not folder:
-        out.warnings.append(f"The project has no emote scripts folder: the {len(gone)} emote set(s) the replace "
-                            f"removes are not kept anywhere.")
+        out.warnings.append(f"The project has no emote scripts folder: the {counted(len(gone), 'emote set')} the "
+                            f"replace removes are not kept anywhere.")
         return
     names = names() if callable(names) else names
     text, odd = kept_script(wcid, gone, names, spells)
     name, moved = kept_script_name(wcid, npc_w.name, folder)
-    said = [f"The {len(gone)} emote set(s) the Quest builder removed from {label(wcid)}, as a script the Weenie "
-            f"panel reads back."]
+    said = [f"The {counted(len(gone), 'emote set')} the Quest tab removed from {label(wcid)}, as a script a weenie tab "
+            f"reads back."]
     if moved:
         said.append(f"A file of the first name is already there, so this one is {name}: nothing is overwritten.")
         out.warnings.append(f"{name}: the first name was taken, so this is the next free one.")
@@ -1561,7 +1814,8 @@ def clashes(w, does, timer=False, label_of=None, name=""):
     built = D.build(does)
     cats = {es.fields.get("category") for es in built.emotes}
     items = {int(es.fields.get("weenie_Class_Id") or 0) for es in built.emotes
-             if es.fields.get("category") == D.C_REFUSE}
+             if es.fields.get("category") in (D.C_REFUSE, GIVE_SET)}
+    gives = any(es.fields.get("category") == GIVE_SET for es in built.emotes)     # "Every time"
     mine = set()
     for es in built.emotes:
         mine |= _names_of(es)
@@ -1571,7 +1825,9 @@ def clashes(w, does, timer=False, label_of=None, name=""):
     if items and any(r.get("type") == AI_ACCEPT_EVERYTHING and r.get("value")
                      for r in w.rows("weenie_properties_bool")):
         out.append(f"{name} takes every item handed to it (AiAcceptEverything), so the item would be taken "
-                   f"before the quest looks at it.")
+                   + ("as a whole stack, not one at a time." if gives else "before the quest looks at it."))
+    if gives and any(r.get("type") == D.B_ALLOW_GIVE and not r.get("value") for r in w.rows("weenie_properties_bool")):
+        out.append(f"{name} is set not to accept gifts (AllowGive false), so the item would be handed back.")
     for es in w.emotes:
         f = es.fields
         cat = f.get("category")
@@ -1581,9 +1837,15 @@ def clashes(w, does, timer=False, label_of=None, name=""):
         if cat == D.C_USE and D.C_USE in cats:
             out.append(f"{line} - it already answers a click, and one click runs one of its click sets, so "
                        f"the quest's would not always run.")
+        elif cat == D.C_REFUSE and wcid and wcid in items and gives:
+            out.append(f"{line} - a Refuse set for an item is looked for before a Give set, so the quest's would "
+                       f"never run.")
         elif cat == D.C_REFUSE and wcid and wcid in items:
             out.append(f"{line} - one set runs for an item handed in, so this one and the quest's would not "
                        f"both run.")
+        elif cat == GIVE_SET and wcid and wcid in items and gives:
+            out.append(f"{line} - one Give set runs for an item handed in, so this one and the quest's would "
+                       f"not both run.")
         elif cat == GIVE_SET and wcid and wcid in items:
             out.append(f"{line} - the quest's set for this item is looked for first, so this one would never "
                        f"run again.")
@@ -1649,7 +1911,7 @@ def _only(w, idx):
     return dataclasses.replace(w, emotes=[w.emotes[i] for i in sorted(idx)], warnings=[])
 
 
-def described(w, rows=None, names=None):
+def described(w, rows=None, names=None, why=True):
     """`npcaction.describe`, and where that reads no quest, the quest the builder added
     beside the NPC's own sets (`plan(..., add=True)`): an npcaction.Described with `kept`
     True, `does` the quest's description, `other` the indexes of the NPC's own sets.
@@ -1657,7 +1919,8 @@ def described(w, rows=None, names=None):
     How the builder's part is found: each quest name a Refuse set asks (InqQuest) or
     every Use set ends by asking is tried; its sets are the Refuse sets asking it, the
     Use sets when every one ends by asking it, and the branches answering to it, its
-    "Brought" test, its counter or its boss flag; the HeartBeat sets are tried with it
+    "Brought" test, its counter, its boss flag or its level gate (`<Quest>Level`, whose
+    InqIntStat then stands where the quest is asked); the HeartBeat sets are tried with it
     first, then left out. That part must read whole as the builder's (`build` of what
     it reads as gives it back, set for set and action for action; its properties are
     not checked: the NPC's own values are kept beside an added quest, `kept_props`), and
@@ -1668,41 +1931,109 @@ def described(w, rows=None, names=None):
     dsc = D.describe(w, rows, names)
     if dsc.does is not None or not w.emotes:
         return dsc
+    kept_why = []
     try:
-        got = _described_kept(w, rows, names)
+        got = _described_kept(w, rows, names, kept_why)
     except (TypeError, ValueError, AttributeError, KeyError, IndexError):      # a column of an odd type
         got = None
     if got is not None:
         return got
     got = D.describe_wide(w, rows)
-    return got if got.does is not None or got.reasons else dsc
+    if got.does is None and not got.reasons:
+        return dsc
+    if got.does is not None and why:
+        got.why = lists_why(w, rows, names, dsc, kept_why)
+    return got
 
 
-def _described_kept(w, rows, names):
+def lists_why(w, rows, names, dsc, clash):
+    """One plain sentence on why the quest of weenie `w` is shown as lists, made from what the
+    two steps readings refused (nothing here is read from the server): `dsc` is `npcaction.describe`'s
+    answer (its reasons; `other` the sets it would not write) and `clash` the words `clashes` gave
+    for the "kept beside" reading (`_described_kept`). Two refusals are put in plain words, as
+    "<NPC> takes every item handed to it (AiAcceptEverything) and keeps 4 HeartBeat sets the builder
+    does not write": the reading 1 refusal that is only sets it does not write, and the reading 2
+    refusal that is only AiAcceptEverything. Any other reason is said as the reading has it, three
+    at most. The advice ("... brings the steps back") is added only when the toolkit has read the
+    weenie again each way and found the steps: with those sets taken off, and with
+    AiAcceptEverything false. Returns "" when there is nothing to say."""
+    name = w.name or "This NPC"
+    sets = [i for i in dsc.other if w.emotes[i].fields.get("category") in D.WRITES]
+    plain_sets = dsc.does is None and bool(sets) and len(dsc.reasons) == len(sets) \
+        and all(r.startswith("It has another ") for r in dsc.reasons)
+    accept = f"{name} takes every item handed to it (AiAcceptEverything)"
+    plain_accept = len(clash) == 1 and clash[0].startswith(accept)
+    verbs, raws = [], []
+    if plain_accept:
+        verbs.append("takes every item handed to it (AiAcceptEverything)")
+    if plain_sets:
+        counts = {}
+        for i in sets:
+            c = D.CATEGORY_WORDS.get(w.emotes[i].fields.get("category"), "other")
+            counts[c] = counts.get(c, 0) + 1
+        verbs.append("keeps " + " and ".join(f"{n} {c} set{'s' if n != 1 else ''}" for c, n in counts.items())
+                     + " the builder does not write")
+    else:
+        raws += list(dsc.reasons)
+    if not plain_accept:
+        raws += clash
+    out = [f"{name} {' and '.join(verbs)}."] if verbs else []
+    raws = list(dict.fromkeys(t if t.endswith(".") else t + "." for t in raws))
+    out += raws[:3] + ([f"and {len(raws) - 3} more."] if len(raws) > 3 else [])
+    if not out:
+        return ""
+    text = "Shown as lists: " + " ".join(out)
+    if plain_sets and plain_accept:
+        gone = _only(w, [i for i in range(len(w.emotes)) if i not in set(sets)])
+        off = copy.deepcopy(w)
+        for r in off.rows("weenie_properties_bool"):
+            if r.get("type") == AI_ACCEPT_EVERYTHING:
+                r["value"] = False
+        back = lambda x: (lambda g: g.does is not None and not g.does.get("wide"))(    # noqa: E731
+            described(x, rows, names, why=False))
+        if back(gone) and back(off):
+            text += " Turning AiAcceptEverything off, or taking those sets off, brings the steps back."
+    return text
+
+
+def _described_kept(w, rows, names, why=None):
     cat = [es.fields.get("category") for es in w.emotes]
     uses = [i for i, c in enumerate(cat) if c == D.C_USE]
     asked = []
     for i, es in enumerate(w.emotes):
         a = None
         if cat[i] == D.C_REFUSE:
-            a = next((x for x in es.actions if x.get("type") == D.A_INQ_QUEST), None)
-        elif cat[i] == D.C_USE and es.actions and es.actions[-1].get("type") == D.A_INQ_QUEST:
+            a = next((x for x in es.actions if x.get("type") in (D.A_INQ_QUEST, D.A_INQ_INT)), None)
+        elif cat[i] == D.C_USE and es.actions and es.actions[-1].get("type") in (D.A_INQ_QUEST, D.A_INQ_INT):
             a = es.actions[-1]
+        elif cat[i] == GIVE_SET:                                # "Every time": the quest its Give set stamps
+            a = next((x for x in es.actions if x.get("type") == D.A_STAMP), None)
+        if a is not None and a.get("type") == D.A_INQ_INT:      # a level gate: the quest it lets through
+            a = a if str(a.get("message") or "").endswith("Level") else None
         if a is not None and a.get("message") and a["message"] not in asked:
             asked.append(a["message"])
     beats = [i for i, c in enumerate(cat) if c == D.C_HEARTBEAT]
-    for q in asked:
-        keys = {fold(q), fold(q + "Brought"), fold(D.counter_name(q)), fold(D.boss_flag_name(q))}
-        every_use = bool(uses) and all(w.emotes[i].actions and w.emotes[i].actions[-1].get("type") == D.A_INQ_QUEST
-                                       and w.emotes[i].actions[-1].get("message") == q for i in uses)
+    for asks in asked:
+        # the builder's gate is <Quest>Level (`npcaction.gate_name`): the quest is the name before it
+        q = asks[:-len("Level")] if any(x.get("type") == D.A_INQ_INT and x.get("message") == asks
+                                         for es in w.emotes for x in es.actions) else asks
+        keys = {fold(q), fold(q + "Brought"), fold(D.counter_name(q)), fold(D.boss_flag_name(q)),
+                fold(D.gate_name(q))}
+        keys.add(fold(D.started_name(q)))           # a second NPC's part ("A second NPC")
+        every_use = bool(uses) and all(w.emotes[i].actions and w.emotes[i].actions[-1].get("type") in
+                                       (D.A_INQ_QUEST, D.A_INQ_INT)
+                                       and w.emotes[i].actions[-1].get("message") == asks for i in uses)
         part = []
         for i, es in enumerate(w.emotes):
             if cat[i] in BRANCHES and es.fields.get("quest") and fold(es.fields["quest"]) in keys:
                 part.append(i)
-            elif cat[i] == D.C_REFUSE and any(x.get("type") == D.A_INQ_QUEST and x.get("message") == q
-                                              for x in es.actions):
+            elif cat[i] == D.C_REFUSE and any(x.get("type") in (D.A_INQ_QUEST, D.A_INQ_INT)
+                                              and x.get("message") == asks for x in es.actions):
                 part.append(i)
             elif cat[i] == D.C_USE and every_use:
+                part.append(i)
+            elif cat[i] == GIVE_SET and any(x.get("type") == D.A_STAMP and fold(x.get("message") or "") == fold(q)
+                                            for x in es.actions):
                 part.append(i)
         for with_beats in ((True, False) if beats else (False,)):
             idx = part + (beats if with_beats else [])
@@ -1710,7 +2041,10 @@ def _described_kept(w, rows, names):
             if d.does is None or not d.whole or d.does.get("mode") != D.QUEST or d.quest != q:
                 continue
             other = [i for i in range(len(w.emotes)) if i not in set(idx)]
-            if clashes(_only(w, other), d.does):
+            said = clashes(_only(w, other), d.does, name=w.name)
+            if said:
+                if why is not None:
+                    why += [t for t in said if t not in why]
                 continue
             kept = [_prop_words(*p) for p in kept_props(w, D.build(d.does, names))]
             return D.Described(does=d.does, whole=False, other=other, quest=q, kept=True,
@@ -1749,6 +2083,13 @@ def _take_off(old, new, reading, load, said):
         if len(keep) != len(rows):
             rows[:] = keep
             said.setdefault(w.class_id, []).append(f"No longer drops {reading.label(item)}.")
+    mark = restriction_of(old)
+    if mark and item in reading.facts and not (same_item and fold(restriction_of(new)) == fold(mark)):
+        w = load(item, ITEM)
+        if fold(_string(w, RESTRICTION) or "") == fold(mark):
+            w.tables["weenie_properties_string"] = [r for r in w.rows("weenie_properties_string")
+                                                    if r.get("type") != RESTRICTION]
+            said.setdefault(w.class_id, []).append(f"Its QuestRestriction {mark} taken off.")
     if old.item_timer and item in reading.facts and not (same_item and new.item_timer):
         w = load(item, ITEM)
         if fold(_string(w, QUEST_STRING) or "") == fold(pickup_name(name)):
@@ -1820,7 +2161,7 @@ def _put_on(g, given, load, said, out, reading):
                                     f"on some deaths none runs, and the killer is not marked.")
     elif g.kind == D.BRING:
         item = item_of(g)
-        item_name = (load(item_of(given), ITEM).name if g.item_timer else "") or \
+        item_name = (load(item_of(given), ITEM).name if g.item_timer or restriction_of(g) else "") or \
             (reading.facts[item].name if item in reading.facts else reading.base_name(item))
         for orig in given.droppers:
             w = load(orig, CREATURE)
@@ -1863,6 +2204,29 @@ def _put_on(g, given, load, said, out, reading):
                     f"counts and takes them all."
                     + (f" The project's own {reading.label(item_of(given))} keeps stacking: the quest uses the copy, "
                        f"WCID {w.class_id}." if item_of(given) in reading.facts else ""))
+        mark = restriction_of(g)
+        if mark:
+            _put_restriction(load(item_of(given), ITEM), mark, reading.label(item_of(given)), said, out)
+
+
+def _put_restriction(w, mark, label, said, out):
+    """The item to bring made to need the mark `mark` to be picked up ("Every time" with "Needs level"): its
+    QuestRestriction (string 37), asked before any pick-up from the world or a container not the player's
+    (module docstring, "Every time"); a stacking item made unable to stack, as for the pick-up timer."""
+    now = _string(w, RESTRICTION)
+    if now and fold(now) != fold(mark):
+        raise ValueError(f"{label} already needs the quest {now} to be picked up (its QuestRestriction): an item "
+                         f"has one, and another quest's would be lost.")
+    if not now:
+        DR.set_prop(w, DR.STRING, RESTRICTION, mark)
+        said.setdefault(w.class_id, []).append(
+            f"QuestRestriction {mark}: only a player marked {mark} (a click on the NPC at the level) can pick it up.")
+    if stacks(w):
+        unstack(w)
+        said.setdefault(w.class_id, []).append(UNSTACK_RESTRICTION_SAID)
+        out.warnings.append(f"{label} stacks, and one joining a stack already in the pack is never checked "
+                            f"against its QuestRestriction, so it is made unable to stack (MaxStackSize 1): each "
+                            f"takes a pack slot of its own.")
 
 
 def _slot_name(slot):
@@ -1876,6 +2240,9 @@ def _need_creature(w, label, what):
 
 def _warn(g, reading, out):
     name = g.name
+    if g.kind == D.BRING and D.every_of(_q(g)) and not g.does.get("wide"):
+        out.warnings.append(f"{name}: the NPC is set to accept gifts (AllowGive): each one handed over is taken, "
+                            f"one at a time, and any other item it has no set for is handed back.")
     if g.kind == D.BOSS:
         out.warnings.append(f"{name}: the boss's death marks only the player who dealt the last blow (or the "
                             f"owner of the pet that did), not the fellowship. For everyone who helped, make it "
@@ -1889,6 +2256,8 @@ def _warn(g, reading, out):
         if k in reading.base_quests:
             out.warnings.append(f"Base ACE already has a quest named {reading.base_quests[k]}: importing this "
                                 f"file would replace it.")
+    if g.finisher and not str(g.does["quest"].get("go_see") or "").strip():
+        out.warnings.append(GO_SEE_EMPTY.format(name=name, npc=reading.label(g.finisher)))
     if g.kind == D.KILL and not g.creatures:
         out.warnings.append(f"{name}: no creature counts for {D.counter_of(g.does)} yet.")
     if g.kind == D.BOSS and not g.creatures:
@@ -1950,13 +2319,20 @@ def problems(reading, graphs=None):
                                           f"Base ACE's loot or another quest.", g.name, [item]))
         if g.kind in (D.KILL, D.BOSS):
             lost = [c for c in g.creatures if c not in facts and not reading.base_name(c)]
-            if not g.creatures or lost:
+            blank = [c for c in lost if reading.is_stub(c)]
+            lost = [c for c in lost if c not in blank]
+            if blank:
+                out.append(Problem(NO_KILLERS, f"{g.name}: " + " ".join(reading.stub_words(c) for c in blank),
+                                   g.name, blank))
+            if (not g.creatures or lost):
                 out.append(Problem(NO_KILLERS, f"{g.name}: " + (
                     f"{', '.join(map(str, lost))} is neither in the project nor in Base ACE to be copied."
                     if lost else "no creature in the project counts for it, and none is to be copied."),
                     g.name, lost))
         reward = reward_of(g)
-        if reward and reward not in facts and not reading.base_name(reward):
+        if reward and reward not in facts and reading.is_stub(reward):
+            out.append(Problem(NO_REWARD, f"{g.name}: the reward " + reading.stub_words(reward), g.name, [reward]))
+        elif reward and reward not in facts and not reading.base_name(reward):
             out.append(Problem(NO_REWARD, f"{g.name}: the reward WCID {reward} is neither in the project nor in "
                                           f"Base ACE.", g.name, [reward]))
     tested, written = {}, set()

@@ -35,7 +35,7 @@ from core.roomy import Flow
 from core.services import ServiceError, hand
 
 HOME = "projects"                  # the tab whose right pane holds the tool panes
-TOOL_ROW_TIP = "Show {title} in the right pane of the Projects tab"
+TOOL_ROW_TIP = "Show {title} in the right pane of the Project tab"
 NOT_MADE = "{title} could not be shown: {why}"
 
 
